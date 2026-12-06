@@ -4,21 +4,33 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
-  <title>BIOBUZZ field · ARES</title>
+  <title>FTC field viewer · ARES</title>
   <link rel="stylesheet" href="./field.css">
-  <script src="./field.js" defer></script>
+  <script type="module" src="./field.js"></script>
 </head>
 <body>
   <main class="viewer">
     <header class="top">
       <div>
-        <h1>BIOBUZZ field</h1>
-        <p>2026–27 FTC season · Schematic layout</p>
+        <h1 id="scene-title">FTC field viewer</h1>
+        <p id="scene-subtitle">Schematic layout</p>
       </div>
-      <a href="https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-09" target="_blank" rel="noopener noreferrer">FIRST arena guide</a>
+      <label class="season-picker">
+        <span class="sr-only">FTC season</span>
+        <select id="season-select" aria-label="FTC season">
+          <option value="2026">2026–27 · BIOBUZZ</option>
+          <option value="2025">2025–26 · DECODE</option>
+          <option value="2024">2024–25 · INTO THE DEEP</option>
+          <option value="2023">2023–24 · CENTERSTAGE</option>
+          <option value="2022">2022–23 · POWERPLAY</option>
+          <option value="2021">2021–22 · FREIGHT FRENZY</option>
+          <option value="2020">2020–21 · ULTIMATE GOAL</option>
+          <option value="2019">2019–20 · SKYSTONE</option>
+        </select>
+      </label>
     </header>
     <div class="stage">
-      <canvas id="field" tabindex="0" role="img" aria-label="Perspective view of the BIOBUZZ arena: a square tiled field, a central red and blue Hive, and four Flowers at the perimeter." aria-describedby="help">
+      <canvas id="field" tabindex="0" role="img" aria-label="FTC field schematic" aria-describedby="help">
         This browser cannot display the 3D canvas. Use the FIRST arena guide above.
       </canvas>
       <div class="view-tag" id="view-tag" aria-hidden="true">Perspective</div>
@@ -33,7 +45,7 @@
     </div>
     <div class="details">
       <p id="help">Drag to orbit. Pinch, use the zoom buttons, or scroll while focused. Keyboard: arrow keys, +/−, or Home to reset.</p>
-      <p id="scope">Field reference only. No live robot positions or match replay.</p>
+      <p id="scope">Field reference only. No tracking or replay. <a id="guide-link" hidden target="_blank" rel="noopener noreferrer">FIRST field guide</a></p>
       <p id="viewer-error" hidden>3D view is unavailable in this browser. The FIRST arena guide has field illustrations.</p>
     </div>
   </main>

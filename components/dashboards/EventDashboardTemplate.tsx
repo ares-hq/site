@@ -2,9 +2,10 @@ import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs, getEventistoricalData } from '@/api/dashboardInfo';
 import { getEventData } from '@/api/event-service';
 import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
-import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
+import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
+import InlineMatchWatch from '@/components/scouting/match-watch/InlineMatchWatch';
 import EventTrends from '@/components/graphs/eventTrends';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
@@ -59,7 +60,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const eventCode = Array.isArray(params.eventCode) ? params.eventCode[0] : params.eventCode;
   const yearParam = Array.isArray(params.year) ? params.year[0] : params.year;
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
-  const seasonYear: SupportedYear = ((yearParam ? parseInt(yearParam) : propSeasonYear) as SupportedYear) || DEFAULT_SEASON;
+  const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
   const [eventInfo, setEventInfo] = useState<EventInfo | null>(null);
   const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
@@ -204,6 +205,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     return rows;
   }, [metrics.rows, sortKey]);
 
+  const activeEventCode = safeWatchCode(eventCode);
+
   if (loading) {
     return (
       <View style={{ flex: 1 }}>
@@ -220,6 +223,13 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
           {eventCode ? `Event ${eventCode}` : 'No event selected'} — try another season.
         </Text>
+        {activeEventCode && (
+          <EventAction
+            label="Match Watch"
+            icon="activity"
+            href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
+          />
+        )}
         {availableYears.length > 0 && (
           <View style={styles.yearChips}>
             {availableYears.map((y) => (
@@ -238,6 +248,14 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   }
 
   const status = eventStatus(eventInfo.date);
+  // The dashboard normalizes missing scores to zero. Require a timed qualification
+  // with teams and positive evidence of scoring before offering a replay.
+  const canRewind = eventInfo.matches.some((match) =>
+    match.matchType === 'QUALIFICATION' && Number.isFinite(Date.parse(match.date)) &&
+    [match.redAlliance, match.blueAlliance].every((alliance) =>
+      Number.isFinite(alliance.totalPoints) && !!(alliance.team_1?.teamNumber || alliance.team_2?.teamNumber)) &&
+    (match.redAlliance.totalPoints !== 0 || match.blueAlliance.totalPoints !== 0));
+
 
   return (
     <View style={{ flex: 1 }}>
@@ -250,17 +268,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
               <View style={[styles.statusDot, { backgroundColor: status.color }]} />
               <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
             </View>
-            {eventCode && (
-              <Link href={{ pathname: '/scouting/ScoutSheet', params: { eventCode, season: String(seasonYear) } }} asChild>
-                <Pressable accessibilityRole="link" style={({ pressed }) => [
-                  styles.scoutLink,
-                  { borderColor: t.c.border, backgroundColor: t.c.bgSubtle, opacity: pressed ? 0.75 : 1 },
-                ]}>
-                  <Feather name="clipboard" size={14} color={t.c.accentText} />
-                  <Text style={[styles.scoutLabel, { color: t.c.accentText }]}>Scout this event</Text>
-                </Pressable>
-              </Link>
-            )}
             <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
               <View style={{ position: 'relative' }}>
                 <Picker
@@ -282,6 +289,30 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         }
       />
 
+      {activeEventCode && (
+        <View style={styles.eventActions}>
+          <EventAction
+            label="Scout this event"
+            icon="clipboard"
+            href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
+          />
+          <EventAction
+            label="Match Watch"
+            icon="activity"
+            href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
+          />
+          {canRewind && (
+            <EventAction
+              label="Draft Rewind"
+              icon="rewind"
+              href={{ pathname: '/scouting/DraftRewind', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
+            />
+          )}
+        </View>
+      )}
+
+      {activeEventCode && <InlineMatchWatch key={`${seasonYear}:${activeEventCode}`} season={seasonYear} code={activeEventCode} />}
+
       <View style={styles.statRow}>
         <StatCard title="Teams" value={metrics.teamCount} icon="users" />
         <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
@@ -290,7 +321,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
       </View>
 
-      {seasonYear === 2026 && <FieldPreview />}
+      <FieldPreview key={seasonYear} seasonYear={seasonYear} />
 
       <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
@@ -382,6 +413,41 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
 /* ---- helpers ---- */
 
+function safeWatchCode(code: string | undefined): string | undefined {
+  return code && /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(code) ? code : undefined;
+}
+
+function EventAction({
+  label, icon, href,
+}: {
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+  href: React.ComponentProps<typeof Link>['href'];
+}) {
+  const t = useTheme();
+  const [focused, setFocused] = useState(false);
+  return (
+    <Link href={href} asChild>
+      <Pressable
+        accessibilityRole="link"
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        style={({ pressed }) => [
+          styles.scoutLink,
+          {
+            borderColor: focused ? t.c.accent : t.c.border,
+            backgroundColor: focused ? t.c.accentSoft : t.c.bgSubtle,
+            opacity: pressed ? 0.75 : 1,
+          },
+        ]}
+      >
+        <Feather name={icon} size={14} color={t.c.accentText} />
+        <Text style={[styles.scoutLabel, { color: t.c.accentText }]}>{label}</Text>
+      </Pressable>
+    </Link>
+  );
+}
+
 function eventStatus(dateStr?: string) {
   if (!dateStr) return { label: 'Unknown', color: '#9CA3AF' };
   const d = new Date(dateStr);
@@ -422,7 +488,8 @@ function OprCard({
 
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  scoutLink: { minHeight: 38, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  eventActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 12 },
+  scoutLink: { minHeight: 44, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   scoutLabel: { fontSize: 12, fontWeight: '600' },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },

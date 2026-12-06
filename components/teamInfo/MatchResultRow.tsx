@@ -1,6 +1,7 @@
 import { getCachedMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import FieldPreview from '@/components/field/FieldPreview';
+import MatchScoreVisual from '@/components/field/MatchScoreVisual';
 import { webTransition } from '@/components/shared/motion';
 import { TeamPill } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
@@ -42,8 +43,27 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
     }, 250);
     return () => clearTimeout(id);
   }, [defaultOpen]);
-  const [details, setDetails] = useState<any>(null);
-  const [loadingDetails, setLoadingDetails] = useState(false);
+  const [detailsResult, setDetailsResult] = useState<{ key: string; score: unknown } | null>(null);
+  const level = match.matchType === 'PLAYOFF' ? 'playoff' : match.matchType === 'PRACTICE' ? 'practice' : 'qual';
+  const detailsKey = `${seasonYear}:${eventCode ?? ''}:${level}:${match.matchNumber}`;
+  const resolvedKey = detailsResult?.key;
+  const details = resolvedKey === detailsKey ? detailsResult?.score : null;
+  const loadingDetails = Boolean(open && eventCode && resolvedKey !== detailsKey);
+
+  useEffect(() => {
+    if (!open || !eventCode || resolvedKey === detailsKey) return;
+    let live = true;
+    getCachedMatchScoreDetails(seasonYear, eventCode, level, match.matchNumber)
+      .then((score) => {
+        if (live) setDetailsResult({ key: detailsKey, score });
+      })
+      .catch((err: unknown) => {
+        if (!live) return;
+        console.error('match breakdown:', err);
+        setDetailsResult({ key: detailsKey, score: null });
+      });
+    return () => { live = false; };
+  }, [detailsKey, eventCode, level, match.matchNumber, open, resolvedKey, seasonYear]);
 
   const redScore = match.redAlliance.totalPoints ?? 0;
   const blueScore = match.blueAlliance.totalPoints ?? 0;
@@ -54,23 +74,9 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
   const redC = t.isDark ? RED.dark : RED.light;
   const blueC = t.isDark ? BLUE.dark : BLUE.light;
 
-  const toggle = async () => {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    setOpen(true);
-    if (details || !eventCode) return;
-    const level = match.matchType === 'PLAYOFF' ? 'playoff' : match.matchType === 'PRACTICE' ? 'practice' : 'qual';
-    setLoadingDetails(true);
-    try {
-      const d = await getCachedMatchScoreDetails(seasonYear, eventCode, level, match.matchNumber);
-      if (d) setDetails(d);
-    } catch (err) {
-      console.error('match breakdown:', err);
-    } finally {
-      setLoadingDetails(false);
-    }
+  const toggle = () => {
+    if (!open && details == null) setDetailsResult(null);
+    setOpen(!open);
   };
 
   const pills = (a: MatchInfo['redAlliance'], side: 'red' | 'blue') =>
@@ -171,7 +177,10 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
           ) : (
             <MatchScoreBreakdown match={match} matchScoreDetails={details} loadingScores={loadingDetails} />
           )}
-          {seasonYear === 2026 && <FieldPreview variant="matchLink" />}
+          {eventCode && !loadingDetails && details != null && level !== 'practice' && (
+            <MatchScoreVisual rawScore={details} season={seasonYear} />
+          )}
+          <FieldPreview seasonYear={seasonYear} variant="matchLink" />
         </View>
       )}
     </View>

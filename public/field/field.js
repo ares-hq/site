@@ -1,8 +1,7 @@
 'use strict';
 
-// ARES original schematic using the official Section 9 measurements for the tile grid
-// and principal elements. Small dimensions, geometry and item placement are illustrative.
-// x/z are floor coordinates in inches; +y is height. No position or scoring data is loaded.
+// ARES original field schematics. x/z are floor coordinates in inches; +y is height.
+// No position or scoring data is loaded. Season assets are fetched only for this viewer.
 const params = new URLSearchParams(location.search);
 if (params.get('theme') === 'dark' ||
     (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) {
@@ -28,11 +27,15 @@ const palette = {
   gold: ['#c6912c', '#f1ca72', '#906520'],
 };
 
-function face(points, fill, edge = null) {
-  faces.push({ points, fill, edge });
+function face(points, fill, edge = null, layer = null) {
+  // Flat tape/decal faces sit above all floor tiles but below field hardware.
+  // Otherwise, a nearby tile's average depth can partly hide a long tape line.
+  const marking = points[0][1] > .02 && points[0][1] <= .3 &&
+    points.every((point) => point[1] === points[0][1]);
+  faces.push({ points, fill, edge, layer: layer ?? (marking ? -1 : 0) });
 }
-function rect(x0, z0, x1, z1, y, fill, edge = null) {
-  face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], fill, edge);
+function rect(x0, z0, x1, z1, y, fill, edge = null, layer = null) {
+  face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], fill, edge, layer);
 }
 function box(x, y, z, w, h, d, colors, pose = (p) => p) {
   const r = [
@@ -89,7 +92,7 @@ function hollowCup(x, z, y, radius, bottomRadius, height, colors, rotate = (p) =
   }
 }
 
-function addField() {
+function addArena() {
   // Wall band and tiled interior are split into short spans to retain painter ordering.
   for (let i = 0; i < 6; i++) {
     const start = -72 + i * 24;
@@ -100,7 +103,7 @@ function addField() {
     face([[72,0,start],[72,0,end],[72,-2,end],[72,-2,start]], palette.floorEdge);
     for (let j = 0; j < 6; j++) {
       const z = -72 + j * 24;
-      rect(start,z,end,z+24,0,(i+j)%2 ? palette.floor : palette.floorAlt,palette.seam);
+      rect(start,z,end,z+24,0,(i+j)%2 ? palette.floor : palette.floorAlt,palette.seam,-2);
     }
     for (const wall of [-72,72]) {
       face([[start,2,wall],[end,2,wall],[end,11,wall],[start,11,wall]], palette.clear);
@@ -122,45 +125,62 @@ function addField() {
     }
   }
 
-  // Red is left from the ordinary audience side. These are orientation marks,
-  // not surveyed locations or official tape templates.
-  for (const [x0,x1,col] of [[-64,-18,palette.red[1]],[18,64,palette.blue[1]]]) {
-    rect(x0,73,x1,75,.1,col);
-    rect(x0,84,x1,86,.1,col);
-    rect(x0,75,x0+2,84,.1,col);
-    rect(x1-2,75,x1,84,.1,col);
-  }
+}
 
-  const frame = [palette.rail,palette.railTop,palette.metal];
-  // Approximate 49.46 × 38.95 in. base with a 43.95 in. pivot height.
-  for (const x of [-24.7,24.7]) {
-    bar([x,0,-19.5],[x,43.95,0],2.6,frame);
-    bar([x,0,19.5],[x,43.95,0],2.6,frame);
-    bar([x,0,-19.5],[x,0,19.5],2.4,frame);
-  }
-  bar([-24.7,43.95,0],[24.7,43.95,0],2.4,frame);
-  for (const [x, colors, angle] of [[-12,palette.red,-.19],[12,palette.blue,.19]]) {
-    const pose = ([px,py,pz]) => [
-      px,43.95+(py-43.95)*Math.cos(angle)-pz*Math.sin(angle),
-      (py-43.95)*Math.sin(angle)+pz*Math.cos(angle),
-    ];
-    box(x,42.2,0,4,2.7,20,colors,pose);
-    hollowCup(x,-9.5,40,9,5.5,8,colors,pose);
-    hollowCup(x,9.5,40,9,5.5,8,colors,pose);
-  }
+const seasonSelect = document.querySelector('#season-select');
+const title = document.querySelector('#scene-title');
+const subtitle = document.querySelector('#scene-subtitle');
+const guideLink = document.querySelector('#guide-link');
+const sceneError = document.querySelector('#viewer-error');
+const geometry = { face, rect, box, bar, hollowCup, palette };
+const supported = new Set([2019,2020,2021,2022,2023,2024,2025,2026]);
+const requestedYear = Number(params.get('year'));
+const initialYear = supported.has(requestedYear) ? requestedYear : 2026;
+let loadId = 0;
 
-  // Four perimeter Flowers: place visual stand-ins on the left/right rails.
-  for (const [x,z] of [[-68,-43],[-68,43],[68,-43],[68,43]]) {
-    const pipe = [palette.rail,palette.railTop,palette.rail];
-    box(x,0,z,5.2,.5,5.2,pipe);
-    for (const dz of [-1.4,1.4]) {
-      box(x+1.15,4,z+dz,.7,15,.7,pipe);
-      box(x-1.15,4,z+dz,.7,15,.7,pipe);
+async function selectSeason(year, updateUrl = false) {
+  const id = ++loadId;
+  seasonSelect.value = String(year);
+  sceneError.hidden = true;
+  stage.setAttribute('aria-busy', 'true');
+  try {
+    // Load only the group being viewed; a later change reuses the browser module cache.
+    const mod = await (year <= 2022 ? import('./seasons-early.js') : import('./seasons-later.js'));
+    if (id !== loadId) return;
+    const scene = mod.scenes?.[year];
+    if (!scene) throw new Error('The field definition was not found');
+    faces.length = 0;
+    addArena();
+    scene.build(geometry);
+    document.title = scene.name + ' field · ARES';
+    title.textContent = scene.name + ' field';
+    subtitle.textContent = scene.period + ' FTC season · Schematic layout';
+    guideLink.href = scene.guide;
+    guideLink.hidden = false;
+    canvas.setAttribute('aria-label', scene.name + ' field schematic. ' + (scene.description || ''));
+    canvas.dataset.season = String(year);
+    setView('perspective');
+    if (updateUrl) {
+      const url = new URL(location.href);
+      url.searchParams.set('year', String(year));
+      history.replaceState(null, '', url);
     }
-    hollowCup(x,z,18.5,3.5,2.2,3,palette.gold);
+  } catch (error) {
+    if (id !== loadId) return;
+    console.error('Unable to render the selected FTC field:', error);
+    faces.length = 0;
+    title.textContent = String(year) + ' FTC field';
+    subtitle.textContent = 'Schematic unavailable';
+    canvas.setAttribute('aria-label', 'Selected field schematic is unavailable.');
+    delete canvas.dataset.season;
+    guideLink.hidden = true;
+    sceneError.textContent = 'Could not load this field. Try another season, or reload the viewer.';
+    sceneError.hidden = false;
+    schedule();
+  } finally {
+    if (id === loadId) stage.setAttribute('aria-busy', 'false');
   }
 }
-addField();
 
 const DEFAULT = { yaw: .65, pitch: .67, distance: 320 };
 const TOP = { yaw: 0, pitch: 1.553, distance: 315 };
@@ -181,14 +201,14 @@ function projectAll(width,height) {
   const up = cross(back,right);
   const focal = Math.min(width,height) * 1.51;
   const focusY = 11;
-  return faces.map(({points,fill,edge}) => {
+  return faces.map(({points,fill,edge,layer}) => {
     const projected = points.map(([x,y,z]) => {
       const p = [x,y-focusY,z];
       const depth = camera.distance-dot(back,p);
       return [width/2+focal*dot(right,p)/depth,height/2-focal*dot(up,p)/depth,depth];
     });
-    return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge };
-  }).sort((a,b) => b.depth-a.depth);
+    return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer };
+  }).sort((a,b) => a.layer-b.layer || b.depth-a.depth);
 }
 
 function draw() {
@@ -238,8 +258,8 @@ function zoom(factor) {
 }
 
 if (!ctx) {
-  document.querySelector('#viewer-error').hidden=false;
-  for (const button of document.querySelectorAll('button')) button.disabled=true;
+  sceneError.hidden = false;
+  for (const button of document.querySelectorAll('button, select')) button.disabled = true;
 } else {
   const pointers = new Map();
   let lastPinch = 0;
@@ -299,5 +319,9 @@ if (!ctx) {
   document.querySelector('#reset').addEventListener('click',() => setView('perspective'));
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(stage);
   else addEventListener('resize',schedule);
-  schedule();
+  seasonSelect.addEventListener('change', () => {
+    const next = Number(seasonSelect.value);
+    if (supported.has(next)) selectSeason(next, true);
+  });
+  selectSeason(initialYear);
 }

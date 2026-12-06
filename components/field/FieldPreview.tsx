@@ -1,19 +1,31 @@
+import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 const FIELD_URL = '/field/biobuzz.html';
+const FIELD_NAMES: Record<SupportedYear, string> = {
+  2019: 'SKYSTONE',
+  2020: 'ULTIMATE GOAL',
+  2021: 'FREIGHT FRENZY',
+  2022: 'POWERPLAY',
+  2023: 'CENTERSTAGE',
+  2024: 'INTO THE DEEP',
+  2025: 'DECODE',
+  2026: 'BIOBUZZ',
+};
 
 type Variant = 'card' | 'matchLink';
 
-export default function FieldPreview({ variant = 'card' }: { variant?: Variant }) {
+export default function FieldPreview({ seasonYear, variant = 'card' }: { seasonYear: SupportedYear; variant?: Variant }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const [open, setOpen] = useState(false);
-  if (Platform.OS !== 'web') return null;
+  const fieldName = FIELD_NAMES[seasonYear];
+  if (Platform.OS !== 'web' || !fieldName) return null;
 
-  const href = `${FIELD_URL}?theme=${t.isDark ? 'dark' : 'light'}`;
+  const href = `${FIELD_URL}?year=${seasonYear}&theme=${t.isDark ? 'dark' : 'light'}`;
   const textLinkStyle: React.CSSProperties = {
     color: t.c.accentText,
     fontSize: 12,
@@ -26,7 +38,7 @@ export default function FieldPreview({ variant = 'card' }: { variant?: Variant }
       <View style={styles.matchLink}>
         <Feather name="box" size={14} color={t.c.accentText} />
         <a href={href} target="_blank" rel="noopener noreferrer" style={textLinkStyle}>
-          View 3D field layout (opens in a new tab)
+          View {fieldName} 3D field layout (opens in a new tab)
         </a>
       </View>
     );
@@ -39,7 +51,7 @@ export default function FieldPreview({ variant = 'card' }: { variant?: Variant }
           <Feather name="box" size={19} color={t.c.textMuted} />
           <View style={styles.labels}>
             <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>3D field layout</Text>
-            <Text style={[styles.subtitle, { color: t.c.textMuted }]}>BIOBUZZ schematic · No match tracking</Text>
+            <Text style={[styles.subtitle, { color: t.c.textMuted }]}>{fieldName} schematic · No match tracking</Text>
           </View>
         </View>
         <Pressable
@@ -55,8 +67,9 @@ export default function FieldPreview({ variant = 'card' }: { variant?: Variant }
       {open && (
         <View style={[styles.body, { borderTopColor: t.c.border }]}>
           <iframe
-            title="Interactive BIOBUZZ 3D field layout"
+            title={`Interactive ${fieldName} 3D field layout`}
             src={href}
+            loading="lazy"
             style={{ display: 'block', width: '100%', height: width < 360 ? 524 : width < 430 ? 474 : width < 680 ? 510 : 506, border: 'none' }}
           />
           <View style={styles.standalone}>
