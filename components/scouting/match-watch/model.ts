@@ -12,6 +12,7 @@ export type WatchResult = {
   label: string;
   postedAt: number;
   posted: string;
+  sourceRevision: number | null;
   red: { score: number; teams: number[] };
   blue: { score: number; teams: number[] };
 };
@@ -71,6 +72,40 @@ export function eventWindow(event: WatchEvent, today: string): EventWindow {
   return 'scheduled now';
 }
 
+export function venueWindow(event: WatchEvent, now = new Date()): EventWindow {
+  if (!event.timezone) return 'unknown';
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: event.timezone });
+    return eventWindow(event, localCalendarDay(now, event.timezone));
+  } catch { return 'unknown'; }
+}
+
+const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i;
+function sourceTime(value: unknown): number | null {
+  if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(value)) return null;
+  // Naive FIRST timestamps are wall-clock values; the appended Z is used
+  // solely for deterministic ordering, not a claimed UTC source timestamp.
+  const stamp = Date.parse(OFFSET.test(value) ? value : value + 'Z');
+  return Number.isFinite(stamp) ? stamp : null;
+}
+
+export function officialPostLabel(result: WatchResult, timezone: string | null, day = false): string {
+  const labelOptions: Intl.DateTimeFormatOptions = {
+    ...(day ? { month:'short', day:'numeric' } : {}),
+    hour:'numeric', minute:'2-digit', ...(day ? { second:'2-digit' } : {}),
+  };
+  if (OFFSET.test(result.posted)) {
+    try {
+      return new Intl.DateTimeFormat(undefined, { ...labelOptions, timeZone: timezone ?? 'UTC' })
+        .format(new Date(result.postedAt)) + (timezone ? ' event time' : ' UTC');
+    } catch {
+      return new Intl.DateTimeFormat(undefined, { ...labelOptions, timeZone:'UTC' }).format(new Date(result.postedAt)) + ' UTC';
+    }
+  }
+  return new Intl.DateTimeFormat(undefined, { ...labelOptions, timeZone:'UTC' }).format(new Date(result.postedAt))
+    + (timezone ? ' event time' : ' as reported');
+}
+
 function points(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -87,7 +122,7 @@ function allianceTeams(value: unknown, color: 'red' | 'blue'): number[] {
 export function postedResults(response: unknown): WatchResult[] {
   // The existing client returns [] on failure; distinguish that from a valid empty feed.
   const matches = record(response)?.matches;
-  if (!Array.isArray(matches)) throw new Error('Invalid match feed');
+  if (!Array.isArray(matches) || matches.length > 4096) throw new Error('Invalid match feed');
   const byId = new Map<string, WatchResult>();
   for (const raw of matches) {
     const match = record(raw);
@@ -98,11 +133,10 @@ export function postedResults(response: unknown): WatchResult[] {
     const red = points(match.scoreRedFinal);
     const blue = points(match.scoreBlueFinal);
     const posted = typeof match.postResultTime === 'string' ? match.postResultTime : '';
-    const hasOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(posted);
-    const postedAt = posted ? Date.parse(hasOffset ? posted : posted + 'Z') : NaN;
+    const postedAt = sourceTime(posted);
     // A pair of numeric scores plus an official posting timestamp is the
     // evidence for a result. A genuine posted 0–0 is therefore valid.
-    if (number === null || red === null || blue === null || !Number.isFinite(postedAt)) continue;
+    if (number === null || red === null || blue === null || postedAt === null) continue;
     const series = positiveInt(match.series) ?? positiveInt(match.matchSeries);
     const id = `${round}:${series ?? ''}:${number}`;
     const description = typeof match.description === 'string' ? match.description.trim() : '';
@@ -111,10 +145,12 @@ export function postedResults(response: unknown): WatchResult[] {
       label: description || (round === 'QUALIFICATION' ? `Qualification ${number}` : `Playoff ${number}`),
       postedAt,
       posted,
+      sourceRevision: sourceTime(match.modifiedOn),
       red: { score: red, teams: allianceTeams(match.teams, 'red') },
       blue: { score: blue, teams: allianceTeams(match.teams, 'blue') },
     };
-    if ((byId.get(id)?.postedAt ?? -Infinity) <= postedAt) byId.set(id, item);
+    const prior = byId.get(id);
+    if (!prior || !olderResult(item,prior)) byId.set(id,item);
   }
   return [...byId.values()].sort((a, b) => b.postedAt - a.postedAt || b.id.localeCompare(a.id, undefined, { numeric: true }));
 }
@@ -129,6 +165,32 @@ export function changedResults(previous: WatchResult[], next: WatchResult[]) {
     else if (scores !== `${match.red.score}:${match.blue.score}`) corrected += 1;
   }
   return { added, corrected };
+}
+
+function olderResult(next: WatchResult, previous: WatchResult) {
+  if (next.sourceRevision !== null && previous.sourceRevision !== null) return next.sourceRevision < previous.sourceRevision;
+  return next.postedAt < previous.postedAt;
+}
+
+export type WatchLedger = ReadonlyMap<string, WatchResult>;
+export function reconcileWatchResults(previous: WatchLedger, next: WatchResult[]) {
+  const ledger = new Map(previous);
+  const rows = next.map((item) => {
+    const known = ledger.get(item.id);
+    const result = known && olderResult(item,known) ? known : item;
+    ledger.set(item.id,result);
+    return result;
+  });
+  const update = changedResults([...previous.values()],rows);
+  // Keep a session's last observation even if it momentarily disappears in a
+  // partial but successful response. A returning identical score is not new.
+  while (ledger.size > 4096) {
+    const first = ledger.keys().next().value;
+    if (first === undefined) break;
+    ledger.delete(first);
+  }
+  rows.sort((a,b) => b.postedAt-a.postedAt || b.id.localeCompare(a.id, undefined, {numeric:true}));
+  return { rows, update, ledger };
 }
 
 export function pollDelay(failures: number): number | null {

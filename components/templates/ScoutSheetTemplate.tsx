@@ -1,4 +1,5 @@
 import { fitEvidence, seasonAdjustedFit, type FitRates } from '@/components/scouting/fit-prior';
+import { useIsFocused } from '@react-navigation/native';
 import { isPostedEventResult } from '@/api/event-results-state';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getEventsBasic } from '@/api/basic-event-service';
@@ -35,6 +36,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  AppState,
   StyleSheet,
   Text,
   TextInput,
@@ -104,7 +106,7 @@ function qualificationRows(value: unknown) {
     typeof row.matchNumber === 'number' && Number.isSafeInteger(row.matchNumber) && row.matchNumber > 0);
 }
 
-type PostedScore = { red: number; blue: number };
+type PostedScore = { red: number; blue: number; postedAt: string };
 function scoredQualifierNumbers(rows: FeedRecord[]) {
   const posted = new Map<string, PostedScore>();
   const conflicts = new Set<string>();
@@ -120,13 +122,43 @@ function scoredQualifierNumbers(rows: FeedRecord[]) {
       conflicts.add(key);
       continue;
     }
-    posted.set(key, { red, blue });
+    const postedAt = row.postResultTime as string;
+    if (!known || postedAt > known.postedAt) posted.set(key, { red, blue, postedAt });
   }
   return posted;
 }
 
+type RefreshWindow = { start: string; end: string; timezone: string };
+type RefreshScope = { code: string; season: SupportedYear; window: RefreshWindow | null };
+function officialRefreshWindow(event: FeedRecord): RefreshWindow | null {
+  const day = (value: unknown) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) return null;
+    const date = value.slice(0, 10);
+    const utc = new Date(`${date}T00:00:00Z`);
+    return Number.isFinite(utc.getTime()) && utc.toISOString().slice(0, 10) === date ? date : null;
+  };
+  const start = day(event.dateStart), end = day(event.dateEnd);
+  const timezone = typeof event.timezone === 'string' ? event.timezone.trim() : '';
+  if (!timezone || !start || !end || end < start) return null;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    return { start, end, timezone };
+  } catch {
+    return null;
+  }
+}
+
+function isActiveScoutEvent(window: RefreshWindow, now: number) {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: window.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(now));
+  const today = ['year', 'month', 'day'].map((type) => parts.find((part) => part.type === type)?.value).join('-');
+  return today >= window.start && today <= window.end;
+}
+
 async function inspectScoutAvailability(code: string, season: SupportedYear): Promise<
-  { name: string; posted: Map<string, PostedScore>; notice?: undefined } | { name?: undefined; posted?: undefined; notice: BoardNotice }
+  { name: string; posted: Map<string, PostedScore>; window: RefreshWindow | null; notice?: undefined } |
+  { name?: undefined; posted?: undefined; window?: RefreshWindow | null; notice: BoardNotice }
 > {
   const [eventOutcome, scheduleOutcome] = await Promise.allSettled([
     scoutFeed(season, `events?eventCode=${encodeURIComponent(code)}`),
@@ -141,27 +173,28 @@ async function inspectScoutAvailability(code: string, season: SupportedYear): Pr
   if (!isFeedRecord(event)) {
     return { notice: { kind: 'unknown-event', title: 'Event not found', detail: `FIRST has no event with code ${code} in the ${season} season. Check the code or choose another season.` } };
   }
+  const window = officialRefreshWindow(event);
   const name = typeof event.name === 'string' && event.name.trim() ? event.name : code;
   const schedule = scheduleOutcome.status === 'fulfilled' ? qualificationRows(scheduleOutcome.value.record?.schedule) : null;
   const scheduled = schedule ? new Set(schedule.map((row) => row.matchNumber)).size : 0;
   const scheduledScores = schedule ? scoredQualifierNumbers(schedule) : new Map<string, PostedScore>();
-  if (scheduledScores.size) return { name, posted: scheduledScores };
+  if (scheduledScores.size) return { name, posted: scheduledScores, window };
 
   // Some historical/remote records have scores but the hybrid schedule isn't
   // exposed. Check the official match results before calling a board empty.
   const resultFeed = await scoutFeed(season, `matches/${encodeURIComponent(code)}`).catch(() => null);
   const results = qualificationRows(resultFeed?.record?.matches);
   const posted = results ? scoredQualifierNumbers(results) : new Map<string, PostedScore>();
-  if (posted.size) return { name, posted };
+  if (posted.size) return { name, posted, window };
   if (schedule === null && results === null) throw new Error('Both qualification feeds were unavailable');
 
   if (scheduled) {
-    return { notice: {
+    return { window, notice: {
       kind: 'scheduled', title: 'Qualification schedule published',
       detail: `${name} · ${scheduled} scheduled qualification ${scheduled === 1 ? 'match' : 'matches'}. No final qualification scores have been posted yet.`,
     } };
   }
-  return { notice: {
+  return { window, notice: {
     kind: 'no-schedule', title: 'Waiting for qualification scores',
     detail: `${name} · No final qualification scores are posted.${schedule === null ? ' The qualification schedule feed is unavailable.' : ' The qualification schedule has not been published.'}`,
   } };
@@ -346,6 +379,7 @@ type SortKey = 'fit' | 'opr';
 
 export default function ScoutSheetTemplate() {
   const t = useTheme();
+  const focused = useIsFocused();
   const { setPageTitleInfo } = usePageTitleContext();
   const { width } = useWindowDimensions();
   const { eventCode: urlCode, season: urlSeason, team: urlTeam } = useLocalSearchParams();
@@ -370,7 +404,15 @@ export default function ScoutSheetTemplate() {
   const [data, setData] = useState<Loaded | null>(null);
   const [loading, setLoading] = useState(inbound.kind === 'valid');
   const [notice, setNotice] = useState<BoardNotice | null>(null);
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [refreshScope, setRefreshScope] = useState<RefreshScope | null>(null);
+  const [presence, setPresence] = useState({ visible: false, online: true });
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [postedAt, setPostedAt] = useState<string | null>(null);
+  const [clock, setClock] = useState<number | null>(null);
+  const [failures, setFailures] = useState(0);
+  const inFlight = useRef<{ request: number; scope: string } | null>(null);
+  const lastAttempt = useRef(0);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
   const [editingPick, setEditingPick] = useState<number | null>(null);
@@ -378,11 +420,12 @@ export default function ScoutSheetTemplate() {
   const [sessionOnly, setSessionOnly] = useState(false);
   const requestRef = useRef(0);
   const loadedScope = useRef('');
+  const activeScope = useRef('');
   const sessionShortlists = useRef(new Map<string, ShortlistEntry[]>());
   const [sortKey, setSortKey] = useState<SortKey>('fit');
   const [sortAsc, setSortAsc] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
 
   useEffect(() => setPageTitleInfo({ customSuffix: 'ScoutSheet' }), [setPageTitleInfo]);
 
@@ -467,18 +510,38 @@ export default function ScoutSheetTemplate() {
   };
 
   const run = useCallback(
-    async (overrideCode?: string, overrideYear?: SupportedYear) => {
+    async (overrideCode?: string, overrideYear?: SupportedYear, automatic = false) => {
       const code = normalizeScoutEventCode(overrideCode ?? eventCode);
       const boardYear = overrideYear ?? year;
       if (!code) {
         setNotice({ kind: 'error', title: 'Enter an event code', detail: 'Choose an event from the search results or enter its event code.' });
         return;
       }
-      const request = ++requestRef.current;
       const targetScope = shortlistKey(boardYear, code);
+      if (inFlight.current?.scope === targetScope || (automatic && inFlight.current)) return;
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!automatic) {
+          setLoading(false);
+          setNotice({
+            kind: 'error', title: 'You are offline',
+            detail: 'Reconnect to check for new qualification results.',
+          });
+        }
+        return;
+      }
+      const request = ++requestRef.current;
+      inFlight.current = { request, scope: targetScope };
+      lastAttempt.current = Date.now();
       const sameBoard = loadedScope.current === targetScope;
       setLoading(true);
       setNotice(null);
+      if (activeScope.current !== targetScope) {
+        activeScope.current = targetScope;
+        setRefreshScope(null);
+        setCheckedAt(null);
+        setPostedAt(null);
+        setFailures(0);
+      }
       if (!sameBoard) {
         loadedScope.current = '';
         setData(null);
@@ -487,10 +550,21 @@ export default function ScoutSheetTemplate() {
       try {
         const outcome = await inspectScoutAvailability(code, boardYear);
         if (request !== requestRef.current) return;
+        if (outcome.window !== undefined) {
+          setRefreshScope((previous) => previous?.code === code && previous.season === boardYear &&
+              previous.window?.start === outcome.window?.start && previous.window?.end === outcome.window?.end &&
+              previous.window?.timezone === outcome.window?.timezone
+            ? previous : { code, season: boardYear, window: outcome.window ?? null });
+        }
         if (outcome.notice) {
           if (sameBoard) {
+            setFailures((count) => count + 1);
             setNotice({ kind: 'error', title: 'Could not verify the latest results', detail: 'Showing the last loaded board. Try refreshing.' });
           } else {
+            if (outcome.notice.kind !== 'unknown-event') {
+              setFailures(0);
+              setCheckedAt(Date.now());
+            }
             setNotice(outcome.notice);
           }
           return;
@@ -526,6 +600,9 @@ export default function ScoutSheetTemplate() {
         const pens = quals.flatMap((m) => [m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0]);
         const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
         loadedScope.current = targetScope;
+        setFailures(0);
+        setCheckedAt(Date.now());
+        setPostedAt(quals.flatMap((match) => outcome.posted.get(match.matchNumber)?.postedAt ?? []).sort().at(-1) ?? null);
         setData({
           season: boardYear,
           code,
@@ -538,16 +615,28 @@ export default function ScoutSheetTemplate() {
       } catch (err) {
         if (request !== requestRef.current) return;
         console.error('scoutsheet:', err);
+        setFailures((count) => count + 1);
         setNotice({
           kind: 'error', title: sameBoard ? 'Could not refresh the board' : 'Could not load qualification data',
           detail: sameBoard ? 'Showing the last loaded board. Try refreshing.' : 'The official match feed did not return usable results. Try again.',
         });
       } finally {
+        if (inFlight.current?.request === request) inFlight.current = null;
         if (request === requestRef.current) setLoading(false);
       }
     },
     [eventCode, year],
   );
+
+  const clearRefreshScope = useCallback(() => {
+    requestRef.current += 1;
+    inFlight.current = null;
+    activeScope.current = '';
+    setRefreshScope(null);
+    setCheckedAt(null);
+    setPostedAt(null);
+    setFailures(0);
+  }, []);
 
   // A copied event link should open the matching board once, even if Expo
   // supplies the query after hydration. Manual edits stay local after that.
@@ -561,7 +650,7 @@ export default function ScoutSheetTemplate() {
     if (appliedLink.current === key) return;
     appliedLink.current = key;
     if (inbound.kind === 'invalid') {
-      requestRef.current += 1;
+      clearRefreshScope();
       loadedScope.current = '';
       setData(null);
       setLoading(false);
@@ -579,18 +668,54 @@ export default function ScoutSheetTemplate() {
     setSugOpen(false);
     setTeamSugOpen(false);
     void run(inbound.code, inbound.year);
-  }, [inbound, run, year]);
+  }, [clearRefreshScope, inbound, run, year]);
 
-  // auto-refresh while a live event is loaded
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (autoRefresh && data) {
-      timerRef.current = setInterval(() => run(data.code, data.season), AUTO_REFRESH_MS);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+    const update = () => {
+      setClock(Date.now());
+      setPresence(Platform.OS === 'web' && typeof document !== 'undefined'
+        ? { visible: document.visibilityState === 'visible', online: navigator.onLine !== false }
+        : { visible: AppState.currentState === 'active', online: true });
     };
-  }, [autoRefresh, data, run]);
+    update();
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', update);
+      window.addEventListener('online', update);
+      window.addEventListener('offline', update);
+      return () => {
+        document.removeEventListener('visibilitychange', update);
+        window.removeEventListener('online', update);
+        window.removeEventListener('offline', update);
+      };
+    }
+    const subscription = AppState.addEventListener('change', update);
+    return () => subscription.remove();
+  }, []);
+
+  // Browser-only: navigator.onLine supplies the availability signal. This
+  // timer does not keep an event page alive or fetch anything while paused.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !autoRefresh || !focused || !presence.visible || !presence.online || !refreshScope?.window) return;
+    const { code, season, window } = refreshScope;
+    const tick = () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      const now = Date.now();
+      setClock(now);
+      if (!isActiveScoutEvent(window, now)) return;
+      const delay = AUTO_REFRESH_MS * (2 ** Math.min(failures, 3));
+      if (now - lastAttempt.current >= delay) void run(code, season, true);
+    };
+    tick();
+    const timer = setInterval(tick, 15_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, failures, focused, presence, refreshScope, run]);
+
+  const activeEvent = !!(refreshScope?.window && clock !== null && isActiveScoutEvent(refreshScope.window, clock));
+  const refreshStatus = !presence.online ? 'Offline. Showing the last available data.'
+    : failures > 0 ? 'The latest check failed. Displayed scores may be stale.'
+    : autoRefresh && !activeEvent ? 'Auto-refresh paused outside the official event dates.'
+    : autoRefresh && activeEvent ? 'Checks about every minute while this tab is open and visible.'
+    : null;
 
   const yourNo = useMemo(() => {
     const n = parseInt(yourTeam.trim(), 10);
@@ -770,7 +895,7 @@ export default function ScoutSheetTemplate() {
   const pickedList = [...picked];
   const clearBoardForYear = (nextYear: SupportedYear) => {
     if (year === nextYear) return;
-    requestRef.current += 1;
+    clearRefreshScope();
     loadedScope.current = '';
     setYear(nextYear);
     setData(null);
@@ -1290,6 +1415,31 @@ export default function ScoutSheetTemplate() {
             <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : data ? 'Refresh board' : 'Build board'}</Text>
           </Pressable>
         </View>
+        {refreshScope && Platform.OS === 'web' && (
+          <View style={styles.boardNotice}>
+            {refreshScope.window ? (
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: autoRefresh }}
+                onPress={() => { setClock(Date.now()); setAutoRefresh((enabled) => !enabled); }} style={styles.autoRow}>
+                <Feather name={autoRefresh ? 'check-square' : 'square'} size={14}
+                  color={autoRefresh ? t.c.accent : t.c.textFaint} />
+                <Text style={[t.font.small, { color: t.c.textMuted }]}>Auto-refresh during this event</Text>
+              </Pressable>
+            ) : (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>Auto-refresh needs official event dates and a time zone.</Text>
+            )}
+            {refreshStatus && <Text style={[t.font.small, { color: t.c.textMuted }]}>{refreshStatus}</Text>}
+            {checkedAt !== null && (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                Last successful check: {new Date(checkedAt).toLocaleString()}
+              </Text>
+            )}
+            {postedAt && (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                Latest ranked result posted by FIRST: {postedAt.replace('T', ' ')} (as reported)
+              </Text>
+            )}
+          </View>
+        )}
         {notice && (
           <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>
             <Text style={[t.font.bodyStrong, { color: notice.kind === 'error' ? t.c.danger : t.c.text }]}>{notice.title}</Text>
@@ -1437,15 +1587,6 @@ export default function ScoutSheetTemplate() {
                 Select a row to try a team in the simulator. Use the bookmark to save it or the eye icon to hide it.
               </Text>
 
-              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: autoRefresh }}
-                onPress={() => setAutoRefresh((v) => !v)} style={styles.autoRow}>
-                <Feather
-                  name={autoRefresh ? 'check-square' : 'square'}
-                  size={14}
-                  color={autoRefresh ? t.c.accent : t.c.textFaint}
-                />
-                <Text style={{ color: t.c.textMuted, fontSize: 12 }}>Refresh scores every minute</Text>
-              </Pressable>
             </>
           )}
 

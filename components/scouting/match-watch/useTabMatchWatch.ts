@@ -1,11 +1,10 @@
-import { ApiClient } from '@/api/utils/api-client';
 import type { SupportedYear } from '@/api/utils/types';
 import { useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import { changedResults, eventWindow, localCalendarDay, postedResults, type WatchEvent } from './model';
+import { reconcileWatchResults, venueWindow, type WatchEvent } from './model';
+import { canReadWatchSource, PausedWatchRead, readWatchMatches } from './matchWatchSource';
 import { createTabWatch } from './tabWatchCore';
 
-const api = new ApiClient();
 const onWeb = Platform.OS === 'web';
 
 export function supportsBrowserAlerts() {
@@ -13,14 +12,7 @@ export function supportsBrowserAlerts() {
 }
 
 export function canWatchInTab(event: WatchEvent, now = Date.now()) {
-  if (!event.timezone) return false;
-  try {
-    // Do not label an event live using the user's timezone as a fallback.
-    new Intl.DateTimeFormat('en', { timeZone: event.timezone });
-    return eventWindow(event, localCalendarDay(new Date(now), event.timezone)) === 'scheduled now';
-  } catch {
-    return false;
-  }
+  return venueWindow(event,new Date(now)) === 'scheduled now';
 }
 
 export function watchKey(year: SupportedYear, code: string) {
@@ -29,9 +21,11 @@ export function watchKey(year: SupportedYear, code: string) {
 
 const watch = createTabWatch({
   now: () => Date.now(),
+  available: canReadWatchSource,
   canPoll: canWatchInTab,
-  load: async ({ event, year }) => postedResults(await api.fetchMatches(year, encodeURIComponent(event.code))),
-  changes: changedResults,
+  load: ({ event, year }) => readWatchMatches(year,event.code),
+  reconcile: reconcileWatchResults,
+  pausedRead: (error) => error instanceof PausedWatchRead,
   schedule: setTimeout,
   cancel: clearTimeout,
   notify: ({ event, key }, { added, corrected }) => {
@@ -56,13 +50,15 @@ const watch = createTabWatch({
 // The listener is only attached when the user starts explicitly following.
 let observing = false;
 function visibilityChanged() {
-  if (!document.hidden) watch.catchUp();
+  watch.syncAvailability();
 }
 function startWatching(...args: Parameters<typeof watch.start>) {
   if (!onWeb || typeof document === 'undefined') return;
   watch.start(...args);
   if (watch.getSnapshot() && !observing) {
     document.addEventListener('visibilitychange', visibilityChanged);
+    window.addEventListener('online',visibilityChanged);
+    window.addEventListener('offline',visibilityChanged);
     observing = true;
   }
 }
@@ -70,6 +66,8 @@ function stopWatching() {
   watch.stop();
   if (observing) {
     document.removeEventListener('visibilitychange', visibilityChanged);
+    window.removeEventListener('online',visibilityChanged);
+    window.removeEventListener('offline',visibilityChanged);
     observing = false;
   }
 }

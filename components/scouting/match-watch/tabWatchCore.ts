@@ -1,5 +1,5 @@
 import type { SupportedYear } from '@/api/utils/types';
-import type { WatchEvent, WatchResult } from './model';
+import type { WatchEvent, WatchLedger, WatchResult } from './model';
 
 export type TabWatchTarget = { key: string; year: SupportedYear; event: WatchEvent };
 type Change = { added: number; corrected: number };
@@ -20,9 +20,11 @@ const BASE_DELAY_MS = 60_000;
 
 type Dependencies = {
   now: () => number;
+  available: () => boolean;
   canPoll: (event: WatchEvent, now: number) => boolean;
   load: (target: TabWatchTarget) => Promise<WatchResult[]>;
-  changes: (before: WatchResult[], after: WatchResult[]) => Change;
+  reconcile: (before: WatchLedger, after: WatchResult[]) => {rows:WatchResult[];ledger:WatchLedger;update:Change};
+  pausedRead: (error: unknown) => boolean;
   notify: (target: TabWatchTarget, change: Change) => boolean;
   schedule: (fn: () => void, delay: number) => ReturnType<typeof setTimeout>;
   cancel: (timer: ReturnType<typeof setTimeout>) => void;
@@ -30,14 +32,18 @@ type Dependencies = {
 
 export function createTabWatch(deps: Dependencies) {
   let state: TabWatchState = null;
+  let ledger: WatchLedger = new Map();
   let revision = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let dueAt: number | null = null;
   const listeners = new Set<() => void>();
 
-  const clear = () => {
+  const cancelTimer = () => {
     if (timer !== null) deps.cancel(timer);
     timer = null;
+  };
+  const clear = () => {
+    cancelTimer();
     dueAt = null;
   };
   const update = (next: TabWatchState) => {
@@ -45,16 +51,31 @@ export function createTabWatch(deps: Dependencies) {
     listeners.forEach((listener) => listener());
   };
 
-  function schedule() {
+  function syncAvailability() {
+    cancelTimer();
+    if (!state || state.checking || state.ended || dueAt === null || !deps.available()) return;
+    if (!deps.canPoll(state.target.event, deps.now())) {
+      clear();
+      update({ ...state, ended:true });
+      return;
+    }
+    const wait = dueAt - deps.now();
+    if (wait <= 0) void check();
+    else timer = deps.schedule(() => {
+      timer = null;
+      if (deps.available()) void check();
+    },wait);
+  }
+
+  function schedule(immediate = false) {
     clear();
     if (!state || state.checking || state.ended || state.failures >= 3) return;
-    const delay = BASE_DELAY_MS * 2 ** state.failures;
-    dueAt = deps.now() + delay;
-    timer = deps.schedule(() => { void check(); }, delay);
+    dueAt = deps.now() + (immediate ? 0 : BASE_DELAY_MS * 2 ** state.failures);
+    syncAvailability();
   }
 
   async function check() {
-    if (!state || state.checking) return;
+    if (!state || state.checking || !deps.available()) return;
     clear();
     if (!deps.canPoll(state.target.event, deps.now())) {
       update({ ...state, ended: true });
@@ -62,21 +83,32 @@ export function createTabWatch(deps: Dependencies) {
     }
     const target = state.target;
     const current = revision;
+    let paused = false;
     update({ ...state, checking: true });
     try {
-      const rows = await deps.load(target);
+      const incoming = await deps.load(target);
       if (current !== revision || !state) return;
-      const change = state.checkedAt === null ? null : deps.changes(state.rows, rows);
-      const changed = change !== null && !!(change.added || change.corrected);
-      let alerts = state.alerts;
-      if (changed && alerts === 'on' && !deps.notify(target, change)) alerts = 'unavailable';
-      update({
-        ...state, rows, alerts, update: changed ? change : state.update, checkedAt: deps.now(), checking: false, failures: 0,
-      });
-    } catch {
-      if (current === revision && state) update({ ...state, checking: false, failures: state.failures + 1 });
+      if (!deps.available()) {
+        paused = true;
+        update({ ...state, checking:false });
+        return;
+      }
+      const { rows, ledger: nextLedger, update: change } = deps.reconcile(ledger,incoming);
+      ledger = nextLedger;
+      const changed = state.checkedAt !== null && !!(change.added || change.corrected);
+      const shouldNotify = changed && state.alerts === 'on';
+      update({ ...state, rows, update: changed ? change : state.update, checkedAt: deps.now(), checking: false, failures: 0 });
+      // Store the visible update first; this is only a browser-local mirror,
+      // never a background push service or an independent notification poll.
+      if (shouldNotify && state && revision === current && deps.available() && !deps.notify(target,change)) {
+        update({ ...state, alerts:'unavailable' });
+      }
+    } catch (error) {
+      if (current !== revision || !state) return;
+      paused = deps.pausedRead(error) || !deps.available();
+      update({ ...state, checking: false, failures: state.failures + (paused ? 0 : 1) });
     } finally {
-      if (current === revision) schedule();
+      if (current === revision) schedule(paused && !deps.available());
     }
   }
 
@@ -90,23 +122,23 @@ export function createTabWatch(deps: Dependencies) {
       if (state?.target.key === target.key || !deps.canPoll(target.event, deps.now())) return;
       revision += 1;
       clear();
+      const rows = snapshot?.rows ?? [];
+      ledger = new Map(rows.map((row) => [row.id,row]));
       update({
-        target, session: revision, rows: snapshot?.rows ?? [], checkedAt: snapshot?.checkedAt ?? null, checking: false,
+        target, session: revision, rows, checkedAt: snapshot?.checkedAt ?? null, checking: false,
         failures: 0, update: null, alerts: 'off', ended: false,
       });
-      // Use the on-page snapshot as a baseline rather than reloading it immediately.
-      if (snapshot?.checkedAt) schedule();
-      else void check();
+      // Preserve an existing snapshot as baseline to avoid redundant reads.
+      schedule(snapshot?.checkedAt == null);
     },
     stop: () => {
       revision += 1;
       clear();
+      ledger = new Map();
       update(null);
     },
     check,
-    catchUp: () => {
-      if (dueAt !== null && deps.now() >= dueAt) void check();
-    },
+    syncAvailability,
     setAlerts: (key: string, alerts: Alerts, session?: number) => {
       if (state?.target.key === key && (session === undefined || session === state.session)) update({ ...state, alerts });
     },

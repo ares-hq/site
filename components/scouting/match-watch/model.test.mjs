@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changedResults, eventOptions, eventWindow, localCalendarDay, pollDelay, postedResults } from './model.ts';
+import { changedResults, eventOptions, eventWindow, localCalendarDay, officialPostLabel, reconcileWatchResults, pollDelay, postedResults, venueWindow } from './model.ts';
 
 const qualification = {
   matchNumber: 2,
@@ -48,4 +48,28 @@ test('accepts safe code and uses the official event timezone and event dates for
   assert.equal(eventWindow(event, '2026-12-07'), 'past');
   assert.equal(eventWindow(event, '2026-12-05'), 'upcoming');
   assert.deepEqual([0, 1, 2, 3].map(pollDelay), [45000, 90000, 180000, null]);
+});
+
+
+test('keeps update history through partial reads without regressing a newer score', () => {
+  const original = { ...qualification, modifiedOn:'2026-12-06T18:00:00.00' };
+  const corrected = { ...qualification, modifiedOn:'2026-12-06T18:11:00.00', scoreRedFinal:2 };
+  let sample = reconcileWatchResults(new Map(),feed(original));
+  assert.equal(sample.update.added,1);
+  sample = reconcileWatchResults(sample.ledger,feed(corrected));
+  assert.equal(sample.update.corrected,1);
+  sample = reconcileWatchResults(sample.ledger,feed());
+  assert.equal(sample.rows.length,0);
+  sample = reconcileWatchResults(sample.ledger,feed(original));
+  assert.equal(sample.rows[0].red.score,2);
+  assert.deepEqual(sample.update,{added:0,corrected:0});
+});
+
+test('labels official local posting time separately and requires a verified venue timezone to poll', () => {
+  const result = feed(qualification)[0];
+  assert.match(officialPostLabel(result,'America/Los_Angeles',true),/10:00:00.*event time/);
+  assert.match(officialPostLabel(result,null),/10:00.*as reported/);
+  const event = { name:'Test event', code:'ABC', start:'2026-12-06',end:'2026-12-06', timezone:null,locality:'' };
+  assert.equal(venueWindow(event,new Date('2026-12-06T22:00:00Z')),'unknown');
+  assert.equal(venueWindow({...event,timezone:'America/Los_Angeles'},new Date('2026-12-06T22:00:00Z')),'scheduled now');
 });

@@ -8,8 +8,9 @@ import { Feather } from '@expo/vector-icons';
 import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { eventOptions, eventWindow, localCalendarDay, validEventCode, EventWindow, WatchEvent, WatchResult } from './model';
+import { eventOptions, eventWindow, localCalendarDay, officialPostLabel, validEventCode, EventWindow, WatchEvent, WatchResult } from './model';
 import { useMatchWatch } from './useMatchWatch';
+import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
 
 const api = new ApiClient();
@@ -241,7 +242,7 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
         </Link>
       </View>
       <View style={[styles.controls, { borderBottomColor: t.c.border }]}>
-        <WatchButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" onPress={() => { void check(); }} disabled={fetching} />
+        <WatchButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" onPress={() => { void check(); }} disabled={fetching || !local.online} />
         {currentWatch ? (
           <WatchButton label="Stop watch" icon="square" onPress={tab.stopWatching} />
         ) : liveWindow ? (
@@ -269,24 +270,16 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
           />
         )}
       </View>
-      <Text style={[styles.helper, { color: t.c.textMuted }]} accessibilityLiveRegion="polite">
-        {feed.checkedAt === null ? 'Not checked yet' : `Last checked ${new Date(feed.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
-        {currentWatch && !currentWatch.ended ? ' · Following in this tab' : local.following && local.visible ? ' · Following while visible' : ''}
-      </Text>
+      <WatchFreshness rows={feed.rows} checkedAt={feed.checkedAt} timezone={event.timezone}
+        failures={feed.failureCount} online={local.online} visible={local.visible} following={watchRunning || local.following} />
       {onWeb && (liveWindow || currentWatch) && (
         <Text style={[styles.helper, { color: t.c.textMuted }]}>
-          {currentWatch?.alerts === 'on' ? 'Browser alerts on. ' : ''}
+          {currentWatch?.alerts === 'on' ? 'Browser alerts mirror visible updates. ' : ''}
           {currentWatch?.alerts === 'unavailable' || !supportsBrowserAlerts() ? 'Use on-page updates in this browser. ' : ''}
-          {currentWatch?.ended ? 'This watch has ended. ' : 'Checks about every minute while this tab stays open. Background tabs can be delayed; closing or reloading stops the watch.'}
+          {currentWatch?.ended ? 'This watch has ended.' : 'Opt-in checks run about every minute while this tab is visible and online. Closing or reloading stops the watch.'}
         </Text>
       )}
       <Text style={[styles.helper, { color: t.c.textMuted }]}>Posted scores only. Results can lag behind play on the field.</Text>
-      {feed.failureCount > 0 && (
-        <Text accessibilityLiveRegion="polite" style={[styles.callout, { color: t.c.text, backgroundColor: t.c.bgSubtle }]}>
-          {feed.checkedAt ? 'Feed delayed. Showing the last scores received.' : 'Couldn’t check for scores. Try Refresh scores.'}
-          {feed.failureCount >= 3 ? ' Automatic checks paused; refresh to resume.' : ''}
-        </Text>
-      )}
       {!!notice && (
         <View style={[styles.update, { backgroundColor: t.c.accentSoft, borderColor: t.c.accent }]}>
           <Text accessibilityLiveRegion="polite" style={{ color: t.c.text, fontWeight: '700', flex: 1 }}>{notice}</Text>
@@ -297,25 +290,25 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
       )}
       {feed.rows.length > 0 ? (
         <View>
-          {feed.rows.slice(0, limit).map((match) => <ResultRow key={match.id} match={match} />)}
+          {feed.rows.slice(0, limit).map((match) => <ResultRow key={match.id} match={match} timezone={event.timezone} />)}
           {feed.rows.length > limit && <WatchButton label="Show older results" icon="chevron-down" onPress={() => setLimit((n) => n + PAGE_SIZE)} />}
         </View>
-      ) : fetching ? <Loading label="Checking the official feed…" /> : feed.checkedAt !== null ? (
+      ) : fetching ? <Loading label="Checking the official feed…" /> : feed.checkedAt !== null && local.online && !feed.failureCount ? (
         <Text style={[styles.helper, { color: t.c.textMuted, paddingVertical: 12 }]}>No qualification or playoff scores have been posted yet.</Text>
       ) : null}
     </Card>
   );
 }
 
-function ResultRow({ match }: { match: WatchResult }) {
+function ResultRow({ match, timezone }: { match: WatchResult; timezone: string | null }) {
   const t = useTheme();
   const award = match.red.score === match.blue.score ? 'Tie' : match.red.score > match.blue.score ? 'Red won' : 'Blue won';
-  const time = match.posted.match(/T(\d{2}:\d{2})/)?.[1];
+  const time = officialPostLabel(match,timezone);
   return (
     <View style={[styles.result, { borderTopColor: t.c.border }]}>
       <View style={styles.resultHead}>
         <Text style={{ color: t.c.text, fontWeight: '700', flex: 1 }}>{match.label}</Text>
-        <Text style={[styles.helper, { color: t.c.textMuted }]}>{time ? `${time} event time · ` : ''}{award}</Text>
+        <Text style={[styles.helper, { color: t.c.textMuted }]}>{time} · {award}</Text>
       </View>
       <View style={styles.scoreboard}>
         <Score side="red" score={match.red.score} teams={match.red.teams} />

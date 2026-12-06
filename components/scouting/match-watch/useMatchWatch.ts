@@ -1,87 +1,97 @@
-import { ApiClient } from '@/api/utils/api-client';
-import { SupportedYear } from '@/api/utils/types';
+import type { SupportedYear } from '@/api/utils/types';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { changedResults, eventWindow, localCalendarDay, pollDelay, postedResults, WatchEvent, WatchResult } from './model';
-
-const api = new ApiClient();
+import { pollDelay, reconcileWatchResults, venueWindow, type WatchEvent, type WatchLedger, type WatchResult } from './model';
+import { PausedWatchRead, readWatchMatches, watchNetworkOnline, watchPageVisible } from './matchWatchSource';
 
 type Feed = {
   rows: WatchResult[];
   checkedAt: number | null;
   failureCount: number;
   update: { added: number; corrected: number } | null;
+  ledger: WatchLedger;
 };
 
-const unseen: Feed = { rows: [], checkedAt: null, failureCount: 0, update: null };
+const unseen: Feed = { rows: [], checkedAt: null, failureCount: 0, update: null, ledger:new Map() };
 
 function isVisible() {
-  if (Platform.OS === 'web') return typeof document !== 'undefined' && !document.hidden;
-  return AppState.currentState === 'active';
+  return Platform.OS === 'web' ? watchPageVisible() : AppState.currentState === 'active';
 }
 
 export function useMatchWatch(year: SupportedYear, event: WatchEvent, enabled = true) {
-  // The screen keys this hook by year and event. A separate sequence object
-  // additionally ensures an unmounted request can never set state.
   const [feed, setFeed] = useState<Feed>(unseen);
   const [fetching, setFetching] = useState(false);
   const [visible, setVisible] = useState(isVisible);
+  const [online, setOnline] = useState(watchNetworkOnline);
   const [following, setFollowing] = useState(false);
-  const [calendarDay, setCalendarDay] = useState(() => localCalendarDay(new Date(), event.timezone));
+  const [window, setWindow] = useState(() => venueWindow(event));
   const active = useRef(false);
   const pending = useRef(false);
-  const window = eventWindow(event, calendarDay);
 
   useEffect(() => {
     active.current = true;
-    const visibilityChanged = () => {
+    const availabilityChanged = () => {
       setVisible(isVisible());
-      setCalendarDay(localCalendarDay(new Date(), event.timezone));
+      setOnline(watchNetworkOnline());
+      setWindow(venueWindow(event));
     };
     if (Platform.OS === 'web') {
-      document.addEventListener('visibilitychange', visibilityChanged);
-      return () => { active.current = false; document.removeEventListener('visibilitychange', visibilityChanged); };
+      document.addEventListener('visibilitychange',availabilityChanged);
+      globalThis.window.addEventListener('online',availabilityChanged);
+      globalThis.window.addEventListener('offline',availabilityChanged);
+      return () => {
+        active.current = false;
+        document.removeEventListener('visibilitychange',availabilityChanged);
+        globalThis.window.removeEventListener('online',availabilityChanged);
+        globalThis.window.removeEventListener('offline',availabilityChanged);
+      };
     }
-    const sub = AppState.addEventListener('change', visibilityChanged);
+    const sub = AppState.addEventListener('change',availabilityChanged);
     return () => { active.current = false; sub.remove(); };
-  }, [event.timezone]);
+  }, [event]);
 
   const check = useCallback(async () => {
-    if (pending.current || !active.current) return;
+    if (pending.current || !active.current || !isVisible() || !watchNetworkOnline()) return;
     pending.current = true;
     setFetching(true);
-    setCalendarDay(localCalendarDay(new Date(), event.timezone));
+    setWindow(venueWindow(event));
     try {
-      const next = postedResults(await api.fetchMatches(year, encodeURIComponent(event.code)));
-      if (!active.current) return;
+      const next = await readWatchMatches(year,event.code);
+      if (!active.current || !isVisible()) return;
       setFeed((previous) => {
-        const change = previous.checkedAt === null ? null : changedResults(previous.rows, next);
-        const update = change && (change.added || change.corrected) ? change : previous.update;
-        return { rows: next, checkedAt: Date.now(), failureCount: 0, update };
+        const { rows,ledger,update:change } = reconcileWatchResults(previous.ledger,next);
+        const update = previous.checkedAt !== null && (change.added || change.corrected) ? change : previous.update;
+        return { rows, ledger, checkedAt: Date.now(), failureCount: 0, update };
       });
-    } catch {
-      if (active.current) setFeed((previous) => ({ ...previous, failureCount: previous.failureCount + 1 }));
+    } catch (error) {
+      if (active.current && !(error instanceof PausedWatchRead)) {
+        setFeed((previous) => ({ ...previous, failureCount:previous.failureCount+1 }));
+      }
     } finally {
       pending.current = false;
       if (active.current) setFetching(false);
     }
-  }, [year, event.code, event.timezone]);
+  }, [year,event]);
 
-  useEffect(() => { if (enabled) void check(); }, [check, enabled]);
+  useEffect(() => {
+    // Opening a snapshot performs one visible read. Only an opted-in watch
+    // polls on its event window; refocusing a historical result isn't a poll.
+    if (enabled && visible && online && !fetching && feed.checkedAt === null && !feed.failureCount) void check();
+  }, [check,enabled,feed.checkedAt,feed.failureCount,fetching,online,visible]);
 
   const nextDelay = pollDelay(feed.failureCount);
   useEffect(() => {
-    if (!enabled || !following || !visible || window !== 'scheduled now' || fetching || nextDelay === null) return;
+    if (!enabled || !following || !visible || !online || window !== 'scheduled now' || fetching || nextDelay === null) return;
     const timer = setTimeout(() => {
-      const today = localCalendarDay(new Date(), event.timezone);
-      setCalendarDay(today);
-      if (isVisible() && eventWindow(event, today) === 'scheduled now') void check();
-    }, nextDelay);
+      const current = venueWindow(event);
+      setWindow(current);
+      if (isVisible() && watchNetworkOnline() && current === 'scheduled now') void check();
+    },nextDelay);
     return () => clearTimeout(timer);
-  }, [check, enabled, event, following, fetching, nextDelay, visible, window]);
+  }, [check,enabled,event,following,fetching,nextDelay,online,visible,window]);
 
   return {
-    feed, fetching, following, window, visible, check, setFollowing,
-    dismissUpdate: () => setFeed((previous) => ({ ...previous, update: null })),
+    feed, fetching, following, window, visible, online, check, setFollowing,
+    dismissUpdate: () => setFeed((previous) => ({ ...previous, update:null })),
   };
 }

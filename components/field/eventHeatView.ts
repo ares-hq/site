@@ -2,6 +2,7 @@ import type { EventFieldActivity } from './eventFieldActivity';
 
 export type HeatPhase = 'autonomous' | 'driver' | 'endgame';
 export type HeatUnit = 'count' | 'points';
+export const heatPhases = ['autonomous','driver','endgame'] as const;
 
 export function phaseUnits(activity: EventFieldActivity | null, phase: HeatPhase): HeatUnit[] {
   const slice = activity?.phases[phase];
@@ -44,4 +45,23 @@ export function projectEventHeat(activity: EventFieldActivity | null, phase: Hea
     hasActivity: areas.some((area) => area.value > 0) || junctions.some((cell) => cell.value > 0),
     junctionMatches: unit === 'count' ? slice?.junctionMatches ?? 0 : 0,
   };
+}
+
+export function comparisonUnits(activity: EventFieldActivity | null): HeatUnit[] {
+  return (['count','points'] as const).map((unit)=>({
+    unit, coverage:heatPhases.filter((phase)=>phaseUnits(activity,phase).includes(unit)).length,
+  })).filter(({coverage})=>coverage>0).sort((a,b)=>b.coverage-a.coverage).map(({unit})=>unit);
+}
+
+export function projectPhaseComparison(activity: EventFieldActivity | null, unit: HeatUnit) {
+  const phases = heatPhases.map((phase)=>projectEventHeat(activity,phase,unit));
+  const phaseHeat = phases.filter((phase)=>phase.hasValues).map(({heat})=>({
+    phase:heat.phase, sampleCount:heat.sampleCount, areas:heat.areas, junctions:heat.junctions,
+  }));
+  const sampleCount = Math.max(0,...phaseHeat.map((phase)=>phase.sampleCount));
+  const heat = {
+    phase:phaseHeat[0]?.phase ?? 'driver', unit, sampleCount,
+    ...(phaseHeat.length ? { phaseHeat } : {}),
+  };
+  return { phases, heat, hasActivity:phases.some((phase)=>phase.hasActivity) };
 }

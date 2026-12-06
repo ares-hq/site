@@ -1,6 +1,8 @@
 import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Card, CollapsibleSection } from '@/components/shared/ui';
+import { Feather } from '@expo/vector-icons';
+import FieldScoreLedger from './FieldScoreLedger';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { fieldMatchEvidence } from './fieldMatchEvidence';
@@ -84,6 +86,7 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
         )}
         <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>{description}</Text>
       </View>
+      {!match.loading && <FieldScoreLedger rawScore={rawScore} season={seasonYear} />}
       <FieldFrame seasonYear={seasonYear} context="match"
         title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
       {overlay && <View style={styles.footer}>
@@ -113,16 +116,46 @@ export default function FieldPreview({ seasonYear, match, eventCode }: {
   seasonYear: SupportedYear; match?: MatchField; eventCode?: string;
 }) {
   if (Platform.OS !== 'web' || !FIELD_NAMES[seasonYear]) return null;
+  if (!match) return <EventFieldBanner seasonYear={seasonYear} eventCode={eventCode} />;
   return (
-    <CollapsibleSection title={match ? '3D scoring view' : '3D field layout'} defaultCollapsed>
-      {match
-        ? <MatchFieldBody seasonYear={seasonYear} match={match} />
-        : <EventFieldBody seasonYear={seasonYear} fieldName={FIELD_NAMES[seasonYear]} eventCode={eventCode} />}
+    <CollapsibleSection title="3D scoring view" defaultCollapsed>
+      <MatchFieldBody seasonYear={seasonYear} match={match} />
     </CollapsibleSection>
   );
 }
 
+function EventFieldBanner({ seasonYear, eventCode }: { seasonYear: SupportedYear; eventCode?: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.eventBanner}>
+      <Card padded={false} style={{ overflow: 'hidden' }}>
+        <Pressable accessibilityRole="button" accessibilityLabel="3D field layout" aria-expanded={open}
+          onPress={() => setOpen((current) => !current)}
+          style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [styles.bannerAction, {
+            backgroundColor: pressed || hovered ? t.c.surfaceHover : t.c.bgSubtle,
+          }]}>
+          <Feather name="box" size={18} color={t.c.textMuted} />
+          <View style={styles.bannerCopy}>
+            <Text style={[t.font.h3, { color: t.c.text }]}>3D field layout</Text>
+            <Text style={[t.font.caption, { color: t.c.textMuted }]}>{FIELD_NAMES[seasonYear]} · Field layout and scoring activity</Text>
+          </View>
+          <View style={styles.bannerLink}>
+            <Text style={[t.font.caption, { color: t.c.accentText }]}>{open ? 'Hide field' : 'Explore field'}</Text>
+            <Feather name={open ? 'chevron-up' : 'chevron-down'} size={16} color={t.c.accentText} />
+          </View>
+        </Pressable>
+      </Card>
+      {open && <EventFieldBody seasonYear={seasonYear} fieldName={FIELD_NAMES[seasonYear]} eventCode={eventCode} />}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  eventBanner: { marginVertical: 10, gap: 6 },
+  bannerAction: { minHeight: 56, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
+  bannerCopy: { flex: 1, minWidth: 0, gap: 3 },
+  bannerLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
   toolbar: { padding: 10, gap: 7, borderBottomWidth: 1 },
   phases: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   phase: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, justifyContent: 'center' },

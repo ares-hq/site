@@ -162,7 +162,23 @@ export function validateOverlay(raw, expectedSeason) {
 export function validateHeatOverlay(raw, expectedSeason) {
   if (!isObject(raw) || raw.type !== OVERLAY || raw.context !== 'heat' ||
       raw.season !== expectedSeason || !Object.hasOwn(areaAnchors,expectedSeason) || !isObject(raw.heat)) return null;
-  const {phase,unit,sampleCount,areas=[],junctions=[]} = raw.heat;
+  const {unit,phaseHeat,sampleCount} = raw.heat;
+  const base = normalizeHeatLayer(raw.heat,expectedSeason,unit,sampleCount);
+  if (!base) return null;
+  if (phaseHeat === undefined) return base;
+  if (!Array.isArray(phaseHeat) || phaseHeat.length < 1 || phaseHeat.length > 3) return null;
+  const layers = new Map();
+  for (const item of phaseHeat) {
+    if (!isObject(item) || layers.has(item.phase) || (item.unit !== undefined && item.unit !== unit)) return null;
+    const layer = normalizeHeatLayer(item,expectedSeason,unit,Object.hasOwn(item,'sampleCount') ? item.sampleCount : sampleCount);
+    if (!layer) return null;
+    layers.set(layer.phase,layer);
+  }
+  return {...base,layers:Object.keys(heatPhases).filter(p => layers.has(p)).map(p => layers.get(p))};
+}
+
+function normalizeHeatLayer(input, expectedSeason, unit, sampleCount) {
+  const {phase,areas=[],junctions=[]} = input;
   if (typeof phase !== 'string' || !Object.hasOwn(heatPhases,phase) || !units.has(unit) ||
       !nonnegative(sampleCount,10000) || !Array.isArray(areas) || areas.length > MAX_HEAT_AREAS ||
       !Array.isArray(junctions) || junctions.length > 25 || (expectedSeason !== 2022 && junctions.length > 0) ||
@@ -224,19 +240,36 @@ export function heatSources(heat, sceneAnchors = {}) {
 }
 
 export function buildHeatOverlay(g, heat, sceneAnchors) {
-  const {sources,mappedAreaCount} = heatSources(heat,sceneAnchors);
-  const base = {mode:'none',mappedAreaCount,meshFaces:0};
-  if (!sources.length || !heat.sampleCount) return base;
+  const compare = (heat.layers?.length ?? 0) > 1;
+  // Bound the cost of an orbit redraw: three 17x17 meshes vs. one 25x25.
+  const cells = compare ? 17 : HEAT_CELLS;
+  const grids=(heat.layers ?? [heat]).map(layer=>heatGrid(layer,sceneAnchors,cells));
+  const peak=Math.max(0,...grids.map(layer=>layer.peak));
+  const phases=grids.map(({heat,mappedAreaCount,peak})=>({
+    key:heat.phase,tone:heat.tone,sampleCount:heat.sampleCount,
+    status:peak>0?'positive':heat.sampleCount && (mappedAreaCount || heat.junctions.length)?'zero':'missing',
+  }));
+  const meshFaces=grids.reduce((total,layer,i)=>total+drawHeatGrid(g,layer,peak,cells,compare?i:0,compare),0);
+  return {
+    mode:meshFaces ? compare ? 'heat-compare' : 'heat' : 'none',
+    mappedAreaCount:grids.reduce((sum,layer)=>sum+layer.mappedAreaCount,0),
+    junctionCount:grids.reduce((sum,layer)=>sum+layer.heat.junctions.length,0),meshFaces,phases,
+  };
+}
 
-  const count = HEAT_CELLS + 1;
+function heatGrid(heat, sceneAnchors, cells) {
+  const {sources,mappedAreaCount} = heatSources(heat,sceneAnchors);
+  if (!sources.length || !heat.sampleCount) return {heat,mappedAreaCount,peak:0,grid:[]};
+
+  const count = cells + 1;
   const grid = [];
-  let max = 0;
+  let peak = 0;
   // Each vertex has a bounded kernel over a verified scoring-area center.
   // Elevation is a relative drawing dimension, not physical activity or height.
   for (let j=0; j<count; j++) {
-    const z = -HEAT_EDGE + 2*HEAT_EDGE*j/HEAT_CELLS;
+    const z = -HEAT_EDGE + 2*HEAT_EDGE*j/cells;
     for (let i=0; i<count; i++) {
-      const x = -HEAT_EDGE + 2*HEAT_EDGE*i/HEAT_CELLS;
+      const x = -HEAT_EDGE + 2*HEAT_EDGE*i/cells;
       let density = 0;
       for (const source of sources) {
         const distance = (x-source.x)**2 + (z-source.z)**2;
@@ -244,27 +277,37 @@ export function buildHeatOverlay(g, heat, sceneAnchors) {
         if (distance < 9*variance) density += source.value * Math.exp(-distance/(2*variance));
       }
       grid.push({x,z,density});
-      max = Math.max(max,density);
+      peak = Math.max(peak,density);
     }
   }
-  if (!(max > 0)) return base;
+  return {heat,mappedAreaCount,peak,grid};
+}
+
+function drawHeatGrid(g, layer, commonPeak, cells, slot, compare) {
+  if (!(layer.peak > 0)) return 0;
+  const count = cells + 1;
+  const cutoff = compare ? 0 : .035;
+  const opacity = compare ? .53 : .8;
+  const height = compare ? 5.6 : HEAT_HEIGHT;
+  const color = layer.heat.tone.rgb;
+  const {grid} = layer;
   const vertices = grid.map(({x,z,density}) => {
-    const t = Math.max(0,(density/max-.035)/.965);
-    return {point:[x,HEAT_FLOOR+HEAT_HEIGHT*t,z],alpha:.8*t**.7};
+    const t = Math.max(0,(density/commonPeak-cutoff)/(1-cutoff));
+    return {point:[x,HEAT_FLOOR+slot*.44+height*t,z],alpha:opacity*t**.7};
   });
   let meshFaces = 0;
   function triangle(a,b,c) {
     const v = [vertices[a],vertices[b],vertices[c]];
     if (v.every(vertex => vertex.alpha === 0)) return;
-    g.heatFace(v.map(vertex => vertex.point),v.map(vertex => vertex.alpha),heat.tone.rgb);
+    g.heatFace(v.map(vertex => vertex.point),v.map(vertex => vertex.alpha),color);
     meshFaces++;
   }
-  for (let j=0; j<HEAT_CELLS; j++) for (let i=0; i<HEAT_CELLS; i++) {
+  for (let j=0; j<cells; j++) for (let i=0; i<cells; i++) {
     const a=j*count+i,b=a+1,c=a+count,d=c+1;
     if ((i+j)%2) { triangle(a,b,c); triangle(b,d,c); }
     else { triangle(a,b,d); triangle(a,d,c); }
   }
-  return {mode:meshFaces ? 'heat' : 'none',mappedAreaCount,meshFaces};
+  return meshFaces;
 }
 
 const powerGrid = ['GLGLG','LMHML','GHGHG','LMHML','GLGLG'];

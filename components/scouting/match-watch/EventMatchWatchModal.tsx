@@ -5,9 +5,10 @@ import { Feather } from '@expo/vector-icons';
 import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { eventOptions, validEventCode, type WatchEvent } from './model';
+import { eventOptions, officialPostLabel, validEventCode, type WatchEvent } from './model';
 import { officialStreamId } from './officialStream';
 import { useMatchWatch } from './useMatchWatch';
+import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
 
 const api = new ApiClient();
@@ -28,7 +29,7 @@ type Props = {
  */
 export default function EventMatchWatchModal({ visible, eventCode, eventName, year, onClose }: Props) {
   const t = useTheme();
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const code = validEventCode(eventCode);
   useEffect(() => {
     if (!isWeb || !visible || !code || typeof document === 'undefined') return;
@@ -51,7 +52,7 @@ export default function EventMatchWatchModal({ visible, eventCode, eventName, ye
       <View style={styles.overlay}>
         <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose}
           style={[StyleSheet.absoluteFill, styles.backdrop, isWeb && webBlur]} />
-        <View style={[styles.panel, { maxHeight: Math.min(700, Math.max(200, height - 40)), borderColor: t.c.border, backgroundColor: t.c.raised }]}>
+        <View style={[styles.panel, { maxHeight: Math.max(140, height - 24), borderColor: t.c.border, backgroundColor: t.c.raised }]}>
           <View style={[styles.header, { borderBottomColor: t.c.border }]}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{focusLabel}</Text>
@@ -60,7 +61,7 @@ export default function EventMatchWatchModal({ visible, eventCode, eventName, ye
             <ModalButton label="Close" icon="x" onPress={onClose} />
           </View>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <EventUpdate key={watchKey(year, code)} code={code} year={year} />
+            <EventUpdate key={watchKey(year, code)} code={code} year={year} wide={width >= 1000} />
             <Link
               href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
               onPress={onClose}
@@ -75,7 +76,7 @@ export default function EventMatchWatchModal({ visible, eventCode, eventName, ye
   );
 }
 
-function EventUpdate({ code, year }: { code: string; year: SupportedYear }) {
+function EventUpdate({ code, year, wide }: { code: string; year: SupportedYear; wide: boolean }) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ event: WatchEvent; stream: string | null } | null>();
@@ -96,10 +97,12 @@ function EventUpdate({ code, year }: { code: string; year: SupportedYear }) {
     </View>
   );
   return (
-    <>
-      <EventScores year={year} event={result.event} />
-      {result.stream && <OfficialPlayer key={result.stream} videoId={result.stream} />}
-    </>
+    <View style={[styles.content, wide && !!result.stream && styles.split]}>
+      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialPlayer key={result.stream} videoId={result.stream} /></View>}
+      <View style={[styles.column, wide && !!result.stream && styles.scoresWide]}>
+        <EventScores year={year} event={result.event} />
+      </View>
+    </View>
   );
 }
 
@@ -120,12 +123,10 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
   const canNotify = Boolean(ongoing && supportsBrowserAlerts() && ongoing.alerts !== 'unavailable');
   return (
     <View style={styles.block}>
-      <Text style={[styles.sub, { color: t.c.textMuted }]} accessibilityLiveRegion="polite">
-        {checkedAt === null ? 'Not checked yet' : `Last checked ${new Date(checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
-        {' · Official posted scores'}
-      </Text>
+      <WatchFreshness rows={rows} checkedAt={checkedAt} timezone={event.timezone}
+        failures={failures} online={local.online} visible={local.visible} following={!!ongoing} />
       <View style={styles.actions}>
-        <ModalButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" disabled={fetching} onPress={() => { void check(); }} />
+        <ModalButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" disabled={fetching || !local.online} onPress={() => { void check(); }} />
         {ongoing ? <ModalButton label="Stop watch" icon="square" onPress={watch.stopWatching} /> : available && (
           <ModalButton label={watch.state ? 'Watch this instead' : 'Follow this event'} icon="activity" onPress={() => {
             watch.startWatching({ key, year, event }, { rows: local.feed.rows, checkedAt: local.feed.checkedAt });
@@ -144,25 +145,29 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
         )}
       </View>
       {ongoing && <Text style={[styles.sub, { color: t.c.textMuted }]}>
-        {ongoing.alerts === 'on' ? 'Browser alerts on. ' : ongoing.alerts === 'unavailable' ? 'Browser alerts unavailable. ' : ''}
-        Following while this tab is open, even after closing this panel. Background checks may be delayed.
+        {ongoing.alerts === 'on' ? 'Browser alerts mirror visible updates. ' : ongoing.alerts === 'unavailable' ? 'Browser alerts unavailable. ' : ''}
+        Following while this tab is visible and online, even after closing this panel. Checks pause when the tab is hidden.
       </Text>}
-      {failures > 0 && (
-        <Text style={[styles.sub, { color: t.c.textMuted }]} accessibilityLiveRegion="polite">
-          {checkedAt ? 'Feed delayed. Showing the last scores received.' : 'Couldn’t load scores. Try refreshing.'}
-          {failures >= 3 ? ' Automatic checks paused; refresh to resume.' : ''}
-        </Text>
-      )}
       {!!update && <Text style={[styles.label, { color: t.c.accentText }]} accessibilityLiveRegion="polite">
         {[update.added > 0 ? `${update.added} new` : '', update.corrected > 0 ? `${update.corrected} corrected` : ''].filter(Boolean).join(' · ')} {update.added + update.corrected === 1 ? 'result' : 'results'}
       </Text>}
-      {rows.slice(0, 5).map((match) => (
-        <View key={match.id} style={[styles.result, { borderTopColor: t.c.border }]}>
-          <Text style={[styles.label, { color: t.c.text }]}>{match.label}</Text>
-          <Text style={[styles.sub, { color: t.c.textMuted }]}>Red {match.red.score} · Blue {match.blue.score}</Text>
+      {rows.length > 0 && <View>
+        <View style={styles.result}>
+          <Text style={[styles.matchCell, styles.heading, { color: t.c.textMuted }]}>Match</Text>
+          <Text style={[styles.postedCell, styles.heading, { color: t.c.textMuted }]}>{event.timezone ? 'Posted (event time)' : 'Posted'}</Text>
+          <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Red</Text>
+          <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Blue</Text>
         </View>
-      ))}
-      {rows.length === 0 && !fetching && checkedAt !== null && (
+        {rows.slice(0, 8).map((match) => (
+          <View key={match.id} style={[styles.result, styles.resultRow, { borderTopColor: t.c.border }]}>
+            <Text style={[styles.matchCell, styles.label, { color: t.c.text }]}>{match.label}</Text>
+            <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, event.timezone, true).replace(/ event time$/, '')}</Text>
+            <Text accessibilityLabel={`Red ${match.red.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.red.score}</Text>
+            <Text accessibilityLabel={`Blue ${match.blue.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.blue.score}</Text>
+          </View>
+        ))}
+      </View>}
+      {rows.length === 0 && !fetching && checkedAt !== null && local.online && !failures && (
         <Text style={[styles.sub, { color: t.c.textMuted }]}>No qualification or playoff scores have been posted yet.</Text>
       )}
     </View>
@@ -171,29 +176,25 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
 
 function OfficialPlayer({ videoId }: { videoId: string }) {
   const t = useTheme();
-  const [loaded, setLoaded] = useState(false);
   const direct = `https://www.youtube.com/watch?v=${videoId}`;
   if (!isWeb) return <ModalButton label="Official stream on YouTube" icon="external-link" onPress={() => { void Linking.openURL(direct).catch(() => {}); }} />;
   return (
-    <View style={[styles.stream, { borderTopColor: t.c.border }]}>
-      <Text style={[styles.label, { color: t.c.text }]}>Official event stream</Text>
-      <Text style={[styles.sub, { color: t.c.textMuted }]}>Listed by FIRST. It may be offline or show a recording.</Text>
-      {loaded ? (
-        <View style={styles.player}>
-          <iframe
-            title="Official FTC event stream on YouTube"
-            src={`https://www.youtube-nocookie.com/embed/${videoId}`}
-            referrerPolicy="strict-origin-when-cross-origin"
-            sandbox="allow-scripts allow-same-origin allow-presentation"
-            allow="fullscreen; encrypted-media; picture-in-picture"
-            allowFullScreen
-            style={{ border: 0, width: '100%', height: '100%' }}
-          />
-        </View>
-      ) : (
-        <ModalButton label="Load YouTube player" icon="play" onPress={() => setLoaded(true)} />
-      )}
-      <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>
+    <View style={styles.stream}>
+      <View style={styles.player}>
+        <iframe
+          title="Official FTC event stream on YouTube"
+          src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1`}
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-presentation"
+          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+          allowFullScreen
+          style={{ border: 0, width: '100%', height: '100%' }}
+        />
+      </View>
+      <View style={styles.streamCaption}>
+        <Text style={[styles.sub, { color: t.c.textMuted }]}>Official FIRST stream · May be offline or a replay</Text>
+        <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>
+      </View>
     </View>
   );
 }
@@ -219,18 +220,30 @@ const webBlur = { backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)'
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 12 },
   backdrop: { backgroundColor: 'rgba(7, 12, 22, 0.63)' },
-  panel: { width: '100%', maxWidth: 610, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  panel: { width: '100%', maxWidth: 1260, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderBottomWidth: 1 },
   title: { fontSize: 20, lineHeight: 24, fontWeight: '800' },
   label: { fontSize: 13, fontWeight: '700' },
   sub: { fontSize: 12, lineHeight: 18 },
   scroll: { flexGrow: 0, flexShrink: 1 },
   body: { padding: 14, gap: 10 },
+  content: { gap: 14 },
+  split: { flexDirection: 'row', alignItems: 'flex-start', gap: 22 },
+  column: { minWidth: 0 },
+  videoWide: { flex: 1.65 },
+  scoresWide: { flex: 1 },
   block: { gap: 7 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9 },
-  result: { flexDirection: 'row', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'baseline', borderTopWidth: 1, paddingTop: 6, gap: 5 },
+  result: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34 },
+  resultRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 5 },
+  heading: { fontSize: 10, fontWeight: '700' },
+  matchCell: { flex: 0.95, minWidth: 0 },
+  postedCell: { flex: 1.25, minWidth: 0 },
+  posted: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] },
+  scoreCell: { width: 33, textAlign: 'right', fontVariant: ['tabular-nums'] },
   link: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', paddingVertical: 7 },
-  stream: { borderTopWidth: 1, gap: 6, paddingTop: 9 },
-  player: { width: '100%', maxWidth: 420, aspectRatio: 16 / 9, overflow: 'hidden', borderRadius: 8, backgroundColor: '#111111' },
+  stream: { gap: 4 },
+  streamCaption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
+  player: { width: '100%', aspectRatio: 16 / 9, overflow: 'hidden', borderRadius: 8, backgroundColor: '#111111' },
 });

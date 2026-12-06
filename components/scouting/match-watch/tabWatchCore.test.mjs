@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changedResults, postedResults } from './model.ts';
+import { reconcileWatchResults, postedResults } from './model.ts';
 import { createTabWatch } from './tabWatchCore.ts';
 
 const target = { key: '2026:ABC', year: 2026, event: { code: 'ABC', name: 'Qualifier' } };
@@ -15,11 +15,14 @@ function fixture(load) {
   let nextTimer = 0;
   let time = 1;
   let canPoll = true;
+  let available = true;
   const store = createTabWatch({
     now: () => time,
+    available: () => available,
     canPoll: () => canPoll,
     load,
-    changes: changedResults,
+    reconcile: reconcileWatchResults,
+    pausedRead: (error) => error?.name === 'PausedWatchRead',
     notify: (event, change) => { notifications.push({ event, change }); return true; },
     schedule: (fn, delay) => { planned.set(++nextTimer, { fn, delay }); return nextTimer; },
     cancel: (handle) => { planned.delete(handle); },
@@ -28,6 +31,7 @@ function fixture(load) {
     store, planned, notifications,
     elapsed: (n) => { time += n; },
     end: () => { canPoll = false; },
+    visibility: (next) => { available = next; store.syncAvailability(); },
   };
 }
 
@@ -83,4 +87,43 @@ test('ignores a stopped request and an old browser permission response', async (
   assert.deepEqual(store.getSnapshot().rows, []);
   assert.equal(planned.size, 1);
   assert.equal(notifications.length, 0);
+});
+
+
+test('hiding or going offline cancels polling, and a visible reconnect makes at most one due request', async () => {
+  let calls = 0;
+  const { store, planned, elapsed, visibility } = fixture(async () => { calls++; return results([1]); });
+  store.start(target,{rows:results([]),checkedAt:1});
+  assert.equal(planned.size,1);
+  visibility(false);
+  assert.equal(planned.size,0);
+  elapsed(180_000);
+  await store.check();
+  assert.equal(calls,0);
+  visibility(true);
+  visibility(true);
+  await Promise.resolve();
+  assert.equal(calls,1);
+  assert.equal(planned.size,1);
+  await store.check();
+  assert.equal(calls,2);
+});
+
+test('in-flight responses hidden before completion never update or notify, and resume without a failure', async () => {
+  let finish;
+  const { store, planned, notifications, visibility } = fixture(() => new Promise((resolve) => { finish = resolve; }));
+  store.start(target,{rows:[],checkedAt:1});
+  store.setAlerts(target.key,'on');
+  const requested = store.check();
+  visibility(false);
+  finish(results([5]));
+  await requested;
+  assert.equal(store.getSnapshot().failures,0);
+  assert.deepEqual(store.getSnapshot().rows,[]);
+  assert.equal(notifications.length,0);
+  assert.equal(planned.size,0);
+  visibility(true);
+  assert.ok(store.getSnapshot().checking);
+  store.stop();
+  finish([]);
 });

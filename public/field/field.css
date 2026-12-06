@@ -86,8 +86,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 :root.embedded, :root.embedded body { overflow: hidden; }
 .embedded .standalone-wheel { display: none; }
 @media (pointer: coarse) { .embedded canvas { touch-action: pan-y; } }
-.heat-evidence-legend { display: flex; align-items: center; gap: 6px; font-weight: 650; }
-.heat-evidence-legend::before {
+.heat-evidence-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-weight: 650; list-style: none; margin: 0; padding: 0; }
+.heat-evidence-legend[hidden] { display: none; }
+.heat-evidence-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.heat-evidence-legend li::before {
   content: ""; display: inline-block; flex: 0 0 9px; width: 9px; height: 9px;
   border-radius: 2px; background: var(--heat-color);
 }

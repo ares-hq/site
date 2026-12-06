@@ -32,7 +32,7 @@ Event pages retain the interactive 3D season layout. An expanded match has a sep
 
 ## Event streams
 
-The event Match Watch dialog uses FIRST's event listing. It embeds only a specific HTTPS YouTube video from the exact event's official stream metadata, and only after the viewer chooses to load the player. An event stream may have ended or may show a replay; it is not necessarily a matched video timestamp. Do not derive a seek position from a match's clock time.
+The event Match Watch dialog uses FIRST's event listing. It embeds only a specific HTTPS YouTube video from the exact event's official stream metadata, when the viewer opens Match Watch. It requests muted inline autoplay; the browser or YouTube can prevent playback, in which case the player controls and a direct YouTube link remain available. An event stream may have ended or may show a replay; it is not necessarily a matched video timestamp. Do not derive a seek position from a match's clock time.
 
 ## Event scoring activity
 
@@ -43,3 +43,5 @@ Named mechanisms use the largest reported mean of the selected kind (counts or p
 The refined scene geometry remains an original schematic, not official CAD. This pass referenced [BIOBUZZ arena §§9.6–9.7](https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-09#page=7) for the Hive openings and Flower mechanisms and [Power Play traditional manual](https://ftc-resources.firstinspires.org/ftc/archive/2023/game/gm2#page=11) for poles, recessed ground junctions, and the starting storage stacks.
 
 The [DECODE field manual §§9.3/9.7/9.8](https://ftc-resources.firstinspires.org/ftc/archive/2026/game/manual-09) informs the goal mouth, classifier ramp and gate, and Depot tape.
+
+Compare phases overlays Auto, TeleOp and Endgame meshes on one common unit and scale. The legend identifies phases that reported a zero separately from those with missing location or scoring data.

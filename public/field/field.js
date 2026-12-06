@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.4';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.5';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -329,17 +329,25 @@ async function applyHeatEvidence(data) {
     canvas.dataset.overlay = drawn.mode;
     overlayToggle.checked = true;
     heatEvidence.hidden = false;
-    heatLegend.hidden = drawn.mode !== 'heat';
-    heatEvidence.style.setProperty('--heat-color','rgb(' + heat.tone.rgb.join(',') + ')');
-    heatLegend.textContent = heat.tone.label + ' · Relative scoring concentration';
-    heatSummary.textContent = drawn.mode === 'heat'
-      ? 'Smoothed over mapped scoring areas. Not robot movement or exact piece positions.'
-      : 'No positive mapped scoring values for this phase. Showing the field layout.';
+    heatLegend.replaceChildren(...drawn.phases.map(({tone,status}) => {
+      const label = document.createElement('li');
+      label.style.setProperty('--heat-color','rgb(' + tone.rgb.join(',') + ')');
+      label.textContent = tone.label + (status === 'zero' ? ' (zero)' : status === 'missing' ? ' (no mapped data)' : '');
+      return label;
+    }));
+    heatLegend.hidden = false;
+    const measurement = heat.unit === 'points' ? 'points' : 'counts';
+    heatSummary.textContent = drawn.mode === 'heat-compare'
+      ? 'Shared scale in ' + measurement + ' across shown phases. Overlapping colors are smoothed scoring areas, not robot paths.'
+      : drawn.mode === 'heat'
+        ? 'Relative ' + measurement + ' over mapped scoring areas. Not robot movement or exact piece positions.'
+        : 'No positive mapped scoring values to plot. The legend distinguishes zero from missing data.';
     schedule();
     announceHeight();
     postToParent('ares:field-overlay-applied:v1',year,{
       context:'heat',mode:drawn.mode,phase:heat.phase,sampleCount:heat.sampleCount,
-      areaCount:drawn.mappedAreaCount,junctionCount:heat.junctions.length,meshFaces:drawn.meshFaces,
+      areaCount:drawn.mappedAreaCount,junctionCount:drawn.junctionCount,meshFaces:drawn.meshFaces,
+      phases:drawn.phases.map(({key,status,sampleCount})=>({key,status,sampleCount})),
     });
   } catch (error) {
     if (request !== overlayRequest) return;

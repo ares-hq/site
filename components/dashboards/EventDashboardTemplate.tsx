@@ -231,6 +231,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           <EventAction
             label="Match Watch"
             icon="activity"
+            opensDialog
             onPress={() => setWatchOpen(true)}
           />
         )}
@@ -425,6 +426,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             <EventAction
               label="Match Watch"
               icon="activity"
+              opensDialog
               onPress={() => setWatchOpen(true)}
             />
             {canRewind && (
@@ -454,35 +456,39 @@ function safeWatchCode(code: string | undefined): string | undefined {
 }
 
 function EventAction({
-  label, icon, href, onPress,
+  label, icon, href, onPress, opensDialog,
 }: {
   label: string;
   icon: keyof typeof Feather.glyphMap;
   href?: React.ComponentProps<typeof Link>['href'];
   onPress?: () => void;
+  opensDialog?: boolean;
 }) {
   const t = useTheme();
   const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
   const button = (
     <Pressable
       accessibilityRole={href ? 'link' : 'button'}
-      aria-haspopup={onPress ? 'dialog' : undefined}
+      aria-haspopup={opensDialog ? 'dialog' : undefined}
       onPress={onPress}
       accessibilityLabel={label}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
-      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-        styles.actionLink,
-        webTransition(),
-        {
-          borderColor: focused || hovered ? t.c.accent : t.c.border,
-          backgroundColor: focused || hovered ? t.c.surfaceHover : t.c.surface,
-          opacity: pressed ? 0.75 : 1,
-        },
-      ]}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      // Expo Router's asChild slot merges style objects, not style callbacks.
+      style={StyleSheet.flatten([styles.actionLink, pressed && styles.actionPressed])}
     >
-      <Feather name={icon} size={14} color={t.c.textMuted} />
-      <Text style={[t.font.caption, { color: t.c.text }]}>{label}</Text>
+      <Feather name={icon} size={14} color={t.c.accent} />
+      <Text style={[
+        t.font.caption,
+        { color: t.c.accent },
+        (focused || hovered) && styles.actionFocused,
+      ]}>{label}</Text>
     </Pressable>
   );
   return href ? <Link href={href} asChild>{button}</Link> : button;
@@ -529,7 +535,9 @@ function OprCard({
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   sectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
-  actionLink: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionLink: { minHeight: 44, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionFocused: { textDecorationLine: 'underline' },
+  actionPressed: { opacity: 0.7 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   liveStatus: { minHeight: 36 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
