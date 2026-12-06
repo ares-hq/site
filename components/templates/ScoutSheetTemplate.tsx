@@ -1,7 +1,8 @@
+import { fitEvidence, seasonAdjustedFit, type FitRates } from '@/components/scouting/fit-prior';
 import { isPostedEventResult } from '@/api/event-results-state';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getEventsBasic } from '@/api/basic-event-service';
-import { getAllTeams } from '@/api/dashboardInfo';
+import { getAllTeams, getAverageOPRs } from '@/api/dashboardInfo';
 import { getEventData } from '@/api/event-service';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { BasicEventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
@@ -19,9 +20,11 @@ import {
 } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import {
-  readShortlist, saveShortlist, shortlistKey, SHORTLIST_LIMIT, SHORTLIST_NOTE_LIMIT,
+  moveShortlistEntry, readShortlist, saveShortlist, setShortlistAvailability,
+  shortlistKey, SHORTLIST_LIMIT, SHORTLIST_NOTE_LIMIT,
   type ShortlistEntry, type ShortlistStorage,
 } from '@/components/scouting/shortlist';
+import { downloadShortlist, openShortlistPrint } from '@/components/scouting/shortlist-browser';
 import { Card, PageHeader, SectionHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
@@ -47,6 +50,7 @@ type TeamRow = {
   tele: number;
   endgame: number;
   played: number;
+  partners?: number;
   wins: number;
   form: boolean[]; // most recent first
 };
@@ -56,6 +60,7 @@ type Loaded = {
   code: string;
   eventName: string;
   qualCount: number;
+  qualifiers: MatchInfo[];
   teams: TeamRow[];
   /** mean penalty points an alliance is handed per match — added back into predicted scores */
   avgPenalty: number;
@@ -204,14 +209,16 @@ function buildRows(matches: MatchInfo[]): TeamRow[] {
   const oprTele = phase('tele');
   const oprEnd = phase('endgame');
 
-  const acc = new Map<number, { name: string; played: number; wins: number; form: boolean[] }>();
+  const acc = new Map<number, { name: string; played: number; wins: number; form: boolean[]; partners: Set<number> }>();
   // qual is date-ascending from the API; iterate reversed for "most recent first" form
   for (const m of [...qual].reverse()) {
     for (const a of alliances(m)) {
       for (const team of [a.team_1, a.team_2]) {
         if (!team?.teamNumber) continue;
-        const cur = acc.get(team.teamNumber) ?? { name: team.teamName || `Team ${team.teamNumber}`, played: 0, wins: 0, form: [] };
+        const cur = acc.get(team.teamNumber) ?? { name: team.teamName || `Team ${team.teamNumber}`, played: 0, wins: 0, form: [], partners: new Set<number>() };
         cur.played += 1;
+        const partner = [a.team_1, a.team_2].find((entry) => entry?.teamNumber && entry.teamNumber !== team.teamNumber);
+        if (partner) cur.partners.add(partner.teamNumber);
         if (a.win) cur.wins += 1;
         if (cur.form.length < 4) cur.form.push(!!a.win);
         acc.set(team.teamNumber, cur);
@@ -227,6 +234,7 @@ function buildRows(matches: MatchInfo[]): TeamRow[] {
     tele: oprTele.get(teamNumber) ?? 0,
     endgame: oprEnd.get(teamNumber) ?? 0,
     played: v.played,
+    partners: v.partners.size,
     wins: v.wins,
     form: v.form,
   }));
@@ -366,6 +374,7 @@ export default function ScoutSheetTemplate() {
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
   const [editingPick, setEditingPick] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [sessionOnly, setSessionOnly] = useState(false);
   const requestRef = useRef(0);
   const loadedScope = useRef('');
@@ -435,6 +444,7 @@ export default function ScoutSheetTemplate() {
     const sessionEntries = sessionShortlists.current.get(boardKey);
     setShortlist({ key: boardKey, entries: sessionEntries ?? (boardKey ? readShortlist(storage, boardKey) : NO_PICKS) });
     setEditingPick(null);
+    setExportError(null);
     setSessionOnly(!storage || sessionEntries != null);
   }, [boardKey]);
 
@@ -521,6 +531,7 @@ export default function ScoutSheetTemplate() {
           code,
           eventName: outcome.name,
           qualCount: quals.length,
+          qualifiers: quals,
           teams: rows.sort((a, b) => b.opr - a.opr),
           avgPenalty,
         });
@@ -588,26 +599,50 @@ export default function ScoutSheetTemplate() {
 
   const you = useMemo(() => data?.teams.find((r) => r.teamNumber === yourNo) ?? null, [data, yourNo]);
 
-  const fitCtx = useMemo<FitCtx>(() => {
-    const all = data?.teams ?? [];
-    return {
-      n: all.length,
-      opr: all.map((r) => r.opr),
-      auto: all.map((r) => r.auto),
-      tele: all.map((r) => r.tele),
-      endgame: all.map((r) => r.endgame),
-    };
-  }, [data]);
+  const fittedSeason = data?.season;
+  const [seasonPrior, setSeasonPrior] = useState<{ season: SupportedYear; values: FitRates | null } | null>(null);
+  useEffect(() => {
+    if (!fittedSeason || seasonPrior?.season === fittedSeason) return;
+    let active = true;
+    void getAverageOPRs(fittedSeason).then((row) => {
+      if (active) setSeasonPrior({ season: fittedSeason, values: row ? {
+        opr: row.overallOPR, auto: row.autoOPR, tele: row.teleOPR, endgame: row.endgameOPR,
+      } : null });
+    }).catch(() => { if (active) setSeasonPrior({ season: fittedSeason, values: null }); });
+    return () => { active = false; };
+  }, [fittedSeason, seasonPrior?.season]);
+  const adjusted = useMemo(() => {
+    if (!data || seasonPrior?.season !== data.season || !seasonPrior.values) return null;
+    const ratings = seasonAdjustedFit(data.qualifiers, seasonPrior.values);
+    return ratings.size ? ratings : null;
+  }, [data, seasonPrior]);
+  const fitRows = useMemo(() => (data?.teams ?? []).map((row) => ({
+    ...row, ...adjusted?.get(row.teamNumber),
+  })), [data, adjusted]);
+  const fitYou = fitRows.find((r) => r.teamNumber === yourNo) ?? null;
+
+  const fitCtx = useMemo<FitCtx>(() => ({
+    n: fitRows.length, opr: fitRows.map((r) => r.opr), auto: fitRows.map((r) => r.auto),
+    tele: fitRows.map((r) => r.tele), endgame: fitRows.map((r) => r.endgame),
+  }), [fitRows]);
+
+  const unavailablePicks = useMemo(() => new Set(savedPicks.filter((pick) => pick.unavailable).map((pick) => pick.teamNumber)), [savedPicks]);
 
   const ranked = useMemo(() => {
     if (!data) return [];
     const scored = data.teams
-      .filter((r) => r.teamNumber !== yourNo && !picked.has(r.teamNumber))
-      .map((r) => ({ row: r, reason: coverReason(r, you, fitCtx), ...computeFit(r, you, fitCtx) }));
+      .filter((r) => r.teamNumber !== yourNo && !picked.has(r.teamNumber) && !unavailablePicks.has(r.teamNumber))
+      .map((raw) => {
+        const row = { ...raw, ...adjusted?.get(raw.teamNumber) };
+        const scores = computeFit(row, fitYou, fitCtx);
+        const reason = coverReason(row, fitYou, fitCtx) ??
+          (scores.S >= 60 ? 'strong scoring in this field' : scores.F >= 60 ? 'strong recent results' : 'based on event scoring and form');
+        return { row: raw, reason, ...scores };
+      });
     const dir = sortAsc ? 1 : -1;
     const val = (x: (typeof scored)[number]) => (sortKey === 'opr' ? x.row.opr : x.fit);
     return scored.sort((a, b) => (val(a) - val(b)) * dir || b.fit - a.fit);
-  }, [data, you, yourNo, picked, fitCtx, sortKey, sortAsc]);
+  }, [data, adjusted, fitYou, yourNo, picked, unavailablePicks, fitCtx, sortKey, sortAsc]);
 
   const toggleSort = (k: SortKey) => {
     if (k === sortKey) setSortAsc((v) => !v);
@@ -619,12 +654,12 @@ export default function ScoutSheetTemplate() {
 
   // Your phase percentiles + "need" (1 − percentile), for the explainer.
   const yourNeeds = useMemo(() => {
-    if (!you) return null;
+    if (!fitYou) return null;
     return FIT_PHASES.map((p) => {
-      const pctl = Math.round(pct(fitCtx[p], you[p]) * 100);
-      return { phase: p, value: you[p], pctl, need: 100 - pctl };
+      const pctl = Math.round(pct(fitCtx[p], fitYou[p]) * 100);
+      return { phase: p, value: fitYou[p], pctl, need: 100 - pctl };
     });
-  }, [you, fitCtx]);
+  }, [fitYou, fitCtx]);
 
   const togglePicked = (n: number) =>
     setPicked((prev) => {
@@ -666,17 +701,10 @@ export default function ScoutSheetTemplate() {
     return m;
   }, [simPool]);
 
-  const oprSd = useMemo(() => {
-    const xs = simPool.map((r) => r.opr).filter((n) => Number.isFinite(n) && n > 0);
-    if (xs.length < 2) return 20;
-    const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
-    return Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
-  }, [simPool]);
-
   const sim = useMemo(() => {
     // Two-team OPR sums slightly under-read real scores (no fouls conceded, playoff alliances play
     // cleaner than the qual average). Add the field's mean penalty back in — both sides get it, so
-    // the margin and win probability are unchanged, only the printed scores rise.
+    // the margin is unchanged, only the estimated scores rise.
     const pen = data?.avgPenalty ?? 0;
     const side = (nums: string[]) => {
       const ts = nums.map((s) => teamByNum.get(parseInt(s, 10))).filter(Boolean) as TeamRow[];
@@ -690,12 +718,10 @@ export default function ScoutSheetTemplate() {
     };
     const red = side(simRed);
     const blue = side(simBlue);
-    const sigma = Math.max(12, 2 * oprSd);
     const margin = red.total - blue.total;
     const ready = red.teams.length > 0 && blue.teams.length > 0;
-    const pRed = ready ? 1 / (1 + Math.exp((-1.7 * margin) / sigma)) : null;
-    return { red, blue, margin, sigma, pRed, ready };
-  }, [simRed, simBlue, teamByNum, oprSd, data?.avgPenalty]);
+    return { red, blue, margin, ready };
+  }, [simRed, simBlue, teamByNum, data?.avgPenalty]);
 
   // Row tap drops the team into the first empty simulator slot — keeps you on the page.
   const addToSim = (n: number) => {
@@ -758,6 +784,26 @@ export default function ScoutSheetTemplate() {
     setAllTeams([]);
   };
 
+  const exportPicks = (kind: 'csv' | 'print') => {
+    if (!data || !savedPicks.length) return;
+    setExportError(null);
+    const rows = savedPicks.map((pick) => ({
+      ...pick,
+      teamName: teamByNum.get(pick.teamNumber)?.teamName,
+    }));
+    const scope = { season: data.season, eventCode: data.code };
+    try {
+      if (kind === 'csv' ? downloadShortlist(rows, scope) : openShortlistPrint(rows, scope)) return;
+      setExportError(kind === 'print'
+        ? 'The print window was blocked. Allow pop-ups for this site or download the CSV.'
+        : 'The CSV download is not available in this browser.');
+    } catch {
+      setExportError(kind === 'print'
+        ? 'Could not open the print sheet. Try the CSV instead.'
+        : 'Could not download the CSV. Try again.');
+    }
+  };
+
   const shortlistPanel = data ? (
     <View style={styles.shortlistPanel}>
       <SectionHeader title="Alliance shortlist" count={savedPicks.length || undefined} />
@@ -767,11 +813,28 @@ export default function ScoutSheetTemplate() {
           {savedPicks.length === 0 && ' Use the bookmark next to a team to save it here.'}
           {savedPicks.length >= SHORTLIST_LIMIT && ` Limit: ${SHORTLIST_LIMIT} teams.`}
         </Text>
-        {savedPicks.map(({ teamNumber, note }) => (
+        {Platform.OS === 'web' && savedPicks.length > 0 && (
+          <View style={styles.shortlistTools}>
+            <Pressable accessibilityRole="button" onPress={() => exportPicks('csv')}
+              style={styles.shortlistAction}>
+              <Feather name="download" size={14} color={t.c.accentText} />
+              <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Download CSV</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => exportPicks('print')}
+              style={styles.shortlistAction}>
+              <Feather name="printer" size={14} color={t.c.accentText} />
+              <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Print pick list</Text>
+            </Pressable>
+          </View>
+        )}
+        {exportError && (
+          <Text accessibilityRole="alert" style={[styles.shortlistHint, { color: t.c.text }]}>{exportError}</Text>
+        )}
+        {savedPicks.map(({ teamNumber, note, unavailable }, index) => (
           <View key={teamNumber} style={[styles.shortlistEntry, { borderColor: t.c.hairline }]}>
             <View style={styles.shortlistItem}>
               <Text style={[styles.shortlistTeam, { color: t.c.text }]} numberOfLines={1}>
-                {teamNumber} · {teamByNum.get(teamNumber)?.teamName ?? `Team ${teamNumber}`}
+                {index + 1}. {teamNumber} · {teamByNum.get(teamNumber)?.teamName ?? `Team ${teamNumber}`}
               </Text>
               <Pressable accessibilityRole="button" accessibilityLabel={`Edit note for team ${teamNumber}`}
                 accessibilityState={{ expanded: editingPick === teamNumber }}
@@ -783,6 +846,30 @@ export default function ScoutSheetTemplate() {
               <Pressable accessibilityRole="button" accessibilityLabel={`Remove team ${teamNumber} from shortlist`}
                 onPress={() => toggleShortlist(teamNumber)} style={styles.shortlistAction}>
                 <Feather name="x" color={t.c.textMuted} size={16} />
+              </Pressable>
+            </View>
+            <View style={styles.shortlistTools}>
+              {([-1, 1] as const).map((direction) => {
+                const disabled = direction < 0 ? index === 0 : index === savedPicks.length - 1;
+                return (
+                  <Pressable key={direction} accessibilityRole="button"
+                    accessibilityLabel={`Move team ${teamNumber} ${direction < 0 ? 'up' : 'down'}`}
+                    accessibilityState={{ disabled }} disabled={disabled}
+                    onPress={() => changeShortlist(moveShortlistEntry(savedPicks, teamNumber, direction))}
+                    style={styles.shortlistAction}>
+                    <Feather name={direction < 0 ? 'chevron-up' : 'chevron-down'} size={18}
+                      color={disabled ? t.c.textFaint : t.c.accentText} />
+                  </Pressable>
+                );
+              })}
+              <Pressable accessibilityRole="checkbox" accessibilityLabel={`Mark team ${teamNumber} unavailable`}
+                accessibilityState={{ checked: Boolean(unavailable) }}
+                onPress={() => changeShortlist(setShortlistAvailability(savedPicks, teamNumber, !unavailable))}
+                style={styles.shortlistAction}>
+                <Feather name={unavailable ? 'minus-circle' : 'check-circle'} size={14} color={t.c.textMuted} />
+                <Text style={[styles.shortlistActionText, { color: t.c.textMuted }]}>
+                  {unavailable ? 'Unavailable' : 'Available'}
+                </Text>
               </Pressable>
             </View>
             {editingPick === teamNumber ? (
@@ -842,12 +929,13 @@ export default function ScoutSheetTemplate() {
           <View style={[styles.simResult, { borderColor: t.c.border, backgroundColor: t.c.surface }]}>
             <View style={styles.simScoreRow}>
               <Text style={[styles.simScore, { color: RED }]}>{sim.red.total.toFixed(0)}</Text>
-              <Text style={{ color: t.c.textFaint, fontSize: 12, fontWeight: '600' }}>predicted</Text>
+              <Text style={{ color: t.c.textFaint, fontSize: 12, fontWeight: '600' }}>estimated</Text>
               <Text style={[styles.simScore, { color: BLUE }]}>{sim.blue.total.toFixed(0)}</Text>
             </View>
             <Text style={[styles.simMeta, { color: t.c.textMuted }]}>
-              {sim.margin >= 0 ? 'Red' : 'Blue'} by {Math.abs(sim.margin).toFixed(0)} · Red win{' '}
-              {Math.round((sim.pRed ?? 0) * 100)}%
+              {Math.round(sim.red.total) === Math.round(sim.blue.total)
+                ? 'Estimated tie'
+                : `Estimated margin: ${sim.margin > 0 ? 'Red' : 'Blue'} by ${Math.abs(Math.round(sim.red.total) - Math.round(sim.blue.total))}`}
             </Text>
             <View style={styles.simPhaseRow}>
               {(['auto', 'tele', 'endgame'] as const).map((p) => (
@@ -864,17 +952,17 @@ export default function ScoutSheetTemplate() {
           <Text style={[styles.simHint, { color: t.c.textFaint }]}>Loading teams…</Text>
         ) : (
           <Text style={[styles.simHint, { color: t.c.textFaint }]}>
-            Enter at least one team per alliance to see a prediction
+            Enter at least one team per alliance to see score estimates
             {data ? '.' : ' — using season-long OPRs until you build a board.'}
           </Text>
         )}
 
         <Text style={[styles.exNote, { color: t.c.textFaint }]}>
-          Predicted alliance score = sum of the partners&apos; OPRs
+          Estimated alliance score = sum of the partners&apos; OPRs
           {data
             ? ` + the event's average penalty points (${data.avgPenalty.toFixed(0)})`
             : ' (each team’s season average)'}
-          . Red win probability = logistic of the score margin over σ = 2·SD(team OPR) = {sim.sigma.toFixed(0)}.
+          . This is a score estimate, not a win probability.
         </Text>
       </View>
     </View>
@@ -1243,6 +1331,9 @@ export default function ScoutSheetTemplate() {
 
               {shortlistPanel}
               <SectionHeader title="Recommended partners" count={ranked.length || undefined} />
+              <Text style={[t.font.caption, { color: t.c.textMuted, marginBottom: 8 }]}>
+                {adjusted ? 'Fit uses a season reference to steady small event samples. OPR remains the raw event rating.' : 'Fit uses posted event matches. No season comparison is applied yet.'}
+              </Text>
               <TableShell>
                 <TableHead>
                   <HeadCell label="#" width={rankWidth} align="right" />
@@ -1297,6 +1388,10 @@ export default function ScoutSheetTemplate() {
                                 {reason}
                               </Text>
                             )}
+                            <Text style={[t.font.micro, { color: t.c.textMuted }]} numberOfLines={1}>
+                              {fitEvidence(row.played)} · {row.played} {row.played === 1 ? 'match' : 'matches'} · {row.partners ?? 0} partners
+                            </Text>
+
                           </View>
                         </View>
                       </CellView>
@@ -1557,6 +1652,7 @@ const styles = StyleSheet.create({
   shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
   shortlistHint: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 17 },
   shortlistEntry: { borderTopWidth: 1, paddingHorizontal: 12 },
+  shortlistTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: 4 },
   shortlistItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   shortlistTeam: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' },
   shortlistAction: { minHeight: 40, minWidth: 40, paddingHorizontal: 8, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center' },

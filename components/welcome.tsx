@@ -137,48 +137,29 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
                 Scouting intelligence, simplified. Transform your robotics competition
                 strategy with powerful analytics and real&#8209;time insights.
               </Text>
-            </View>
-
-            <View style={[styles.buttonContainer, styles.scoutingLinks]}>
-              <Link href="/analytics/events/allevents" asChild>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="Browse Events"
-                  style={StyleSheet.flatten([
-                    styles.primaryBtn,
-                    styles.scoutingLink,
-                    { backgroundColor: theme.accent },
-                  ])}
-                >
-                  <Feather name="calendar" size={17} color="#FFFFFF" />
-                  <Text style={styles.primaryText}>Browse Events</Text>
-                </Pressable>
-              </Link>
-              <Link href="/scouting/ScoutSheet" asChild>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="ScoutSheet"
-                  style={StyleSheet.flatten([
-                    styles.secondaryBtn,
-                    styles.scoutingLink,
-                    { backgroundColor: theme.cardBackground, borderColor: theme.border },
-                  ])}
-                >
-                  <Feather name="clipboard" size={17} color={theme.accent} />
-                  <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>ScoutSheet</Text>
-                </Pressable>
-              </Link>
+              <View style={styles.scoutingLinks}>
+                <Link href="/analytics/events/allevents" asChild>
+                  <Pressable accessibilityRole="link" style={styles.scoutingLink}>
+                    <Text style={[styles.scoutingLinkText, { color: theme.accent }]}>Browse events</Text>
+                  </Pressable>
+                </Link>
+                <Link href="/scouting/ScoutSheet" asChild>
+                  <Pressable accessibilityRole="link" style={styles.scoutingLink}>
+                    <Text style={[styles.scoutingLinkText, { color: theme.accent }]}>ScoutSheet</Text>
+                  </Pressable>
+                </Link>
+              </View>
             </View>
 
             <View style={styles.buttonContainer}>
               <HoverButton
                 onPress={() => openLink(TESTFLIGHT_URL)}
                 label="Join the ARES TestFlight beta"
-                style={[styles.secondaryBtn, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}
+                style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
                 lift
               >
-                <Feather name="download" size={18} color={theme.textSecondary} />
-                <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>Join TestFlight</Text>
+                <Feather name="download" size={18} color="#FFFFFF" />
+                <Text style={styles.primaryText}>Join TestFlight</Text>
               </HoverButton>
 
               <HoverButton
@@ -627,7 +608,7 @@ const styles = StyleSheet.create({
   },
   badgeDot: { width: 6, height: 6, borderRadius: 3 },
   badgeText: { fontSize: 12, fontWeight: "500" },
-  heroText: { marginBottom: 28 },
+  heroText: { marginBottom: 12 },
   title: { fontWeight: "700", marginBottom: 16, letterSpacing: -0.5 },
   subtitle: { fontSize: 19, lineHeight: 28, fontWeight: "400", maxWidth: 520 },
 
@@ -637,8 +618,9 @@ const styles = StyleSheet.create({
     gap: 14,
     marginBottom: 22,
   },
-  scoutingLinks: { marginBottom: 14 },
-  scoutingLink: { minHeight: 48, paddingHorizontal: 15, justifyContent: "center" },
+  scoutingLinks: { flexDirection: "row", flexWrap: "wrap", columnGap: 18 },
+  scoutingLink: { minHeight: 44, minWidth: 44, justifyContent: "center" },
+  scoutingLinkText: { fontSize: 14, fontWeight: "600", textDecorationLine: "underline" },
   primaryBtn: {
     paddingHorizontal: 28,
     paddingVertical: 15,
