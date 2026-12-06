@@ -7,6 +7,10 @@ type Player = {
   pauseVideo(): void;
   unMute(): void;
   setVolume(volume: number): void;
+  getDuration(): number;
+  getCurrentTime(): number;
+  seekTo(seconds: number, allowSeekAhead: boolean): void;
+  loadVideoById(videoId: string): void;
   destroy(): void;
 };
 type Youtube = {
@@ -19,6 +23,14 @@ type Youtube = {
 };
 type Browser = Window & { YT?: Youtube; onYouTubeIframeAPIReady?: () => void };
 type Playback = 'loading' | 'ready' | 'playing' | 'buffering' | 'fallback';
+
+function timeLabel(seconds: number) {
+  const n = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor(n / 60) % 60;
+  const s = String(n % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
 
 let loadingApi: Promise<Youtube> | undefined;
 function loadApi(): Promise<Youtube> {
@@ -55,14 +67,21 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight }: { videoId: string; replay?: boolean; maxPlayerHeight?: number }) {
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, matchLabel, onReturn, returnLabel }: {
+  videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; matchLabel?: string;
+  onReturn?: () => void; returnLabel?: string;
+}) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Player | null>(null);
   const [state, setState] = useState<Playback>('loading');
   const [blocked, setBlocked] = useState(false);
   const [focus, setFocus] = useState(false);
-  const direct = `https://www.youtube.com/watch?v=${videoId}`;
+  const [timeline, setTimeline] = useState({ current: 0, duration: 0 });
+  const draft = useRef<number | null>(null);
+  const [scrubbed, setScrubbed] = useState(false);
+  const [scrubbing, setScrubbing] = useState(false);
+  const direct = `https://www.youtube.com/watch?v=${videoId}${startSeconds == null ? '' : `&t=${startSeconds}s`}`;
 
   useEffect(() => {
     const element = host.current;
@@ -75,14 +94,16 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     let player: Player | undefined;
     let handshake: number | undefined;
     const iframe = document.createElement('iframe');
-    iframe.title = replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
+    iframe.title = matchLabel ? `${matchLabel} video on YouTube` : replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-presentation');
     iframe.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
     iframe.allowFullscreen = true;
     Object.assign(iframe.style, { display: 'block', border: '0', width: '100%', height: '100%' });
     const source = new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
-    source.search = new URLSearchParams({ enablejsapi: '1', controls: '0', playsinline: '1', origin: window.location.origin }).toString();
+    const embedParams = new URLSearchParams({ enablejsapi: '1', controls: '0', playsinline: '1', origin: window.location.origin });
+    if (startSeconds != null) embedParams.set('start', String(startSeconds));
+    source.search = embedParams.toString();
     iframe.src = source.href;
     element.appendChild(iframe);
 
@@ -110,7 +131,9 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       autoplayTried = true;
       observer?.disconnect();
       // The fallback keeps the provider's own controls, without claiming ARES can control playback.
-      source.search = 'controls=1&playsinline=1';
+      const fallbackParams = new URLSearchParams({ controls: '1', playsinline: '1' });
+      if (startSeconds != null) fallbackParams.set('start', String(startSeconds));
+      source.search = fallbackParams.toString();
       iframe.src = source.href;
       setState('fallback');
     };
@@ -151,11 +174,39 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       document.removeEventListener('visibilitychange', attemptAutoplay);
       try { player?.destroy(); } finally { iframe.remove(); }
     };
-  }, [videoId, replay]);
+  }, [videoId, replay, startSeconds, matchLabel]);
+
+  useEffect(() => {
+    if (state === 'loading' || state === 'fallback') return;
+    const update = () => {
+      if (!current.current || document.visibilityState !== 'visible' || draft.current !== null) return;
+      const duration = current.current.getDuration();
+      const seconds = current.current.getCurrentTime();
+      if (!Number.isFinite(duration) || duration < 1 || !Number.isFinite(seconds)) return;
+      setTimeline((prev) => {
+        const next = { duration: Math.floor(duration), current: Math.max(0, Math.min(Math.floor(duration), Math.floor(seconds))) };
+        return prev.duration === next.duration && prev.current === next.current ? prev : next;
+      });
+    };
+    update();
+    const tick = state === 'playing' || state === 'buffering' ? window.setInterval(update, 1000) : undefined;
+    document.addEventListener('visibilitychange', update);
+    return () => { window.clearInterval(tick); document.removeEventListener('visibilitychange', update); };
+  }, [state, videoId]);
+  function seek(seconds: number) {
+    if (!current.current || !Number.isFinite(seconds) || timeline.duration < 1) return;
+    const next = Math.max(0, Math.min(timeline.duration, seconds));
+    current.current.seekTo(next, true);
+    setTimeline((previous) => ({ ...previous, current: next }));
+    setScrubbed(true);
+  }
 
   if (Platform.OS !== 'web') return (
-    <Text accessibilityRole="link" onPress={() => { void Linking.openURL(direct).catch(() => {}); }}
-      style={[styles.link, { color: t.c.accentText }]}>{replay ? 'Open event broadcast on YouTube' : 'Open official stream on YouTube'}</Text>
+    <View style={styles.controls}>
+      <Text accessibilityRole="link" onPress={() => { void Linking.openURL(direct).catch(() => {}); }}
+        style={[styles.link, { color: t.c.accentText }]}>Open on YouTube</Text>
+      {onReturn && <Text accessibilityRole="button" onPress={onReturn} style={[styles.link, { color: t.c.accentText }]}>{returnLabel}</Text>}
+    </View>
   );
   const playing = state === 'playing';
   const pause = playing || state === 'buffering';
@@ -163,9 +214,46 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     <View style={styles.stream}>
       <div ref={host} style={{ width: '100%', minHeight: 200, maxHeight: maxPlayerHeight, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
       <View style={styles.caption}>
-        <Text style={[styles.note, { color: t.c.textMuted }]}>{replay ? 'Event broadcast · Recording availability varies' : 'Official FIRST stream · May be offline or a replay'}</Text>
+        <Text style={[styles.note, { color: t.c.textMuted }]}>{matchLabel ?? (replay ? 'Event broadcast · Recording availability varies' : 'Official FIRST stream · May be offline or a replay')}</Text>
         <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>
       </View>
+      {state !== 'fallback' && timeline.duration > 0 && (
+        <View style={styles.scrubber}>
+          <input type="range" aria-label="Video position" aria-valuetext={`${timeLabel(timeline.current)} of ${timeLabel(timeline.duration)}`}
+            min={0} max={timeline.duration} step={1} value={timeline.current}
+            onPointerDown={(event) => {
+              draft.current = Number(event.currentTarget.value);
+              event.currentTarget.setPointerCapture?.(event.pointerId);
+              setScrubbing(true);
+            }}
+            onChange={(event) => {
+              const value = Number(event.currentTarget.value);
+              if (draft.current !== null) {
+                draft.current = value;
+                setTimeline((previous) => ({ ...previous, current: value }));
+              } else seek(value);
+            }}
+            onPointerUp={(event) => {
+              if (draft.current === null) return;
+              draft.current = null;
+              setScrubbing(false);
+              seek(Number(event.currentTarget.value));
+            }}
+            onPointerCancel={() => {
+              draft.current = null;
+              setScrubbing(false);
+              const seconds = current.current?.getCurrentTime();
+              if (typeof seconds === 'number' && Number.isFinite(seconds)) {
+                setTimeline((previous) => ({ ...previous, current: Math.max(0, Math.min(previous.duration, Math.floor(seconds))) }));
+              }
+            }}
+            style={{ flex: 1, minWidth: 90, height: 26, margin: 0, accentColor: '#d93545', cursor: scrubbing ? 'grabbing' : 'pointer' }} />
+          <Text style={[styles.note, { color: t.c.textMuted, fontVariant: ['tabular-nums'] }]}>
+            {timeLabel(timeline.current)} / {timeLabel(timeline.duration)}
+          </Text>
+        </View>
+      )}
+      <View style={styles.controls}>
       {state !== 'fallback' && (
         <button type="button" disabled={state === 'loading'} style={{
           alignSelf: 'flex-start', minHeight: 44, minWidth: 44, paddingInline: 6,
@@ -183,6 +271,14 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           {state === 'loading' ? 'Loading video…' : pause ? 'Pause' : 'Play with sound'}
         </button>
       )}
+      {(onReturn || (!matchLabel && !replay && scrubbed)) && <button type="button" onClick={onReturn ?? (() => {
+        current.current?.loadVideoById(videoId);
+        setScrubbed(false);
+      })} style={{
+        minHeight: 44, border: 0, background: 'transparent', color: t.c.accentText,
+        textDecoration: 'underline', fontSize: 13, fontWeight: 700, paddingInline: 6,
+      }}>{onReturn ? returnLabel : 'Back to live feed'}</button>}
+      </View>
       {blocked && state === 'ready' && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Autoplay was blocked. Choose Play with sound to start.</Text>}
     </View>
   );
@@ -190,6 +286,8 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
 
 const styles = StyleSheet.create({
   stream: { gap: 4 },
+  scrubber: { flexDirection: 'row', columnGap: 8, alignItems: 'center' },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 },
   caption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
   note: { fontSize: 12, lineHeight: 18 },
   link: { fontSize: 13, fontWeight: '700', paddingVertical: 7 },

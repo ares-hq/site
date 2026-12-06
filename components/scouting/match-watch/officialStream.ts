@@ -20,6 +20,30 @@ export function youtubeVideoId(input: unknown): string | null {
   return videoId && VIDEO.test(videoId) ? videoId : null;
 }
 
+export type MatchVideo = { videoId: string; startSeconds: number | null };
+
+/** A FIRST match video may be its own clip, or a link to an exact point in the event broadcast. */
+export function officialMatchVideo(input: unknown, broadcastId: string | null): MatchVideo | null {
+  const videoId = youtubeVideoId(input);
+  if (videoId === null || typeof input !== 'string') return null;
+  const url = new URL(input);
+  const offsets = [...url.searchParams.getAll('t'), ...url.searchParams.getAll('start')];
+  const hashTime = new URLSearchParams(url.hash.slice(1)).getAll('t');
+  offsets.push(...hashTime);
+  if (offsets.length > 1) return null;
+  let startSeconds: number | null = null;
+  if (offsets.length === 1) {
+    const time = offsets[0];
+    const units = /^(?:(\d{1,2})h)?(?:(\d{1,4})m)?(?:(\d{1,5})s)?$/.exec(time);
+    if (/^\d{1,5}$/.test(time)) startSeconds = Number(time);
+    else if (time && units) startSeconds = 3600 * Number(units[1] ?? 0) + 60 * Number(units[2] ?? 0) + Number(units[3] ?? 0);
+    if (startSeconds === null || startSeconds > 86400) return null;
+  }
+  // An unmarked link to the event's whole broadcast doesn't identify the match.
+  if (videoId === broadcastId && startSeconds === null) return null;
+  return { videoId, startSeconds };
+}
+
 type Row = Record<string, unknown>;
 const row = (value: unknown): Row | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Row : null;

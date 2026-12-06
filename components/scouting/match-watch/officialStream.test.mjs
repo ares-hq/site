@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { officialStreamId, youtubeVideoId } from './officialStream.ts';
+import { officialMatchVideo, officialStreamId, youtubeVideoId } from './officialStream.ts';
 
 const id = 'h3-_COL3rBM';
 
@@ -37,4 +37,18 @@ test('uses only official video fields of the exact selected event', () => {
   assert.equal(officialStreamId({ events }, 'qual'), id);
   assert.equal(officialStreamId({ events }, 'string'), id);
   assert.equal(officialStreamId({ events }, 'unknown'), null);
+});
+
+test('uses official per-match clips and explicit anchors, never inferring a timestamp', () => {
+  const clip = 'SCh2JYfOJfY';
+  assert.deepEqual(officialMatchVideo(`https://youtu.be/${clip}`, id), { videoId: clip, startSeconds: null });
+  assert.deepEqual(officialMatchVideo(`https://www.youtube.com/watch?v=${id}&t=1h24m8s`, id),
+    { videoId: id, startSeconds: 5048 });
+  assert.deepEqual(officialMatchVideo(`https://www.youtube.com/embed/${id}?start=0`, id),
+    { videoId: id, startSeconds: 0 });
+  for (const link of [
+    `https://youtu.be/${id}`, `https://youtu.be/${id}?t=12&start=30`,
+    `https://youtu.be/${id}?t=badtimestamp`, `https://youtu.be/${id}?t=-2`,
+    `https://other.example/${id}?t=42`,
+  ]) assert.equal(officialMatchVideo(link, id), null);
 });

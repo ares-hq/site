@@ -83,3 +83,10 @@ test('dashboard badges respect multi-day events, venue time, and ambiguous missi
   assert.equal(dashboardEventWindow({ ...schedule, timezone: 'bad' }, new Date('2026-12-08T04:00:00Z')), 'past');
   assert.equal(dashboardEventWindow({ ...schedule, dateEnd: '2026-12-01' }, lastEvening), 'unknown');
 });
+
+test('retains official per-match video links, without turning link additions into score corrections', () => {
+  const withVideo = feed({ ...qualification, videoURL: 'https://youtu.be/SCh2JYfOJfY' });
+  assert.equal(withVideo[0].videoURL, 'https://youtu.be/SCh2JYfOJfY');
+  assert.deepEqual(changedResults(feed(qualification), withVideo), { added: 0, corrected: 0 });
+  assert.equal(feed({ ...qualification, video: 'https://youtu.be/SCh2JYfOJfY' })[0].videoURL, undefined);
+});

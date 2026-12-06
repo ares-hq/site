@@ -13,6 +13,7 @@ export type WatchResult = {
   postedAt: number;
   posted: string;
   sourceRevision: number | null;
+  videoURL?: string;
   red: { score: number; teams: number[] };
   blue: { score: number; teams: number[] };
 };
@@ -163,6 +164,7 @@ export function postedResults(response: unknown): WatchResult[] {
       postedAt,
       posted,
       sourceRevision: sourceTime(match.modifiedOn),
+      ...(typeof match.videoURL === 'string' && match.videoURL.length <= 1024 ? { videoURL: match.videoURL } : {}),
       red: { score: red, teams: allianceTeams(match.teams, 'red') },
       blue: { score: blue, teams: allianceTeams(match.teams, 'blue') },
     };
