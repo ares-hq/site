@@ -1,7 +1,7 @@
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs } from '@/api/dashboardInfo';
-import { getEventData } from '@/api/event-service';
-import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
+import { getEventDashboardData, type EventDashboardData } from '@/api/event-service';
+import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
@@ -69,11 +69,14 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
   const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
-  const eventScope = `${seasonYear}:${eventCode ?? ''}`;
-  const [eventInfo, setEventInfo] = useState<EventInfo | null>(null);
-  const [resolvedScope, setResolvedScope] = useState('');
+  const [retry, setRetry] = useState(0);
+  const eventScope = `${seasonYear}:${eventCode ?? ''}:${retry}`;
+  const [load, setLoad] = useState<{ scope: string; data: EventDashboardData } | null>(null);
+  const eventData = load?.scope === eventScope ? load.data : null;
+  const eventInfo = eventData?.kind === 'event' ? eventData.event : null;
+  const resultStatus = eventData?.kind === 'event' ? eventData.results : 'unavailable';
   const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
-  const loading = eventScope !== resolvedScope;
+  const loading = eventData === null;
   const seasonAvg = average?.year === seasonYear ? average.value : null;
   const [sortKey, setSortKey] = useState<SortKey>('opr');
   const [watchOpen, setWatchOpen] = useState(false);
@@ -87,21 +90,19 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     let active = true;
     void (async () => {
       try {
-        const full = eventCode ? await getEventData(eventCode, seasonYear) : null;
-        if (active) setEventInfo(full?.matches?.length ? full : null);
+        const data = eventCode ? await getEventDashboardData(eventCode, seasonYear) : { kind: 'not-found' } as const;
+        if (active) setLoad({ scope: eventScope, data });
       } catch (error) {
         if (!active) return;
         console.error('event data:', error);
-        setEventInfo(null);
-      } finally {
-        if (active) setResolvedScope(eventScope);
+        setLoad({ scope: eventScope, data: { kind: 'unavailable' } });
       }
     })();
     return () => { active = false; };
   }, [eventCode, eventScope, seasonYear]);
 
   useEffect(() => {
-    if (loading || !eventInfo || average?.year === seasonYear) return;
+    if (loading || !eventInfo?.matches.length || average?.year === seasonYear) return;
     let active = true;
     // The comparison is supplementary. A slow or unavailable season-average
     // request must not delay or replace the current event or its results.
@@ -219,10 +220,13 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       <View style={styles.errorWrap}>
         {watchModal}
         <Feather name="alert-circle" size={30} color={t.c.textFaint} />
-        <Text style={[styles.errorTitle, { color: t.c.text }]}>No data for this event in {GAME_NAMES[seasonYear]}</Text>
-        <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
-          {eventCode ? `Event ${eventCode}` : 'No event selected'} — try another season.
+        <Text style={[styles.errorTitle, { color: t.c.text }]}>
+          {eventData?.kind === 'unavailable' ? 'Couldn’t load event details' : `Event not found in ${GAME_NAMES[seasonYear]}`}
         </Text>
+        <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
+          {eventData?.kind === 'unavailable' ? 'The event feed didn’t respond. You can try again.' : eventCode ? `Event ${eventCode}. Try another season.` : 'No event selected.'}
+        </Text>
+        {eventData?.kind === 'unavailable' && <EventAction label="Try again" icon="refresh-cw" onPress={() => setRetry((n) => n + 1)} />}
         {activeEventCode && (
           <EventAction
             label="Match Watch"
@@ -304,24 +308,35 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         }
       />
 
-      <View style={styles.statRow}>
-        <StatCard title="Teams" value={metrics.teamCount} icon="users" />
-        <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
-        <StatCard title="Playoff Matches" value={metrics.playoffCount} icon="award" />
-        <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />
-        <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
-      </View>
+      {resultStatus === 'posted' ? (
+        <View style={styles.statRow}>
+          <StatCard title="Teams" value={metrics.teamCount} icon="users" />
+          <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
+          <StatCard title="Playoff Matches" value={metrics.playoffCount} icon="award" />
+          <StatCard title="Avg Qual Score" value={metrics.qualCount ? metrics.avgQual : null} decimals={1} icon="bar-chart-2" />
+          <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
+        </View>
+      ) : (
+        <View style={styles.sectionActions}>
+          <Text style={[t.font.small, { color: t.c.textMuted, alignSelf: 'center' }]}>
+            {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
+            {eventInfo.teamCount > 0 ? ` ${eventInfo.teamCount} teams on the roster.` : ''}
+          </Text>
+          {activeEventCode && <EventAction label="Open ScoutSheet" icon="clipboard"
+            href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />}
+        </View>
+      )}
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
-      <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
+      {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
           <OprCard title="Auto" value={metrics.phaseAvg.auto} avg={seasonAvg?.autoOPR} accent={t.isDark ? '#A78BFA' : '#7C3AED'} icon="zap" />
           <OprCard title="TeleOp" value={metrics.phaseAvg.tele} avg={seasonAvg?.teleOPR} accent={t.isDark ? '#FBBF24' : '#D97706'} icon="radio" />
           <OprCard title="Endgame" value={metrics.phaseAvg.endgame} avg={seasonAvg?.endgameOPR} accent={t.isDark ? '#2DD4BF' : '#0D9488'} icon="flag" />
           <OprCard title="Overall" value={metrics.phaseAvg.overall} avg={seasonAvg?.overallOPR} accent={t.c.accent} icon="activity" />
         </View>
-      </CollapsibleSection>
+      </CollapsibleSection>}
 
       {metrics.rows.length > 0 && (
         <CollapsibleSection title="Score trends" storageKey="event-trends">
@@ -370,7 +385,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           </TableHead>
 
           {sortedRows.length === 0 ? (
-            <TableEmpty icon="inbox" text="No qualification results to rank." />
+            <TableEmpty icon="inbox" text={resultStatus === 'unavailable' ? 'Rankings are unavailable while the score feed is offline.' : 'Rankings will appear after qualification scores are posted.'} />
           ) : (
             sortedRows.map((r, i) => (
               <TableRow
@@ -422,7 +437,11 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           </View>
         )}
         {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} eventName={eventInfo.name} />}
-        <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
+        {resultStatus === 'posted'
+          ? <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
+          : <TableShell><TableEmpty icon="clock" text={resultStatus === 'awaiting'
+            ? 'No qualification or playoff scores have been posted yet.'
+            : 'Couldn’t check the score feed. Try Match Watch.'} /></TableShell>}
       </CollapsibleSection>
     </View>
   );

@@ -1,3 +1,4 @@
+import { isPostedEventResult } from '@/api/event-results-state';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getEventsBasic } from '@/api/basic-event-service';
 import { getAllTeams } from '@/api/dashboardInfo';
@@ -59,6 +60,107 @@ type Loaded = {
   /** mean penalty points an alliance is handed per match — added back into predicted scores */
   avgPenalty: number;
 };
+
+type BoardNotice = {
+  kind: 'error' | 'unknown-event' | 'scheduled' | 'no-schedule' | 'partial';
+  title: string;
+  detail: string;
+};
+
+const FIRST_MIRROR = 'https://api.ares-bot.com/functions/v1/first';
+type FeedRecord = Record<string, unknown>;
+function isFeedRecord(value: unknown): value is FeedRecord {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function scoutFeed(season: SupportedYear, path: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    const response = await fetch(`${FIRST_MIRROR}/${season}/${path}`, {
+      signal: controller.signal, headers: key ? { apikey: key } : undefined,
+    });
+    if (response.status === 404) return { missing: true, record: null };
+    if (!response.ok) throw new Error(`FTC feed returned ${response.status}`);
+    const record: unknown = await response.json();
+    if (!isFeedRecord(record)) throw new Error('FTC feed shape is invalid');
+    return { missing: false, record };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function qualificationRows(value: unknown) {
+  if (!Array.isArray(value)) return null;
+  return value.filter((row): row is FeedRecord =>
+    isFeedRecord(row) && typeof row.tournamentLevel === 'string' &&
+    row.tournamentLevel.trim().toUpperCase() === 'QUALIFICATION' &&
+    typeof row.matchNumber === 'number' && Number.isSafeInteger(row.matchNumber) && row.matchNumber > 0);
+}
+
+type PostedScore = { red: number; blue: number };
+function scoredQualifierNumbers(rows: FeedRecord[]) {
+  const posted = new Map<string, PostedScore>();
+  const conflicts = new Set<string>();
+  for (const row of rows) {
+    // A scheduled 0–0 is not official evidence without its posting clock.
+    if (!isPostedEventResult(row)) continue;
+    const red = row.scoreRedFinal as number, blue = row.scoreBlueFinal as number;
+    const key = 'Q-' + row.matchNumber;
+    if (conflicts.has(key)) continue;
+    const known = posted.get(key);
+    if (known && (known.red !== red || known.blue !== blue)) {
+      posted.delete(key);
+      conflicts.add(key);
+      continue;
+    }
+    posted.set(key, { red, blue });
+  }
+  return posted;
+}
+
+async function inspectScoutAvailability(code: string, season: SupportedYear): Promise<
+  { name: string; posted: Map<string, PostedScore>; notice?: undefined } | { name?: undefined; posted?: undefined; notice: BoardNotice }
+> {
+  const [eventOutcome, scheduleOutcome] = await Promise.allSettled([
+    scoutFeed(season, `events?eventCode=${encodeURIComponent(code)}`),
+    scoutFeed(season, `schedule/${encodeURIComponent(code)}/qual/hybrid`),
+  ]);
+  if (eventOutcome.status !== 'fulfilled') throw new Error('Could not verify the event');
+  const eventFeed = eventOutcome.value;
+  const events = eventFeed.record?.events;
+  if (!eventFeed.missing && !Array.isArray(events)) throw new Error('FTC event feed did not include an events list');
+  const event = Array.isArray(events) ? events.find((row: unknown) =>
+    isFeedRecord(row) && typeof row.code === 'string' && row.code.toUpperCase() === code) : undefined;
+  if (!isFeedRecord(event)) {
+    return { notice: { kind: 'unknown-event', title: 'Event not found', detail: `FIRST has no event with code ${code} in the ${season} season. Check the code or choose another season.` } };
+  }
+  const name = typeof event.name === 'string' && event.name.trim() ? event.name : code;
+  const schedule = scheduleOutcome.status === 'fulfilled' ? qualificationRows(scheduleOutcome.value.record?.schedule) : null;
+  const scheduled = schedule ? new Set(schedule.map((row) => row.matchNumber)).size : 0;
+  const scheduledScores = schedule ? scoredQualifierNumbers(schedule) : new Map<string, PostedScore>();
+  if (scheduledScores.size) return { name, posted: scheduledScores };
+
+  // Some historical/remote records have scores but the hybrid schedule isn't
+  // exposed. Check the official match results before calling a board empty.
+  const resultFeed = await scoutFeed(season, `matches/${encodeURIComponent(code)}`).catch(() => null);
+  const results = qualificationRows(resultFeed?.record?.matches);
+  const posted = results ? scoredQualifierNumbers(results) : new Map<string, PostedScore>();
+  if (posted.size) return { name, posted };
+  if (schedule === null && results === null) throw new Error('Both qualification feeds were unavailable');
+
+  if (scheduled) {
+    return { notice: {
+      kind: 'scheduled', title: 'Qualification schedule published',
+      detail: `${name} · ${scheduled} scheduled qualification ${scheduled === 1 ? 'match' : 'matches'}. No final qualification scores have been posted yet.`,
+    } };
+  }
+  return { notice: {
+    kind: 'no-schedule', title: 'Waiting for qualification scores',
+    detail: `${name} · No final qualification scores are posted.${schedule === null ? ' The qualification schedule feed is unavailable.' : ' The qualification schedule has not been published.'}`,
+  } };
+}
 
 const AUTO_REFRESH_MS = 60_000;
 const NO_PICKS: ShortlistEntry[] = [];
@@ -258,8 +360,8 @@ export default function ScoutSheetTemplate() {
   const [yourTeam, setYourTeam] = useState('');
   const [teamSugOpen, setTeamSugOpen] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(inbound.kind === 'valid');
+  const [notice, setNotice] = useState<BoardNotice | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
@@ -359,45 +461,76 @@ export default function ScoutSheetTemplate() {
       const code = normalizeScoutEventCode(overrideCode ?? eventCode);
       const boardYear = overrideYear ?? year;
       if (!code) {
-        setError('Choose an event from the search results or enter its event code.');
+        setNotice({ kind: 'error', title: 'Enter an event code', detail: 'Choose an event from the search results or enter its event code.' });
         return;
       }
       const request = ++requestRef.current;
+      const targetScope = shortlistKey(boardYear, code);
+      const sameBoard = loadedScope.current === targetScope;
       setLoading(true);
-      setError(null);
-      if (loadedScope.current !== shortlistKey(boardYear, code)) {
+      setNotice(null);
+      if (!sameBoard) {
+        loadedScope.current = '';
         setData(null);
         setPicked(new Set());
       }
       try {
+        const outcome = await inspectScoutAvailability(code, boardYear);
+        if (request !== requestRef.current) return;
+        if (outcome.notice) {
+          if (sameBoard) {
+            setNotice({ kind: 'error', title: 'Could not verify the latest results', detail: 'Showing the last loaded board. Try refreshing.' });
+          } else {
+            setNotice(outcome.notice);
+          }
+          return;
+        }
         const ev = await getEventData(code, boardYear);
         if (request !== requestRef.current) return;
-        const rows = ev?.matches?.length ? buildRows(ev.matches) : [];
-        if (rows.length === 0) {
-          setData(null);
-          setError(`No qualification matches for ${code} yet — check back once the event is underway.`);
-        } else {
-          const quals = ev.matches.filter((m) => m.matchType === 'QUALIFICATION');
-          const pens: number[] = [];
-          quals.forEach((m) => {
-            pens.push(m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0);
-          });
-          const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
-          loadedScope.current = shortlistKey(boardYear, code);
-          setData({
-            season: boardYear,
-            code,
-            eventName: ev.name || code,
-            qualCount: quals.length,
-            teams: rows.sort((a, b) => b.opr - a.opr),
-            avgPenalty,
+        const qualified = new Map<string, MatchInfo>();
+        for (const match of ev?.matches ?? []) {
+          const posted = outcome.posted.get(match.matchNumber);
+          if (match.matchType !== 'QUALIFICATION' || !posted) continue;
+          // A stale summary can fill absent scores with zero. Require that its
+          // actual score result agrees with the independent posted scores before
+          // using a roster or phase breakdown to rank these teams.
+          if ((match.redAlliance.team_1 || match.redAlliance.team_2) &&
+              (match.blueAlliance.team_1 || match.blueAlliance.team_2) &&
+              match.redAlliance.totalPoints === posted.red &&
+              match.blueAlliance.totalPoints === posted.blue) {
+            qualified.set(match.matchNumber, match);
+          }
+        }
+        const quals = [...qualified.values()].sort((a, b) => {
+          if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
+          return Number(a.matchNumber.slice(2)) - Number(b.matchNumber.slice(2));
+        });
+        const rows = buildRows(quals);
+        if (rows.length === 0) throw new Error('Posted qualifications did not include usable match and roster details');
+        if (quals.length < outcome.posted.size) {
+          setNotice({
+            kind: 'partial', title: 'Some posted matches are not available to rank',
+            detail: `Showing ${quals.length} of ${outcome.posted.size} posted qualification results with available team details.`,
           });
         }
+        const pens = quals.flatMap((m) => [m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0]);
+        const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
+        loadedScope.current = targetScope;
+        setData({
+          season: boardYear,
+          code,
+          eventName: outcome.name,
+          qualCount: quals.length,
+          teams: rows.sort((a, b) => b.opr - a.opr),
+          avgPenalty,
+        });
       } catch (err) {
         if (request !== requestRef.current) return;
         console.error('scoutsheet:', err);
-        setData(null);
-        setError('Could not load that event. Double-check the code and try again.');
+        setNotice({
+          kind: 'error', title: sameBoard ? 'Could not refresh the board' : 'Could not load qualification data',
+          detail: sameBoard ? 'Showing the last loaded board. Try refreshing.' : 'The official match feed did not return usable results. Try again.',
+        });
       } finally {
         if (request === requestRef.current) setLoading(false);
       }
@@ -421,7 +554,7 @@ export default function ScoutSheetTemplate() {
       loadedScope.current = '';
       setData(null);
       setLoading(false);
-      setError('This ScoutSheet link has an invalid event code or season. Choose an event below.');
+      setNotice({ kind: 'error', title: 'That ScoutSheet link is invalid', detail: 'Choose an event and season below to open its board.' });
       return;
     }
     if (inbound.year !== year) {
@@ -616,7 +749,7 @@ export default function ScoutSheetTemplate() {
     setYear(nextYear);
     setData(null);
     setLoading(false);
-    setError(null);
+    setNotice(null);
     setPicked(new Set());
     setEventCode('');
     setEventQuery('');
@@ -1069,18 +1202,23 @@ export default function ScoutSheetTemplate() {
             <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : data ? 'Refresh board' : 'Build board'}</Text>
           </Pressable>
         </View>
-        {!!error && <Text accessibilityRole="alert" style={[t.font.small, { color: t.c.danger }]}>{error}</Text>}
+        {notice && (
+          <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>
+            <Text style={[t.font.bodyStrong, { color: notice.kind === 'error' ? t.c.danger : t.c.text }]}>{notice.title}</Text>
+            <Text style={[t.font.small, { color: t.c.textMuted }]}>{notice.detail}</Text>
+          </View>
+        )}
       </Card>
 
       <View style={[styles.split, twoCol && styles.splitRow]}>
         <View style={styles.mainCol}>
           {!data ? (
-            <View style={styles.placeholder}>
+            loading || !notice ? <View accessibilityLiveRegion="polite" style={styles.placeholder}>
               <Feather name="clipboard" size={15} color={t.c.textFaint} />
               <Text style={[t.font.small, { color: t.c.textMuted }]}>
                 {loading ? 'Loading the event board…' : 'Choose an event to see its teams and build a shortlist.'}
               </Text>
-            </View>
+            </View> : null
           ) : (
             <>
               <Text accessibilityRole="header" style={[t.font.h3, styles.eventLine, { color: t.c.text }]}>{data.eventName}</Text>
@@ -1088,7 +1226,7 @@ export default function ScoutSheetTemplate() {
               <MetaRow
                 items={[
                   { icon: 'users', label: 'Teams in field', value: data.teams.length },
-                  { icon: 'grid', label: 'Qual matches', value: data.qualCount },
+                  { icon: 'grid', label: 'Scored qualifiers', value: data.qualCount },
                   { icon: 'check-square', label: 'Shortlisted', value: savedPicks.length },
                   ...(you
                     ? [
@@ -1413,6 +1551,7 @@ const styles = StyleSheet.create({
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
   mobileRun: { alignSelf: 'flex-start' },
+  boardNotice: { gap: 3 },
 
   shortlistPanel: { marginBottom: 12 },
   shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },

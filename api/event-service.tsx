@@ -1,3 +1,4 @@
+import { isPostedEventResult } from "./event-results-state";
 import { calculateTeamOPR } from "./algorithms/calcOPR";
 import { extractTeamNumbers, processMatches } from "./match-processor";
 import { ApiClient } from "./utils/api-client";
@@ -58,35 +59,55 @@ function calculateTeamStats(matches: any[], team: number) {
 
 // --- Main Exported Functions ---
 
-export async function getEventData(eventCode: string, season: SupportedYear): Promise<EventInfo> {
+const loadEventSources = (eventCode: string, season: SupportedYear) => {
   const api = new ApiClient();
-  const [eventRes, matchesRes, qualRes, playoffRes, teamsRes] = await Promise.all([
+  return Promise.all([
     api.fetchEvents(season, eventCode),
     api.fetchMatches(season, eventCode),
     api.fetchQualScores(season, eventCode),
     api.fetchPlayoffScores(season, eventCode),
-    api.fetchTeams(season, eventCode)
+    api.fetchTeams(season, eventCode),
   ]);
+};
 
-  const allMatches = mergeMatchData(
-    matchesRes.matches || [], 
-    qualRes.matchScores || [], 
-    playoffRes.matchScores || []
-  );
-
-  const teamNameMap = new Map<number, string>(teamsRes.teams?.map((t: any) => [t.teamNumber as number, t.nameShort as string]));
-  const processedMatches = processMatches(allMatches, season, teamNameMap);
-  const event = eventRes.events?.[0];
+type EventSources = Awaited<ReturnType<typeof loadEventSources>>;
+function buildEvent(eventCode: string, season: SupportedYear, sources: EventSources, postedOnly = false): EventInfo {
+  const [eventRes, matchesRes, qualRes, playoffRes, teamsRes] = sources;
+  const sourceMatches = Array.isArray(matchesRes?.matches) ? matchesRes.matches : [];
+  const allMatches = mergeMatchData(postedOnly ? sourceMatches.filter(isPostedEventResult) : sourceMatches,
+    qualRes.matchScores || [], playoffRes.matchScores || []);
+  const teams = Array.isArray(teamsRes?.teams) ? teamsRes.teams : [];
+  const teamNameMap = new Map<number, string>(teams.map((t: any) => [t.teamNumber as number, t.nameShort as string]));
+  const event = eventRes.events?.find((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase());
 
   return {
     name: event?.name || eventCode,
     date: event?.dateStart ? new Date(event.dateStart).toLocaleDateString() : 'Unknown',
-    location: `${event?.city}, ${event?.stateprov}`,
+    location: [event?.city, event?.stateprov].filter(Boolean).join(', '),
     eventCode,
-    teamCount: extractTeamNumbers(allMatches).size,
+    teamCount: (postedOnly && teamNameMap.size) || extractTeamNumbers(allMatches).size,
     winRate: 0, OPR: 0, averageScore: 0, place: '', record: '', achievements: '',
-    matches: processedMatches,
+    matches: processMatches(allMatches, season, teamNameMap),
   };
+}
+
+export async function getEventData(eventCode: string, season: SupportedYear): Promise<EventInfo> {
+  return buildEvent(eventCode, season, await loadEventSources(eventCode, season));
+}
+
+export type EventDashboardData =
+  | { kind: 'event'; event: EventInfo; results: 'posted' | 'awaiting' | 'unavailable' }
+  | { kind: 'not-found' | 'unavailable' };
+
+export async function getEventDashboardData(eventCode: string, season: SupportedYear): Promise<EventDashboardData> {
+  const sources = await loadEventSources(eventCode, season);
+  const [eventRes, matchesRes] = sources;
+  if (!Array.isArray(eventRes?.events)) return { kind: 'unavailable' };
+  if (!eventRes.events.some((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase())) {
+    return { kind: 'not-found' };
+  }
+  const event = buildEvent(eventCode, season, sources, true);
+  return { kind: 'event', event, results: !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting' };
 }
 
 export async function getFirstAPI(events: string[], team: number, season: SupportedYear): Promise<EventInfo[]> {

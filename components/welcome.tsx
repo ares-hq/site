@@ -5,6 +5,7 @@ import { Reveal, webTransition } from "@/components/shared/motion"
 import { StatCard } from "@/components/shared/StatCard"
 import { Feather } from "@expo/vector-icons"
 import { LinearGradient } from "expo-linear-gradient"
+import { Link } from "expo-router"
 import { useEffect, useState } from "react"
 import {
   ActivityIndicator,
@@ -138,15 +139,46 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
               </Text>
             </View>
 
+            <View style={[styles.buttonContainer, styles.scoutingLinks]}>
+              <Link href="/analytics/events/allevents" asChild>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="Browse Events"
+                  style={StyleSheet.flatten([
+                    styles.primaryBtn,
+                    styles.scoutingLink,
+                    { backgroundColor: theme.accent },
+                  ])}
+                >
+                  <Feather name="calendar" size={17} color="#FFFFFF" />
+                  <Text style={styles.primaryText}>Browse Events</Text>
+                </Pressable>
+              </Link>
+              <Link href="/scouting/ScoutSheet" asChild>
+                <Pressable
+                  accessibilityRole="link"
+                  accessibilityLabel="ScoutSheet"
+                  style={StyleSheet.flatten([
+                    styles.secondaryBtn,
+                    styles.scoutingLink,
+                    { backgroundColor: theme.cardBackground, borderColor: theme.border },
+                  ])}
+                >
+                  <Feather name="clipboard" size={17} color={theme.accent} />
+                  <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>ScoutSheet</Text>
+                </Pressable>
+              </Link>
+            </View>
+
             <View style={styles.buttonContainer}>
               <HoverButton
                 onPress={() => openLink(TESTFLIGHT_URL)}
                 label="Join the ARES TestFlight beta"
-                style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
+                style={[styles.secondaryBtn, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}
                 lift
               >
-                <Feather name="download" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryText}>Join TestFlight</Text>
+                <Feather name="download" size={18} color={theme.textSecondary} />
+                <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>Join TestFlight</Text>
               </HoverButton>
 
               <HoverButton
@@ -605,6 +637,8 @@ const styles = StyleSheet.create({
     gap: 14,
     marginBottom: 22,
   },
+  scoutingLinks: { marginBottom: 14 },
+  scoutingLink: { minHeight: 48, paddingHorizontal: 15, justifyContent: "center" },
   primaryBtn: {
     paddingHorizontal: 28,
     paddingVertical: 15,
