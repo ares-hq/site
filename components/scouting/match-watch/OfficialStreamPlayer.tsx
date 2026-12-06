@@ -55,7 +55,7 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId }: { videoId: string }) {
+export default function OfficialStreamPlayer({ videoId, replay = false }: { videoId: string; replay?: boolean }) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Player | null>(null);
@@ -75,7 +75,7 @@ export default function OfficialStreamPlayer({ videoId }: { videoId: string }) {
     let player: Player | undefined;
     let handshake: number | undefined;
     const iframe = document.createElement('iframe');
-    iframe.title = 'Official FTC event stream on YouTube';
+    iframe.title = replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-presentation');
     iframe.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
@@ -151,11 +151,11 @@ export default function OfficialStreamPlayer({ videoId }: { videoId: string }) {
       document.removeEventListener('visibilitychange', attemptAutoplay);
       try { player?.destroy(); } finally { iframe.remove(); }
     };
-  }, [videoId]);
+  }, [videoId, replay]);
 
   if (Platform.OS !== 'web') return (
     <Text accessibilityRole="link" onPress={() => { void Linking.openURL(direct).catch(() => {}); }}
-      style={[styles.link, { color: t.c.accentText }]}>Open official stream on YouTube</Text>
+      style={[styles.link, { color: t.c.accentText }]}>{replay ? 'Open event broadcast on YouTube' : 'Open official stream on YouTube'}</Text>
   );
   const playing = state === 'playing';
   const pause = playing || state === 'buffering';
@@ -163,7 +163,7 @@ export default function OfficialStreamPlayer({ videoId }: { videoId: string }) {
     <View style={styles.stream}>
       <div ref={host} style={{ width: '100%', minHeight: 200, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
       <View style={styles.caption}>
-        <Text style={[styles.note, { color: t.c.textMuted }]}>Official FIRST stream · May be offline or a replay</Text>
+        <Text style={[styles.note, { color: t.c.textMuted }]}>{replay ? 'Event broadcast · Recording availability varies' : 'Official FIRST stream · May be offline or a replay'}</Text>
         <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>
       </View>
       {state !== 'fallback' && (

@@ -96,18 +96,19 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
 }
 
 export type EventDashboardData =
-  | { kind: 'event'; event: EventInfo; results: 'posted' | 'awaiting' | 'unavailable' }
+  | { kind: 'event'; event: EventInfo; schedule: { dateStart: unknown; dateEnd: unknown; timezone: unknown }; results: 'posted' | 'awaiting' | 'unavailable' }
   | { kind: 'not-found' | 'unavailable' };
 
 export async function getEventDashboardData(eventCode: string, season: SupportedYear): Promise<EventDashboardData> {
   const sources = await loadEventSources(eventCode, season);
   const [eventRes, matchesRes] = sources;
   if (!Array.isArray(eventRes?.events)) return { kind: 'unavailable' };
-  if (!eventRes.events.some((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase())) {
+  const metadata = eventRes.events.find((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase());
+  if (!metadata) {
     return { kind: 'not-found' };
   }
   const event = buildEvent(eventCode, season, sources, true);
-  return { kind: 'event', event, results: !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting' };
+  return { kind: 'event', event, schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results: !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting' };
 }
 
 export async function getFirstAPI(events: string[], team: number, season: SupportedYear): Promise<EventInfo[]> {

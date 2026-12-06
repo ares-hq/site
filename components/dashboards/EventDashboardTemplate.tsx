@@ -10,7 +10,7 @@ import FieldPreview from '@/components/field/FieldPreview';
 import EventMatchWatchModal from '@/components/scouting/match-watch/EventMatchWatchModal';
 import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
 import EventTrends from '@/components/graphs/eventTrends';
-import { webTransition } from '@/components/shared/motion';
+import { dashboardEventWindow, type EventWindow } from '@/components/scouting/match-watch/model';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableRow, TableShell } from '@/components/shared/Table';
@@ -270,8 +270,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       }} />}
     </View>
   ) : null;
+  const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
+  const replay = phase === 'past';
   const watchModal = activeEventCode && watchOpen ? (
-    <EventMatchWatchModal visible eventCode={activeEventCode} year={seasonYear}
+    <EventMatchWatchModal visible replay={replay} eventCode={activeEventCode} year={seasonYear}
       eventName={eventInfo?.eventCode === activeEventCode ? eventInfo.name : undefined}
       onClose={() => setWatchOpen(false)} />
   ) : null;
@@ -311,7 +313,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     );
   }
 
-  const status = eventStatus(eventInfo.date);
+  const status = eventStatus(phase);
   // The dashboard normalizes missing scores to zero. Require a timed qualification
   // with teams and positive evidence of scoring before offering a replay.
   const canRewind = eventInfo.matches.some((match) =>
@@ -329,16 +331,16 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
         right={
           <View style={styles.headerRight}>
-            {activeEventCode && status.label === 'Live' ? (
-              <Pressable accessibilityRole="button" accessibilityLabel="Live" accessibilityHint="Open Match Watch"
-                aria-haspopup="dialog" onPress={() => setWatchOpen(true)}
+            {activeEventCode && (status.label === 'Live' || replay) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={status.label}
+                accessibilityHint={replay ? 'Open event replay and results' : 'Open Match Watch'}
+                hitSlop={5} aria-haspopup="dialog" onPress={() => setWatchOpen(true)}
                 style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
-                  styles.statusPill, styles.liveStatus, webTransition(),
+                  styles.statusPill,
                   { borderColor: status.color, backgroundColor: hovered || pressed ? t.c.surfaceHover : t.c.bgSubtle },
                 ]}>
                 <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-                <Text style={[styles.statusText, { color: status.color }]}>Live</Text>
-                <Feather name="chevron-right" size={12} color={status.color} />
+                <Text style={[styles.statusText, { color: status.color }, { textDecorationLine: 'underline' }]}>{status.label}</Text>
               </Pressable>
             ) : (
               <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
@@ -540,14 +542,11 @@ function EventAction({
   return href ? <Link href={href} asChild>{button}</Link> : button;
 }
 
-function eventStatus(dateStr?: string) {
-  if (!dateStr) return { label: 'Unknown', color: '#9CA3AF' };
-  const d = new Date(dateStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (d < today) return { label: 'Completed', color: '#10B981' };
-  if (d.toDateString() === today.toDateString()) return { label: 'Live', color: '#F59E0B' };
-  return { label: 'Upcoming', color: '#3B82F6' };
+function eventStatus(phase: EventWindow) {
+  if (phase === 'past') return { label: 'Completed', color: '#10B981' };
+  if (phase === 'scheduled now') return { label: 'Live', color: '#F59E0B' };
+  if (phase === 'upcoming') return { label: 'Upcoming', color: '#3B82F6' };
+  return { label: 'Unknown', color: '#9CA3AF' };
 }
 
 function OprCard({
@@ -585,7 +584,6 @@ const styles = StyleSheet.create({
   actionFocused: { textDecorationLine: 'underline' },
   actionPressed: { opacity: 0.7 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
-  liveStatus: { minHeight: 36 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
   seasonButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10 },

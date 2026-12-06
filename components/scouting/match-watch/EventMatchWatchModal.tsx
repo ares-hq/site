@@ -18,6 +18,7 @@ const focusLabel = 'Match Watch';
 
 type Props = {
   visible: boolean;
+  replay?: boolean;
   eventCode: string;
   year: SupportedYear;
   eventName?: string;
@@ -28,10 +29,11 @@ type Props = {
  * An event-context overlay, not a route. Mount its resource-loading subtree
  * only while open, and leave an explicitly enabled same-tab watch untouched.
  */
-export default function EventMatchWatchModal({ visible, eventCode, eventName, year, onClose }: Props) {
+export default function EventMatchWatchModal({ visible, replay = false, eventCode, eventName, year, onClose }: Props) {
   const t = useTheme();
   const { height, width } = useWindowDimensions();
   const code = validEventCode(eventCode);
+  const title = replay ? 'Event replay' : focusLabel;
   useEffect(() => {
     if (!isWeb || !visible || !code || typeof document === 'undefined') return;
     const launcher = document.activeElement;
@@ -49,27 +51,27 @@ export default function EventMatchWatchModal({ visible, eventCode, eventName, ye
 
   if (!visible || !code) return null;
   return (
-    <Modal transparent visible animationType="none" onRequestClose={onClose} accessibilityLabel={focusLabel}>
+    <Modal transparent visible animationType="none" onRequestClose={onClose} accessibilityLabel={title}>
       <View style={styles.overlay}>
         <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose}
           style={[StyleSheet.absoluteFill, styles.backdrop, isWeb && webBlur]} />
         <View style={[styles.panel, { maxHeight: Math.max(140, height - 24), borderColor: t.c.border, backgroundColor: t.c.raised }]}>
           <View style={[styles.header, { borderBottomColor: t.c.border }]}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-              <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{focusLabel}</Text>
+              <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{title}</Text>
               <Text style={[styles.sub, { color: t.c.textMuted }]}>{eventName || code} · {year}</Text>
             </View>
             <ModalButton label="Close" icon="x" onPress={onClose} />
           </View>
           <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <EventUpdate key={watchKey(year, code)} code={code} year={year} wide={width >= 1000} />
-            <Link
+            <EventUpdate key={watchKey(year, code)} code={code} year={year} wide={width >= 1000} replay={replay} />
+            {!replay && <Link
               href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
               onPress={onClose}
               style={[styles.link, { color: t.c.accentText }]}
             >
               Open full Match Watch
-            </Link>
+            </Link>}
           </ScrollView>
         </View>
       </View>
@@ -77,7 +79,7 @@ export default function EventMatchWatchModal({ visible, eventCode, eventName, ye
   );
 }
 
-function EventUpdate({ code, year, wide }: { code: string; year: SupportedYear; wide: boolean }) {
+function EventUpdate({ code, year, wide, replay }: { code: string; year: SupportedYear; wide: boolean; replay: boolean }) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ event: WatchEvent; stream: string | null } | null>();
@@ -99,10 +101,29 @@ function EventUpdate({ code, year, wide }: { code: string; year: SupportedYear; 
   );
   return (
     <View style={[styles.content, wide && !!result.stream && styles.split]}>
-      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialStreamPlayer key={result.stream} videoId={result.stream} /></View>}
+      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialStreamPlayer key={result.stream} videoId={result.stream} replay={replay} /></View>}
       <View style={[styles.column, wide && !!result.stream && styles.scoresWide]}>
-        <EventScores year={year} event={result.event} />
+        {replay
+          ? <ReplayScores year={year} event={result.event} hasVideo={!!result.stream} />
+          : <EventScores year={year} event={result.event} />}
       </View>
+    </View>
+  );
+}
+
+function ReplayScores({ year, event, hasVideo }: { year: SupportedYear; event: WatchEvent; hasVideo: boolean }) {
+  const t = useTheme();
+  const { feed, online } = useMatchWatch(year, event);
+  return (
+    <View style={styles.block}>
+      <Text accessibilityRole="header" style={[styles.label, { color: t.c.text }]}>Final match results</Text>
+      {!hasVideo && <Text style={[styles.sub, { color: t.c.textMuted }]}>FIRST didn’t list a supported replay video for this event.</Text>}
+      {feed.rows.length > 0 ? <ScoreRows rows={feed.rows} timezone={event.timezone} />
+        : feed.failureCount || !online ? (
+          <Text style={[styles.sub, { color: t.c.textMuted }]}>{online ? 'Couldn’t load final match results.' : 'Final match results are unavailable offline.'}</Text>
+        ) : feed.checkedAt !== null ? (
+          <Text style={[styles.sub, { color: t.c.textMuted }]}>No official match results were posted.</Text>
+        ) : <ActivityIndicator accessibilityLabel="Loading final match results" color={t.c.accentText} />}
     </View>
   );
 }
@@ -152,25 +173,32 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
       {!!update && <Text style={[styles.label, { color: t.c.accentText }]} accessibilityLiveRegion="polite">
         {[update.added > 0 ? `${update.added} new` : '', update.corrected > 0 ? `${update.corrected} corrected` : ''].filter(Boolean).join(' · ')} {update.added + update.corrected === 1 ? 'result' : 'results'}
       </Text>}
-      {rows.length > 0 && <View>
+      {rows.length > 0 && <ScoreRows rows={rows} timezone={event.timezone} />}
+      {rows.length === 0 && !fetching && checkedAt !== null && local.online && !failures && (
+        <Text style={[styles.sub, { color: t.c.textMuted }]}>No qualification or playoff scores have been posted yet.</Text>
+      )}
+    </View>
+  );
+}
+
+function ScoreRows({ rows, timezone }: { rows: ReturnType<typeof useMatchWatch>['feed']['rows']; timezone: string | null }) {
+  const t = useTheme();
+  return (
+    <View>
         <View style={styles.result}>
           <Text style={[styles.matchCell, styles.heading, { color: t.c.textMuted }]}>Match</Text>
-          <Text style={[styles.postedCell, styles.heading, { color: t.c.textMuted }]}>{event.timezone ? 'Posted (event time)' : 'Posted'}</Text>
+          <Text style={[styles.postedCell, styles.heading, { color: t.c.textMuted }]}>{timezone ? 'Posted (event time)' : 'Posted'}</Text>
           <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Red</Text>
           <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Blue</Text>
         </View>
         {rows.map((match) => (
           <View key={match.id} style={[styles.result, styles.resultRow, { borderTopColor: t.c.border }]}>
             <Text style={[styles.matchCell, styles.label, { color: t.c.text }]}>{match.label}</Text>
-            <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, event.timezone, true).replace(/ event time$/, '')}</Text>
+            <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, timezone, true).replace(/ event time$/, '')}</Text>
             <Text accessibilityLabel={`Red ${match.red.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.red.score}</Text>
             <Text accessibilityLabel={`Blue ${match.blue.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.blue.score}</Text>
           </View>
         ))}
-      </View>}
-      {rows.length === 0 && !fetching && checkedAt !== null && local.online && !failures && (
-        <Text style={[styles.sub, { color: t.c.textMuted }]}>No qualification or playoff scores have been posted yet.</Text>
-      )}
     </View>
   );
 }

@@ -65,7 +65,7 @@ export function localCalendarDay(now = new Date(), timezone?: string | null): st
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, '0'), String(now.getDate()).padStart(2, '0')].join('-');
 }
 
-export function eventWindow(event: WatchEvent, today: string): EventWindow {
+export function eventWindow(event: Pick<WatchEvent, 'start' | 'end'>, today: string): EventWindow {
   if (event.start === null || event.end === null || event.end < event.start) return 'unknown';
   if (today < event.start) return 'upcoming';
   if (today > event.end) return 'past';
@@ -78,6 +78,23 @@ export function venueWindow(event: WatchEvent, now = new Date()): EventWindow {
     new Intl.DateTimeFormat('en', { timeZone: event.timezone });
     return eventWindow(event, localCalendarDay(now, event.timezone));
   } catch { return 'unknown'; }
+}
+
+
+export function dashboardEventWindow(schedule: { dateStart: unknown; dateEnd: unknown; timezone: unknown }, now = new Date()): EventWindow {
+  const start = safeDate(schedule.dateStart);
+  const end = safeDate(schedule.dateEnd) ?? start;
+  if (!start || !end || end < start) return 'unknown';
+  try {
+    if (typeof schedule.timezone === 'string' && schedule.timezone) {
+      const date = new Intl.DateTimeFormat('en', { timeZone: schedule.timezone });
+      return eventWindow({ start, end }, localCalendarDay(now, date.resolvedOptions().timeZone));
+    }
+  } catch { /* Without the venue time zone, only label unambiguous dates. */ }
+  const delta = 14 * 60 * 60 * 1000;
+  if (new Date(now.getTime() - delta).toISOString().slice(0, 10) > end) return 'past';
+  if (new Date(now.getTime() + delta).toISOString().slice(0, 10) < start) return 'upcoming';
+  return 'unknown';
 }
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i;

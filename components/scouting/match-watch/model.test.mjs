@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changedResults, eventOptions, eventWindow, localCalendarDay, officialPostLabel, reconcileWatchResults, pollDelay, postedResults, venueWindow } from './model.ts';
+import { dashboardEventWindow, changedResults, eventOptions, eventWindow, localCalendarDay, officialPostLabel, reconcileWatchResults, pollDelay, postedResults, venueWindow } from './model.ts';
 
 const qualification = {
   matchNumber: 2,
@@ -72,4 +72,14 @@ test('labels official local posting time separately and requires a verified venu
   const event = { name:'Test event', code:'ABC', start:'2026-12-06',end:'2026-12-06', timezone:null,locality:'' };
   assert.equal(venueWindow(event,new Date('2026-12-06T22:00:00Z')),'unknown');
   assert.equal(venueWindow({...event,timezone:'America/Los_Angeles'},new Date('2026-12-06T22:00:00Z')),'scheduled now');
+});
+
+test('dashboard badges respect multi-day events, venue time, and ambiguous missing zones', () => {
+  const schedule = { dateStart: '2026-12-05', dateEnd: '2026-12-06', timezone: 'America/Los_Angeles' };
+  const lastEvening = new Date('2026-12-07T04:00:00Z');
+  assert.equal(dashboardEventWindow(schedule, lastEvening), 'scheduled now');
+  assert.equal(dashboardEventWindow(schedule, new Date('2026-12-07T08:00:00Z')), 'past');
+  assert.equal(dashboardEventWindow({ ...schedule, timezone: null }, lastEvening), 'unknown');
+  assert.equal(dashboardEventWindow({ ...schedule, timezone: 'bad' }, new Date('2026-12-08T04:00:00Z')), 'past');
+  assert.equal(dashboardEventWindow({ ...schedule, dateEnd: '2026-12-01' }, lastEvening), 'unknown');
 });
