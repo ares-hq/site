@@ -16,16 +16,28 @@ const draw = (data) => {
   return {drawn,result};
 };
 
-test('draws all phase colors on one field with a shared intensity scale',()=>{
-  const {drawn,result}=draw(payload(names.map((name,i)=>phase(name,3**i))));
+test('blends phase colors proportionately on one surface, independent of input order',()=>{
+  const layers=names.map((name,i)=>phase(name,3**i));
+  const {drawn,result}=draw(payload(layers));
   assert.equal(result.mode,'heat-compare');
-  const peaks=toneKeys.map(tone=>Math.max(...drawn.filter(x=>x.color===tone).flatMap(x=>x.alpha)));
-  assert(peaks[0]>0 && peaks[0]<peaks[1] && peaks[1]<peaks[2] && peaks[2]<=.53);
-  assert(result.meshFaces<=3*2*17**2);
+  const expected=toneKeys[0].split(',').map((_,channel)=>Math.round(Math.sqrt(
+    toneKeys.reduce((sum,color,i)=>sum+3**i*Number(color.split(',')[channel])**2,0)/13)));
+  assert.deepEqual([...new Set(drawn.map(face=>face.color))],[String(expected)]);
+  assert(drawn.every(face=>!toneKeys.includes(face.color)));
+  assert(result.meshFaces<=2*25**2);
   assert.equal(result.meshFaces,drawn.length);
   assert.equal(result.junctionCount,3);
-  const offsets=toneKeys.map(tone=>Math.min(...drawn.filter(x=>x.color===tone).flatMap(x=>x.points.map(p=>p[1]))));
-  assert(offsets[0]<offsets[1] && offsets[1]<offsets[2]);
+  assert.deepEqual(draw(payload([...layers].reverse())).drawn,drawn);
+});
+
+test('nonoverlapping spots retain own color; shared edge shows a blended third color',()=>{
+  const {drawn}=draw(payload([
+    {phase:'autonomous',junctions:[{row:2,col:1,value:3}]},
+    {phase:'driver',junctions:[{row:2,col:3,value:3}]},
+  ]));
+  const colors=new Set(drawn.map(face=>face.color));
+  assert(colors.has(toneKeys[0]) && colors.has(toneKeys[1]));
+  assert(colors.size>2);
 });
 
 test('mapped zero, absent, and present coverage are independent',()=>{

@@ -34,6 +34,8 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
   const { height, width } = useWindowDimensions();
   const code = validEventCode(eventCode);
   const title = replay ? 'Event replay' : focusLabel;
+  const panelHeight = Math.min(820, Math.max(140, height - 24));
+  const wide = width >= 1000 || (width >= 620 && height <= 570);
   useEffect(() => {
     if (!isWeb || !visible || !code || typeof document === 'undefined') return;
     const launcher = document.activeElement;
@@ -55,7 +57,7 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
       <View style={styles.overlay}>
         <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose}
           style={[StyleSheet.absoluteFill, styles.backdrop, isWeb && webBlur]} />
-        <View style={[styles.panel, { maxHeight: Math.max(140, height - 24), borderColor: t.c.border, backgroundColor: t.c.raised }]}>
+        <View style={[styles.panel, { height: panelHeight, borderColor: t.c.border, backgroundColor: t.c.raised }]}>
           <View style={[styles.header, { borderBottomColor: t.c.border }]}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{title}</Text>
@@ -63,23 +65,20 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
             </View>
             <ModalButton label="Close" icon="x" onPress={onClose} />
           </View>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <EventUpdate key={watchKey(year, code)} code={code} year={year} wide={width >= 1000} replay={replay} />
-            {!replay && <Link
-              href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
-              onPress={onClose}
-              style={[styles.link, { color: t.c.accentText }]}
-            >
-              Open full Match Watch
-            </Link>}
-          </ScrollView>
+          <View style={styles.body}>
+            <EventUpdate key={watchKey(year, code)} code={code} year={year}
+              wide={wide} replay={replay} onClose={onClose}
+              videoHeight={Math.max(200, Math.floor(panelHeight * (wide ? 0.65 : 0.38)))} />
+          </View>
         </View>
       </View>
     </Modal>
   );
 }
 
-function EventUpdate({ code, year, wide, replay }: { code: string; year: SupportedYear; wide: boolean; replay: boolean }) {
+function EventUpdate({ code, year, wide, replay, videoHeight, onClose }: {
+  code: string; year: SupportedYear; wide: boolean; replay: boolean; videoHeight: number; onClose: () => void;
+}) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
   const [result, setResult] = useState<{ event: WatchEvent; stream: string | null } | null>();
@@ -101,12 +100,22 @@ function EventUpdate({ code, year, wide, replay }: { code: string; year: Support
   );
   return (
     <View style={[styles.content, wide && !!result.stream && styles.split]}>
-      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialStreamPlayer key={result.stream} videoId={result.stream} replay={replay} /></View>}
-      <View style={[styles.column, wide && !!result.stream && styles.scoresWide]}>
+      {result.stream && <View style={[styles.column, wide && styles.videoWide]}>
+        <OfficialStreamPlayer key={result.stream} videoId={result.stream} replay={replay} maxPlayerHeight={videoHeight} />
+      </View>}
+      <ScrollView accessibilityLabel="Match results" focusable style={[styles.scoreScroll, wide && !!result.stream && styles.scoresWide]}
+        contentContainerStyle={styles.scoreBody} keyboardShouldPersistTaps="handled">
         {replay
           ? <ReplayScores year={year} event={result.event} hasVideo={!!result.stream} />
           : <EventScores year={year} event={result.event} />}
-      </View>
+        {!replay && <Link
+          href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
+          onPress={onClose}
+          style={[styles.link, { color: t.c.accentText }]}
+        >
+          Open full Match Watch
+        </Link>}
+      </ScrollView>
     </View>
   );
 }
@@ -229,13 +238,14 @@ const styles = StyleSheet.create({
   title: { fontSize: 20, lineHeight: 24, fontWeight: '800' },
   label: { fontSize: 13, fontWeight: '700' },
   sub: { fontSize: 12, lineHeight: 18 },
-  scroll: { flexGrow: 0, flexShrink: 1 },
-  body: { padding: 14, gap: 10 },
-  content: { gap: 14 },
-  split: { flexDirection: 'row', alignItems: 'flex-start', gap: 22 },
-  column: { minWidth: 0 },
+  body: { padding: 14, flex: 1, minHeight: 0 },
+  content: { gap: 12, flex: 1, minHeight: 0 },
+  split: { flexDirection: 'row', alignItems: 'stretch', gap: 22 },
+  column: { minWidth: 0, flexShrink: 0 },
   videoWide: { flex: 1.65 },
   scoresWide: { flex: 1 },
+  scoreScroll: { flex: 1, minWidth: 0, minHeight: 0 },
+  scoreBody: { gap: 10, paddingBottom: 4 },
   block: { gap: 7 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 7 },
   button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 44, justifyContent: 'center', borderRadius: 4, borderWidth: 1, paddingHorizontal: 5 },

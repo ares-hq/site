@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.7';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.8';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -346,7 +346,7 @@ async function applyHeatEvidence(data) {
     heatLegend.hidden = false;
     const measurement = heat.unit === 'points' ? 'points' : 'counts';
     heatSummary.textContent = drawn.mode === 'heat-compare'
-      ? 'Shared scale in ' + measurement + ' across shown phases. Overlapping colors are smoothed scoring areas, not robot paths.'
+      ? 'Colors blend where scoring areas overlap on one ' + measurement + ' scale. This is not robot tracking.'
       : drawn.mode === 'heat'
         ? 'Relative ' + measurement + ' over mapped scoring areas. Not robot movement or exact piece positions.'
         : 'No positive mapped scoring values to plot. The legend distinguishes zero from missing data.';
@@ -443,7 +443,7 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     canvas.dataset.season = String(year);
     fieldState.hidden = true;
     for (const control of cameraControls) control.disabled = false;
-    setView('perspective');
+    resetCamera();
     if (pendingOverlay?.season === year) applyScoring(pendingOverlay);
     postToParent('ares:field-ready:v1',year);
     announceHeight();
@@ -465,17 +465,13 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
 }
 
 const DEFAULT = { yaw: .65, pitch: .67, distance: 320 };
-const TOP = { yaw: 0, pitch: 1.553, distance: 315 };
 let camera = { ...DEFAULT };
 let pendingFrame = 0;
-let view = 'perspective';
-const viewButtons = [...document.querySelectorAll('[data-view]')];
-const viewTag = document.querySelector('#view-tag');
 const dot = (a,b) => a.reduce((sum,v,i) => sum + v*b[i],0);
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
 const zoomButtons = [...document.querySelectorAll('[data-zoom]')];
 const resetButton = document.querySelector('#reset');
-const cameraControls = [...viewButtons, ...zoomButtons, resetButton];
+const cameraControls = [...zoomButtons, resetButton];
 
 function makeProjector(width,height) {
   const [cy,sy] = [Math.cos(camera.yaw),Math.sin(camera.yaw)];
@@ -580,17 +576,13 @@ function draw() {
 function schedule() {
   if (!pendingFrame) pendingFrame=requestAnimationFrame(draw);
 }
-function setView(next, resetDistance = true) {
-  view = next;
-  if (resetDistance) camera = { ...(next === 'overview' ? TOP : DEFAULT) };
-  for (const button of viewButtons) button.setAttribute('aria-pressed',String(button.dataset.view===next));
-  viewTag.textContent = next==='overview' ? 'Overhead' : next==='perspective' ? 'Perspective' : 'Custom view';
+function resetCamera() {
+  camera = { ...DEFAULT };
   schedule();
 }
 function orbit(dx,dy) {
   camera.yaw -= dx * .009;
   camera.pitch = clamp(camera.pitch + dy * .009,.15,1.553);
-  if (view !== 'custom') setView('custom',false);
   schedule();
 }
 function zoom(factor) {
@@ -674,16 +666,15 @@ if (!ctx) {
       ArrowLeft: () => orbit(-15,0),ArrowRight: () => orbit(15,0),
       ArrowUp: () => orbit(0,11),ArrowDown: () => orbit(0,-11),
       '+': () => zoom(.86),'=': () => zoom(.86),'-': () => zoom(1.16),
-      Home: () => setView('perspective'),
+      Home: resetCamera,
     }[ev.key];
     if (action) {
       ev.preventDefault();
       action();
     }
   });
-  for (const button of viewButtons) button.addEventListener('click',() => setView(button.dataset.view));
   for (const button of zoomButtons) button.addEventListener('click',() => zoom(button.dataset.zoom==='out' ? 1.16 : .86));
-  resetButton.addEventListener('click',() => setView('perspective'));
+  resetButton.addEventListener('click',resetCamera);
   retryField.addEventListener('click', () => selectSeason(requestedScene, false, ++retryNumber));
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(stage);
   else addEventListener('resize',schedule);

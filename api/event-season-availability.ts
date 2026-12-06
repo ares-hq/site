@@ -50,18 +50,29 @@ function readSeason(code: string, season: SupportedYear): Promise<EventSeasonSta
   return result;
 }
 
-export async function verifyEventSeasons(rawCode: string, seasons: readonly SupportedYear[]) {
+type SeasonCheckOptions = {
+  signal?: AbortSignal;
+  onStatus?: (season: SupportedYear, status: EventSeasonStatus) => void;
+  gapMs?: number;
+};
+
+export async function verifyEventSeasons(
+  rawCode: string, seasons: readonly SupportedYear[], options: SeasonCheckOptions = {},
+) {
   const code = eventCode(rawCode);
   const result: Partial<Record<SupportedYear, EventSeasonStatus>> = {};
   if (!/^[A-Z0-9_-]{1,32}$/.test(code)) return result;
   const queue = [...new Set(seasons)];
-  // Three workers share the queue; each exact event metadata lookup is made at
-  // most once per open, never requesting another season's match payload.
-  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, async () => {
-    while (queue.length) {
-      const season = queue.shift();
-      if (season !== undefined) result[season] = await readSeason(code, season);
-    }
-  }));
+  // Only event metadata, paced one season at a time. Route changes stop
+  // the queue; a currently shared request can still finish and populate cache.
+  for (const [index, season] of queue.entries()) {
+    if (options.signal?.aborted) break;
+    if (index > 0 && options.gapMs) await new Promise((done) => setTimeout(done, options.gapMs));
+    if (options.signal?.aborted) break;
+    const status = await readSeason(code, season);
+    if (options.signal?.aborted) break;
+    result[season] = status;
+    options.onStatus?.(season, status);
+  }
   return result;
 }

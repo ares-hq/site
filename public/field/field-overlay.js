@@ -241,15 +241,14 @@ export function heatSources(heat, sceneAnchors = {}) {
 
 export function buildHeatOverlay(g, heat, sceneAnchors) {
   const compare = (heat.layers?.length ?? 0) > 1;
-  // Bound the cost of an orbit redraw: three 17x17 meshes vs. one 25x25.
-  const cells = compare ? 17 : HEAT_CELLS;
+  // The same field mesh is drawn regardless of how many phases are active.
+  const cells = HEAT_CELLS;
   const grids=(heat.layers ?? [heat]).map(layer=>heatGrid(layer,sceneAnchors,cells));
-  const peak=Math.max(0,...grids.map(layer=>layer.peak));
   const phases=grids.map(({heat,mappedAreaCount,peak})=>({
     key:heat.phase,tone:heat.tone,sampleCount:heat.sampleCount,
     status:peak>0?'positive':heat.sampleCount && (mappedAreaCount || heat.junctions.length)?'zero':'missing',
   }));
-  const meshFaces=grids.reduce((total,layer,i)=>total+drawHeatGrid(g,layer,peak,cells,compare?i:0,compare),0);
+  const meshFaces=drawHeatGrid(g,grids,cells,compare);
   return {
     mode:meshFaces ? compare ? 'heat-compare' : 'heat' : 'none',
     mappedAreaCount:grids.reduce((sum,layer)=>sum+layer.mappedAreaCount,0),
@@ -283,22 +282,35 @@ function heatGrid(heat, sceneAnchors, cells) {
   return {heat,mappedAreaCount,peak,grid};
 }
 
-function drawHeatGrid(g, layer, commonPeak, cells, slot, compare) {
-  if (!(layer.peak > 0)) return 0;
+function drawHeatGrid(g, layers, cells, compare) {
+  const populated = layers.filter(layer => layer.peak > 0);
+  if (!populated.length) return 0;
   const count = cells + 1;
-  const cutoff = compare ? 0 : .035;
-  const opacity = compare ? .53 : .8;
-  const height = compare ? 5.6 : HEAT_HEIGHT;
-  const color = layer.heat.tone.rgb;
-  const {grid} = layer;
-  const vertices = grid.map(({x,z,density}) => {
-    const t = Math.max(0,(density/commonPeak-cutoff)/(1-cutoff));
-    return {point:[x,HEAT_FLOOR+slot*.44+height*t,z],alpha:opacity*t**.7};
+  const cutoff = .035;
+  // Sum reported intensity at each vertex before normalizing; then mix the
+  // phase colors in the same proportions. There are no stacked paints whose
+  // result changes with draw order or camera rotation.
+  const samples = populated[0].grid.map(({x,z},i)=>({
+    x,z, density:populated.reduce((sum,layer)=>sum+layer.grid[i].density,0),
+  }));
+  const peak = Math.max(...samples.map(sample=>sample.density));
+  const vertices = samples.map(({x,z,density}) => {
+    const t = Math.max(0,(density/peak-cutoff)/(1-cutoff));
+    return {point:[x,HEAT_FLOOR+HEAT_HEIGHT*t,z],alpha:.8*t**.7};
   });
   let meshFaces = 0;
   function triangle(a,b,c) {
     const v = [vertices[a],vertices[b],vertices[c]];
     if (v.every(vertex => vertex.alpha === 0)) return;
+    let color = populated[0].heat.tone.rgb;
+    if (compare && populated.length > 1) {
+      // Approximate linear-light mixing using gamma 2, preventing an opaque
+      // top layer and keeping roughly equal orange and green visibly bright.
+      const weights = populated.map(layer=>layer.grid[a].density+layer.grid[b].density+layer.grid[c].density);
+      const total = weights.reduce((sum,value)=>sum+value,0);
+      color = color.map((_,channel)=>Math.round(Math.sqrt(populated.reduce((sum,layer,i)=>
+        sum+weights[i]*layer.heat.tone.rgb[channel]**2,0)/total)));
+    }
     g.heatFace(v.map(vertex => vertex.point),v.map(vertex => vertex.alpha),color);
     meshFaces++;
   }

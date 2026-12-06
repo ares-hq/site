@@ -55,7 +55,7 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false }: { videoId: string; replay?: boolean }) {
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight }: { videoId: string; replay?: boolean; maxPlayerHeight?: number }) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Player | null>(null);
@@ -161,7 +161,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false }: { vide
   const pause = playing || state === 'buffering';
   return (
     <View style={styles.stream}>
-      <div ref={host} style={{ width: '100%', minHeight: 200, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
+      <div ref={host} style={{ width: '100%', minHeight: 200, maxHeight: maxPlayerHeight, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
       <View style={styles.caption}>
         <Text style={[styles.note, { color: t.c.textMuted }]}>{replay ? 'Event broadcast · Recording availability varies' : 'Official FIRST stream · May be offline or a replay'}</Text>
         <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>

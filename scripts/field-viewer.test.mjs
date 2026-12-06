@@ -85,7 +85,7 @@ function preparedViewer(choose, year = 2019, canDraw = true, embedded = false) {
     .replaceAll('import.meta.url', JSON.stringify(url.href))
     .replace('import(src.href)', 'importMock(src.href)');
   vm.runInNewContext(source, sandbox, { filename: 'field.js' });
-  return { canvas, elements, sandbox, loadLog, consoleErrors, points: () => projected, views };
+  return { canvas, elements, sandbox, loadLog, consoleErrors, points: () => projected, zoom };
 }
 
 test('embedded canvas captures modified wheel and Safari pinch, not scroll', async () => {
@@ -124,6 +124,23 @@ test('static markup matches asset releases and still offers guide/reload if the 
   assert.match(html, /id="reload-field" href=""/);
   assert.match(html, /id="guide-link" href="https:\/\/ftc-resources\.firstinspires\.org\/ftc\/archive"/);
   assert.equal((html.match(/<option value="20(?:19|2[0-6])">/g) || []).length, 8);
+  assert.doesNotMatch(html,/Perspective|Overhead|data-view=/);
+  const stage=html.slice(html.indexOf('<div class="stage">'),html.indexOf('<div class="details">'));
+  assert.match(stage,/data-zoom="in"/);
+  assert.match(stage,/data-zoom="out"/);
+});
+
+test('in-stage zoom buttons work and reset restores the exact initial camera', async () => {
+  const { elements, points, zoom }=preparedViewer(()=>moduleFromFile(early),2019,true,true);
+  await until(()=>points().length>700);
+  const initial=JSON.stringify(points());
+  zoom.find(button=>button.dataset.zoom==='in').fire('click');
+  await until(()=>JSON.stringify(points())!==initial);
+  const closer=JSON.stringify(points());
+  zoom.find(button=>button.dataset.zoom==='out').fire('click');
+  await until(()=>JSON.stringify(points())!==closer);
+  elements['#reset'].fire('click');
+  await until(()=>JSON.stringify(points())===initial);
 });
 
 test('renders all eight distinct fields and uses the HTML release for both lazy chunks', async () => {

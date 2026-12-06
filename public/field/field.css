@@ -23,7 +23,7 @@
 [hidden] { display: none !important; }
 body { margin: 0; color: var(--ink); background: var(--surface); }
 .viewer { max-width: 1000px; margin: auto; }
-.top, .toolbar, .details { padding: 10px 14px; }
+.top, .details { padding: 10px 14px; }
 .top { display: flex; align-items: center; justify-content: space-between; gap: 4px 16px; flex-wrap: wrap; }
 h1 { font-size: 16px; letter-spacing: -0.18px; line-height: 1.25; margin: 0; }
 p { font-size: 12px; line-height: 1.4; color: var(--muted); margin: 3px 0 0; }
@@ -32,9 +32,9 @@ a { color: var(--ink); font-size: 12px; font-weight: 600; text-underline-offset:
 canvas { touch-action: none; display: block; width: 100%; height: 342px; cursor: grab; }
 canvas.dragging { cursor: grabbing; }
 canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-.view-tag { position: absolute; pointer-events: none; top: 12px; left: 14px; font-size: 11px; color: var(--muted); }
-.toolbar { display: flex; gap: 6px; flex-wrap: wrap; }
-.spacer { flex: 1; }
+.camera-controls { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; z-index: 1; }
+.camera-controls button { min-height: 36px; }
+.camera-controls button.icon { min-width: 38px; }
 button { appearance: none; font: inherit; font-size: 12px; font-weight: 650; min-height: 40px; padding: 0 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 button.icon { min-width: 40px; font-size: 16px; }
 button[aria-pressed="true"] { background: var(--selected); }
@@ -44,7 +44,7 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 #scope { font-weight: 600; }
 @media (max-width: 600px) { canvas { height: 300px; } }
 @media (max-width: 430px) { canvas { height: 268px; } }
-@media (max-width: 350px) { .spacer { display: none; } .toolbar { gap: 4px; } button { padding-inline: 8px; } }
+@media (max-width: 350px) { button { padding-inline: 8px; } }
 .top > div { flex: 1 1 130px; min-width: 0; }
 .season-picker { flex: 0 0 auto; }
 .season-picker select {
@@ -90,7 +90,6 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .match-embedded #overlay-switch,
 .match-embedded .scope-copy { display: none; }
 .match-embedded #help { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.match-embedded .toolbar { padding-block: 6px; }
 .match-embedded .details { padding-bottom: 5px; }
 @media (any-pointer: coarse) { .embedded canvas { touch-action: pan-y; } }
 .heat-evidence-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-weight: 650; list-style: none; margin: 0; padding: 0; }

@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>FTC field viewer · ARES</title>
-  <link rel="stylesheet" href="./field.css?v=20261206.7">
-  <script type="module" src="./field.js?v=20261206.7"></script>
+  <link rel="stylesheet" href="./field.css?v=20261206.8">
+  <script type="module" src="./field.js?v=20261206.8"></script>
 </head>
 <body>
   <main class="viewer">
@@ -33,20 +33,16 @@
       <canvas id="field" tabindex="0" role="img" aria-label="FTC field schematic" aria-describedby="help">
         This browser cannot display the 3D canvas. Use the field guide below.
       </canvas>
-      <div class="view-tag" id="view-tag" aria-hidden="true">Perspective</div>
+      <div class="camera-controls" aria-label="Field camera controls" role="group">
+        <button type="button" data-zoom="in" class="icon" aria-label="Zoom in" disabled>+</button>
+        <button type="button" data-zoom="out" class="icon" aria-label="Zoom out" disabled>−</button>
+        <button type="button" id="reset" aria-label="Reset camera" disabled>Reset</button>
+      </div>
       <div id="field-state" class="field-state">
         <p id="viewer-status" role="status">If the field does not appear, reload the page or use the field guide.</p>
         <button id="retry-field" type="button" hidden>Retry</button>
         <a id="reload-field" href="">Reload viewer</a>
       </div>
-    </div>
-    <div class="toolbar" aria-label="Field camera controls" role="group">
-      <button type="button" data-view="perspective" aria-pressed="true" disabled>Perspective</button>
-      <button type="button" data-view="overview" aria-pressed="false" disabled>Overhead</button>
-      <span class="spacer"></span>
-      <button type="button" data-zoom="out" class="icon" aria-label="Zoom out" disabled>−</button>
-      <button type="button" data-zoom="in" class="icon" aria-label="Zoom in" disabled>+</button>
-      <button type="button" id="reset" disabled>Reset</button>
     </div>
     <div class="details">
       <p id="help">Drag to orbit. Pinch, use the zoom buttons<span class="standalone-wheel">, or scroll while focused</span>. Keyboard: arrow keys, +/−, or Home to reset.</p>

@@ -35,15 +35,31 @@ test('uses bounded exact metadata calls; caches results but allows manual failur
     return { ok: true, json: async () => ({ events: year === 2025 ? [{ code: 'CNSHQ2' }] : [] }) };
   });
   const years = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2025];
-  assert.deepEqual(await verifyEventSeasons('cnshq2', years), {
+  const progress = [];
+  assert.deepEqual(await verifyEventSeasons('cnshq2', years, { onStatus: (year) => progress.push(year) }), {
     2019: 'absent', 2020: 'absent', 2021: 'absent', 2022: 'absent',
     2023: 'unavailable', 2024: 'absent', 2025: 'present',
   });
   assert.equal(calls.length, 7);
-  assert.equal(peak, 3);
+  assert.equal(peak, 1);
+  assert.deepEqual(progress, years.slice(0, -1));
   await verifyEventSeasons('CNSHQ2', years);
   assert.equal(calls.length, 8);
   assert.equal(calls.at(-1), 2023);
   assert.deepEqual(await verifyEventSeasons('../not-an-event', years), {});
   assert.equal(calls.length, 8);
+});
+
+test('leaving the event stops the remaining background lookups', async (t) => {
+  const controller = new AbortController();
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls++;
+    return { ok: true, json: async () => ({ events: [] }) };
+  });
+  assert.deepEqual(await verifyEventSeasons('CAONWAQ', [2026, 2025, 2024], {
+    signal: controller.signal,
+    onStatus: () => controller.abort(),
+  }), { 2026: 'absent' });
+  assert.equal(calls, 1);
 });

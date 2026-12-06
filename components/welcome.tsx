@@ -67,6 +67,7 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
 
   const theme = getThemedStyles(darkMode)
 
+  const scoutingLinkColor = darkMode ? theme.accentHover : theme.accent
   const openLink = (url: string) => Linking.openURL(url)
 
   const titleSize = isMobile ? 34 : isNarrow ? 40 : 50
@@ -140,12 +141,17 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
               <View style={styles.scoutingLinks}>
                 <Link href="/analytics/events/allevents" asChild>
                   <Pressable accessibilityRole="link" style={styles.scoutingLink}>
-                    <Text style={[styles.scoutingLinkText, { color: theme.accent }]}>Browse events</Text>
+                    <Text style={[styles.scoutingLinkText, { color: scoutingLinkColor }]}>Browse events</Text>
+                  </Pressable>
+                </Link>
+                <Link href="/analytics/teams/tranks" asChild>
+                  <Pressable accessibilityRole="link" style={styles.scoutingLink}>
+                    <Text style={[styles.scoutingLinkText, { color: scoutingLinkColor }]}>Team rankings</Text>
                   </Pressable>
                 </Link>
                 <Link href="/scouting/ScoutSheet" asChild>
                   <Pressable accessibilityRole="link" style={styles.scoutingLink}>
-                    <Text style={[styles.scoutingLinkText, { color: theme.accent }]}>ScoutSheet</Text>
+                    <Text style={[styles.scoutingLinkText, { color: scoutingLinkColor }]}>ScoutSheet</Text>
                   </Pressable>
                 </Link>
               </View>
@@ -423,10 +429,9 @@ function FeatureCard({
   )
 }
 
-/** Faux analytics panel used as the hero visual. */
+/** Illustrative analytics panel used as the hero visual. */
 function HeroPreview({ theme, darkMode }: { theme: Theme; darkMode: boolean }) {
   const bars = [42, 58, 47, 71, 63, 88, 76]
-  // Opaque — this panel and the floating card overhang the hero gradient.
   const panelBg = darkMode ? "#303030" : "#FFFFFF"
   const trackBg = darkMode ? "rgba(255,255,255,0.10)" : "#EEF2F7"
 
@@ -439,17 +444,12 @@ function HeroPreview({ theme, darkMode }: { theme: Theme; darkMode: boolean }) {
         ]}
       >
         <View style={styles.previewHeader}>
-          <View style={styles.previewLiveRow}>
-            <View style={[styles.liveDot, { backgroundColor: theme.success }]} />
-            <Text style={[styles.previewLiveText, { color: theme.textSecondary }]}>
-              Live scouting feed
-            </Text>
-          </View>
-          <Text style={[styles.previewTag, { color: theme.textTertiary }]}>CANOPY · {DEFAULT_SEASON}</Text>
+          <Text style={[styles.previewLabel, { color: theme.textSecondary }]}>Team dashboard</Text>
+          <Text style={[styles.previewTag, { color: theme.textSecondary }]}>Sample data</Text>
         </View>
 
         <View style={styles.previewTeamRow}>
-          <Text style={[styles.previewTeam, { color: theme.textPrimary }]}>Team 14584</Text>
+          <Text style={[styles.previewTeam, { color: theme.textPrimary }]}>Example team</Text>
           <View style={[styles.previewPill, { backgroundColor: theme.statCards.blue.background, borderColor: theme.statCards.blue.border }]}>
             <Text style={[styles.previewPillText, { color: theme.accent }]}>OPR 182.4</Text>
           </View>
@@ -472,18 +472,6 @@ function HeroPreview({ theme, darkMode }: { theme: Theme; darkMode: boolean }) {
 
         <MiniStat label="Win rate" value="78%" pct={0.78} theme={theme} trackBg={trackBg} />
         <MiniStat label="Auto avg" value="41.2" pct={0.62} theme={theme} trackBg={trackBg} />
-      </View>
-
-      <View
-        style={[
-          styles.floatingCard,
-          { backgroundColor: panelBg, borderColor: theme.border },
-        ]}
-      >
-        <Feather name="trending-up" size={16} color={theme.success} />
-        <Text style={[styles.floatingCardText, { color: theme.textPrimary }]}>
-          +12% this week
-        </Text>
       </View>
     </View>
   )
@@ -671,9 +659,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
   },
-  previewLiveRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  liveDot: { width: 8, height: 8, borderRadius: 4 },
-  previewLiveText: { fontSize: 13, fontWeight: "500" },
+  previewLabel: { fontSize: 13, fontWeight: "600" },
   previewTag: { fontSize: 11, fontWeight: "600", letterSpacing: 0.5 },
   previewTeamRow: {
     flexDirection: "row",
@@ -704,23 +690,6 @@ const styles = StyleSheet.create({
   miniStatValue: { fontSize: 13, fontWeight: "700" },
   miniTrack: { height: 6, borderRadius: 3, overflow: "hidden" },
   miniFill: { height: 6, borderRadius: 3 },
-  floatingCard: {
-    position: "absolute",
-    bottom: -16,
-    left: -14,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    ...(Platform.OS === "web"
-      ? ({ boxShadow: "0px 12px 28px rgba(15, 23, 42, 0.16)" } as any)
-      : { elevation: 8 }),
-  },
-  floatingCardText: { fontSize: 13, fontWeight: "600" },
-
   /* stats + features */
   statsSection: { paddingTop: 40, marginTop: 40 },
   sectionContent: { maxWidth: 1200, width: "100%", alignSelf: "center" },

@@ -44,12 +44,17 @@ function loadActivity(year: SupportedYear, eventCode: string) {
 function Choice({ label, selected, onPress, color }: { label: string; selected: boolean; onPress: () => void; color?: string }) {
   const t = useTheme();
   return <Pressable accessibilityRole="button" accessibilityLabel={label} aria-pressed={selected}
-    onPress={onPress} style={[styles.choice, {
-      borderColor: selected ? (color ?? t.c.accent) : t.c.border,
-      backgroundColor: selected ? (color ? t.c.surface : t.c.accentSoft) : t.c.bgSubtle,
+    onPress={onPress} style={({ pressed }) => [styles.choice, { opacity: pressed ? 0.68 : 1 }]}>
+    <View style={[styles.choiceFace, {
+      backgroundColor: selected ? t.c.accentSoft : 'transparent',
+      borderColor: selected ? t.c.border : 'transparent',
     }]}>
-    {color && <View style={[styles.swatch, { backgroundColor: color }]} />}
-    <Text style={[t.font.caption, { color: selected && !color ? t.c.accentText : t.c.text }]}>{label}</Text>
+      {color && <View style={[styles.swatch, { backgroundColor: color }]} />}
+      <Text style={[t.font.caption, {
+        color: selected ? t.c.accentText : t.c.text,
+        fontWeight: selected ? '700' : '500',
+      }]}>{label}</Text>
+    </View>
   </Pressable>;
 }
 
@@ -138,9 +143,10 @@ export default function EventFieldBody({ seasonYear, eventCode, fieldName }: {
 }
 
 const styles = StyleSheet.create({
-  toolbar: { padding: 10, gap: 8, borderBottomWidth: 1 },
+  toolbar: { paddingHorizontal: 10, paddingVertical: 4, gap: 4, borderBottomWidth: 1 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  choice: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  choice: { minHeight: 44, justifyContent: 'center' },
+  choiceFace: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 5, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
   swatch: { width: 8, height: 8, borderRadius: 2 },
   footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
 });
