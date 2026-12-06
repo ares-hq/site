@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>BIOBUZZ field · ARES</title>
+  <link rel="stylesheet" href="./field.css">
+  <script src="./field.js" defer></script>
+</head>
+<body>
+  <main class="viewer">
+    <header class="top">
+      <div>
+        <h1>BIOBUZZ field</h1>
+        <p>2026–27 FTC season · Schematic layout</p>
+      </div>
+      <a href="https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-09" target="_blank" rel="noopener noreferrer">FIRST arena guide</a>
+    </header>
+    <div class="stage">
+      <canvas id="field" tabindex="0" role="img" aria-label="Perspective view of the BIOBUZZ arena: a square tiled field, a central red and blue Hive, and four Flowers at the perimeter." aria-describedby="help">
+        This browser cannot display the 3D canvas. Use the FIRST arena guide above.
+      </canvas>
+      <div class="view-tag" id="view-tag" aria-hidden="true">Perspective</div>
+    </div>
+    <div class="toolbar" aria-label="Field camera controls" role="group">
+      <button type="button" data-view="perspective" aria-pressed="true">Perspective</button>
+      <button type="button" data-view="overview" aria-pressed="false">Overhead</button>
+      <span class="spacer"></span>
+      <button type="button" data-zoom="out" class="icon" aria-label="Zoom out">−</button>
+      <button type="button" data-zoom="in" class="icon" aria-label="Zoom in">+</button>
+      <button type="button" id="reset">Reset</button>
+    </div>
+    <div class="details">
+      <p id="help">Drag to orbit. Pinch, use the zoom buttons, or scroll while focused. Keyboard: arrow keys, +/−, or Home to reset.</p>
+      <p id="scope">Field reference only. No live robot positions or match replay.</p>
+      <p id="viewer-error" hidden>3D view is unavailable in this browser. The FIRST arena guide has field illustrations.</p>
+    </div>
+  </main>
+</body>
+</html>

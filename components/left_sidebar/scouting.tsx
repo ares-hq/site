@@ -1,6 +1,7 @@
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
-import { usePathname, useRouter } from 'expo-router';
+import { Feather } from '@expo/vector-icons';
+import { type Href, usePathname, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Pressable,
@@ -19,10 +20,11 @@ const Scouting = ({ close, isMobile }: ScoutingProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const t = useTheme();
-  const active = pathname === '/scouting/ScoutSheet';
+  const scoutSheetActive = pathname === '/scouting/ScoutSheet';
+  const experimentsActive = pathname === '/scouting/Experiments';
 
-  const handleNavigate = () => {
-    router.push('/scouting/ScoutSheet');
+  const handleNavigate = (href: Href) => {
+    router.push(href);
     if (isMobile) close?.();
   };
 
@@ -32,9 +34,15 @@ const Scouting = ({ close, isMobile }: ScoutingProps) => {
 
       <SidebarItem
         label="ScoutSheet"
-        icon={<View style={styles.teamIcons}><Binoculars width={18} height={18} fill={active ? t.c.accent : t.c.text} /></View>}
-        active={active}
-        onPress={handleNavigate}
+        icon={<View style={styles.teamIcons}><Binoculars width={18} height={18} fill={scoutSheetActive ? t.c.accent : t.c.text} /></View>}
+        active={scoutSheetActive}
+        onPress={() => handleNavigate('/scouting/ScoutSheet')}
+      />
+      <SidebarItem
+        label="Experiments"
+        icon={<View style={styles.teamIcons}><Feather name="compass" size={18} color={experimentsActive ? t.c.accent : t.c.text} /></View>}
+        active={experimentsActive}
+        onPress={() => handleNavigate('/scouting/Experiments')}
       />
     </View>
   );

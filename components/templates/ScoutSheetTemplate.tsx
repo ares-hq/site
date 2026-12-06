@@ -24,6 +24,8 @@ import {
 import { PageHeader, SectionHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
+import { useLocalSearchParams } from 'expo-router';
+import { normalizeScoutEventCode, parseScoutSheetParams } from './scoutSheetParams';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
@@ -236,10 +238,14 @@ export default function ScoutSheetTemplate() {
   const t = useTheme();
   const { setPageTitleInfo } = usePageTitleContext();
   const { width } = useWindowDimensions();
+  const { eventCode: urlCode, season: urlSeason, team: urlTeam } = useLocalSearchParams();
+  const inbound = useMemo(() => parseScoutSheetParams(urlCode, urlSeason, urlTeam, SUPPORTED_YEARS, DEFAULT_SEASON),
+    [urlCode, urlSeason, urlTeam]);
+  const appliedLink = useRef('');
   const twoCol = width > 980;
   const showATE = width > 1160;
 
-  const [year, setYear] = useState<SupportedYear>(DEFAULT_SEASON);
+  const [year, setYear] = useState<SupportedYear>(inbound.kind === 'valid' ? inbound.year : DEFAULT_SEASON);
   const [eventCode, setEventCode] = useState('');
   const [eventQuery, setEventQuery] = useState('');
   const [events, setEvents] = useState<BasicEventInfo[]>([]);
@@ -345,21 +351,22 @@ export default function ScoutSheetTemplate() {
   };
 
   const run = useCallback(
-    async (overrideCode?: string) => {
-      const code = (overrideCode ?? eventCode).trim().toUpperCase();
+    async (overrideCode?: string, overrideYear?: SupportedYear) => {
+      const code = normalizeScoutEventCode(overrideCode ?? eventCode);
+      const boardYear = overrideYear ?? year;
       if (!code) {
-        setError('Enter an event by code, name or city to build the board.');
+        setError('Choose an event from the search results or enter its event code.');
         return;
       }
       const request = ++requestRef.current;
       setLoading(true);
       setError(null);
-      if (loadedScope.current !== shortlistKey(year, code)) {
+      if (loadedScope.current !== shortlistKey(boardYear, code)) {
         setData(null);
         setPicked(new Set());
       }
       try {
-        const ev = await getEventData(code, year);
+        const ev = await getEventData(code, boardYear);
         if (request !== requestRef.current) return;
         const rows = ev?.matches?.length ? buildRows(ev.matches) : [];
         if (rows.length === 0) {
@@ -372,9 +379,9 @@ export default function ScoutSheetTemplate() {
             pens.push(m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0);
           });
           const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
-          loadedScope.current = shortlistKey(year, code);
+          loadedScope.current = shortlistKey(boardYear, code);
           setData({
-            season: year,
+            season: boardYear,
             code,
             eventName: ev.name || code,
             qualCount: quals.length,
@@ -394,11 +401,43 @@ export default function ScoutSheetTemplate() {
     [eventCode, year],
   );
 
+  // A copied event link should open the matching board once, even if Expo
+  // supplies the query after hydration. Manual edits stay local after that.
+  useEffect(() => {
+    if (inbound.kind === 'none') {
+      appliedLink.current = '';
+      return;
+    }
+    const key = inbound.kind === 'valid'
+      ? `${inbound.year}:${inbound.code}:${inbound.teamNumber}` : 'invalid';
+    if (appliedLink.current === key) return;
+    appliedLink.current = key;
+    if (inbound.kind === 'invalid') {
+      requestRef.current += 1;
+      loadedScope.current = '';
+      setData(null);
+      setLoading(false);
+      setError('This ScoutSheet link has an invalid event code or season. Choose an event below.');
+      return;
+    }
+    if (inbound.year !== year) {
+      setEvents([]);
+      setAllTeams([]);
+    }
+    setYear(inbound.year);
+    setEventCode(inbound.code);
+    setEventQuery(inbound.code);
+    setYourTeam(inbound.teamNumber);
+    setSugOpen(false);
+    setTeamSugOpen(false);
+    void run(inbound.code, inbound.year);
+  }, [inbound, run, year]);
+
   // auto-refresh while a live event is loaded
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current);
     if (autoRefresh && data) {
-      timerRef.current = setInterval(() => run(data.code), AUTO_REFRESH_MS);
+      timerRef.current = setInterval(() => run(data.code, data.season), AUTO_REFRESH_MS);
     }
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);

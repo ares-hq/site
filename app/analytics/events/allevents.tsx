@@ -4,7 +4,8 @@ import React from 'react';
 const EventsPage = () => (
   <EventTemplate
     pageTitle="All Events"
-    summary="Every event on the season calendar. Filter by status or month, then open one for its rankings, scoring breakdown and full match results."
+    locationFilters
+    summary="Every event on the season calendar. Search or filter by country, state, status, or month, then open an event for rankings and results."
   />
 );
 

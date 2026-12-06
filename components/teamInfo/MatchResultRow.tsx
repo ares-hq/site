@@ -1,5 +1,6 @@
 import { getCachedMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
+import FieldPreview from '@/components/field/FieldPreview';
 import { webTransition } from '@/components/shared/motion';
 import { TeamPill } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
@@ -170,6 +171,7 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
           ) : (
             <MatchScoreBreakdown match={match} matchScoreDetails={details} loadingScores={loadingDetails} />
           )}
+          {seasonYear === 2026 && <FieldPreview variant="matchLink" />}
         </View>
       )}
     </View>

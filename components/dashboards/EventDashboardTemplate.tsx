@@ -4,6 +4,7 @@ import { getEventData } from '@/api/event-service';
 import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
+import FieldPreview from '@/components/field/FieldPreview';
 import EventTrends from '@/components/graphs/eventTrends';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
@@ -13,7 +14,7 @@ import { CollapsibleSection, PageHeader } from '@/components/shared/ui';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
 import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Caret from '../../assets/icons/caret-up-down-bold.svg';
@@ -249,6 +250,17 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
               <View style={[styles.statusDot, { backgroundColor: status.color }]} />
               <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
             </View>
+            {eventCode && (
+              <Link href={{ pathname: '/scouting/ScoutSheet', params: { eventCode, season: String(seasonYear) } }} asChild>
+                <Pressable accessibilityRole="link" style={({ pressed }) => [
+                  styles.scoutLink,
+                  { borderColor: t.c.border, backgroundColor: t.c.bgSubtle, opacity: pressed ? 0.75 : 1 },
+                ]}>
+                  <Feather name="clipboard" size={14} color={t.c.accentText} />
+                  <Text style={[styles.scoutLabel, { color: t.c.accentText }]}>Scout this event</Text>
+                </Pressable>
+              </Link>
+            )}
             <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
               <View style={{ position: 'relative' }}>
                 <Picker
@@ -277,6 +289,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />
         <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
       </View>
+
+      {seasonYear === 2026 && <FieldPreview />}
 
       <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
@@ -408,6 +422,8 @@ function OprCard({
 
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  scoutLink: { minHeight: 38, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  scoutLabel: { fontSize: 12, fontWeight: '600' },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
