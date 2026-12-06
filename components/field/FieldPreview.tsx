@@ -25,7 +25,7 @@ type MatchField = { label: string; rawScore: unknown; loading: boolean };
 type Phase = 'autonomous' | 'driver' | 'endgame' | 'match';
 const PHASES: readonly Phase[] = ['match', 'autonomous', 'driver', 'endgame'];
 const PHASE_LABELS: Record<Phase, string> = {
-  autonomous: 'Autonomous', driver: 'Driver control', endgame: 'Endgame', match: 'Match totals',
+  autonomous: 'Auto', driver: 'TeleOp', endgame: 'Endgame', match: 'Match totals',
 };
 const EMPTY: never[] = [];
 const pieceName = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^none$/, 'empty');
@@ -42,7 +42,15 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
     || (phase === 'match' && !!evidence?.flowers)
     || (phase === 'autonomous' && !!(evidence?.junctions.auto || evidence?.classifier?.auto))
     || (phase === 'driver' && !!(evidence?.junctions.final || evidence?.classifier?.driver)));
-  const phase = selected && phases.includes(selected) ? selected : hasJunctions && phases.includes('driver') ? 'driver' : phases[0];
+  const bioBuzzHasFlowers = seasonYear === 2026 && evidence?.flowers?.some(({ pieces }) => pieces.length > 0);
+  const bioBuzzMappedPhase = seasonYear === 2026 && !bioBuzzHasFlowers
+    ? (['driver','autonomous','endgame'] as const).find((candidate) => areas.some(({phase,fieldArea,red,blue}) =>
+      phase === candidate && (fieldArea === 'hive' || fieldArea === 'flower' || fieldArea === 'garden') &&
+      ((red ?? 0) > 0 || (blue ?? 0) > 0)))
+    : undefined;
+  const phase = selected && phases.includes(selected) ? selected
+    : hasJunctions && phases.includes('driver') ? 'driver'
+    : bioBuzzMappedPhase || phases[0];
   const rows = areas.filter((value) => value.phase === phase);
   const grid = phase === 'autonomous' ? evidence?.junctions.auto : phase === 'driver' ? evidence?.junctions.final : null;
   const flowers = phase === 'match' ? evidence?.flowers : null;
@@ -60,45 +68,42 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
 
   const phaseLabel = (value: Phase) =>
     value === 'autonomous' && evidence?.junctions.auto ? 'After auto'
-    : value === 'driver' && evidence?.junctions.final ? 'After driver control'
+    : value === 'driver' && evidence?.junctions.final ? 'Final layout'
     : PHASE_LABELS[value];
-  const description = match.loading ? 'Loading posted score details…' : grid
-    ? 'Posted junction stacks, viewed from the audience side. No robot positions.'
-    : flowers ? 'Posted Flower contents and scoring-area totals. Other piece and robot positions are not recorded.'
-    : classifier ? 'Recorded classifier slots and scoring-area totals. Slot labels follow the feed’s order.'
-    : rows.length ? 'Posted totals for the labeled scoring areas, not individual piece or robot positions.'
-    : 'No position or scoring-area detail was posted for this match. This is the season layout.';
+  const description = match.loading ? 'Loading posted scores…'
+    : !overlay ? 'No mapped scoring data was posted.' : null;
   return (
     <Card padded={false} style={{ overflow: 'hidden' }}>
-      <View style={[styles.toolbar, { borderBottomColor: t.c.border }]}>
+      {(phases.length > 1 || description) && <View style={[styles.toolbar, { borderBottomColor: t.c.border }]}>
         {phases.length > 1 && (
           <View style={styles.phases} accessibilityLabel="Scoring phase">
             {phases.map((item) => (
-              <Pressable key={item} accessibilityRole="button" accessibilityState={{ selected: phase === item }}
+              <Pressable key={item} accessibilityRole="button" aria-pressed={phase === item}
                 onPress={() => setSelected(item)} style={[styles.phase, {
                   borderColor: phase === item ? t.c.accent : t.c.border,
-                  backgroundColor: phase === item ? t.c.accentSoft : t.c.bgSubtle,
+                  backgroundColor: phase === item ? t.c.accentSoft : t.c.surface,
                 }]}>
                 <Text style={[t.font.caption, { color: phase === item ? t.c.accentText : t.c.text }]}>{phaseLabel(item)}</Text>
               </Pressable>
             ))}
           </View>
         )}
-        <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>{description}</Text>
-      </View>
-      {!match.loading && <FieldScoreLedger rawScore={rawScore} season={seasonYear} />}
+        {description && <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>{description}</Text>}
+      </View>}
       <FieldFrame seasonYear={seasonYear} context="match"
         title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
+      {!match.loading && <FieldScoreLedger rawScore={rawScore} season={seasonYear} />}
       {overlay && <View style={styles.footer}>
           <details style={{ color: t.c.textMuted, fontSize: 12 }}>
             <summary style={{ cursor: 'pointer' }}>Scoring data</summary>
+            <p>Recorded scoring only. The field does not show robot positions or movement.</p>
             {grid && (grid.length === 0
               ? <p>No junction pieces recorded.</p>
               : <ul>{grid.map(({ row, col, cones, beacon }) => (
                   <li key={`${row}:${col}`}>{junctionCoordinate(row, col)} (bottom to top): {[...cones.map((color) => `${color} cone`), ...(beacon ? [`${beacon} beacon`] : [])].join(', ')}</li>
                 ))}</ul>)}
             {flowers && <ul>{flowers.map(({ id, label, pieces }) => (
-              <li key={id}>{label} (bottom to top): {pieces.length ? pieces.map(pieceName).join(', ') : 'empty'}</li>
+              <li key={id}>{label}: {pieces.length ? pieces.map(pieceName).join(', ') + ' (bottom to top)' : '0 pieces recorded'}</li>
             ))}</ul>}
             {classifier && <ul>{(['red', 'blue'] as const).map((side) => (
               <li key={side}>{side === 'red' ? 'Red' : 'Blue'} classifier slots: {classifier[side]?.map((piece, i) => `${i + 1}: ${pieceName(piece)}`).join(', ') ?? 'not reported'}</li>
@@ -156,8 +161,8 @@ const styles = StyleSheet.create({
   bannerAction: { minHeight: 56, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
   bannerCopy: { flex: 1, minWidth: 0, gap: 3 },
   bannerLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  toolbar: { padding: 10, gap: 7, borderBottomWidth: 1 },
-  phases: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  phase: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, justifyContent: 'center' },
+  toolbar: { paddingVertical: 5, paddingHorizontal: 8, gap: 4, borderBottomWidth: 1 },
+  phases: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  phase: { minHeight: 36, paddingHorizontal: 9, borderRadius: 6, borderWidth: 1, justifyContent: 'center' },
   footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
 });

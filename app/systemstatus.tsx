@@ -41,21 +41,21 @@ const SERVICES: ServiceConfig[] = [
   {
     name: 'ARES API',
     url: 'https://api.ares-bot.com',
-    blurb: 'Query layer for team, event and match data.',
+    blurb: 'API host reachability, not the timing of an event query.',
     kind: 'probe',
     timeout: 8000,
   },
   {
     name: 'ARES Studio',
     url: 'https://studio.ares-bot.com',
-    blurb: 'Supabase project backing the API.',
+    blurb: 'Studio sign-in host. This does not measure database queries.',
     kind: 'probe',
     timeout: 8000,
   },
   {
     name: 'Cloudflare',
     url: 'https://www.cloudflarestatus.com',
-    blurb: 'CDN and DNS in front of every ARES service.',
+    blurb: 'Cloudflare’s global status, not an ARES-specific check.',
     kind: 'statuspage',
     statusApi: 'https://www.cloudflarestatus.com/api/v2/status.json',
     timeout: 7000,
@@ -308,8 +308,8 @@ export default function SystemStatusScreen() {
                 </View>
 
                 <View style={styles.metrics}>
-                  <Metric label="Response" value={fmtMs(s.responseMs)} t={t} />
-                  <Metric label="Uptime (session)" value={up == null ? '—' : `${up}%`} t={t} />
+                  <Metric label="Check time" value={fmtMs(s.responseMs)} t={t} />
+                  <Metric label="Passed (session)" value={up == null ? '—' : `${up}%`} t={t} />
                   <Metric label="Checked" value={ago(s.lastChecked)} t={t} />
                 </View>
 
@@ -327,14 +327,14 @@ export default function SystemStatusScreen() {
       <Text style={[styles.note, { color: t.c.textFaint }]}>
         These checks run in your browser, so a service marked down may just be blocked by your network or an
         extension. ARES services are reached with an opaque request — we can tell the host answered, not what it
-        returned. Cloudflare reads the official{' '}
+        returned or whether a data query succeeded. Cloudflare reads the official{' '}
         <Text
           style={{ color: t.c.accentText, ...(isWeb ? { cursor: 'pointer' } as any : {}) }}
           onPress={() => Linking.openURL('https://www.cloudflarestatus.com')}
         >
           cloudflarestatus.com
         </Text>{' '}
-        feed. Session uptime resets on reload.
+        feed. Session results reset on reload.
       </Text>
     </View>
   );

@@ -4,9 +4,10 @@ import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { eventOptions, officialPostLabel, validEventCode, type WatchEvent } from './model';
 import { officialStreamId } from './officialStream';
+import OfficialStreamPlayer from './OfficialStreamPlayer';
 import { useMatchWatch } from './useMatchWatch';
 import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
@@ -98,7 +99,7 @@ function EventUpdate({ code, year, wide }: { code: string; year: SupportedYear; 
   );
   return (
     <View style={[styles.content, wide && !!result.stream && styles.split]}>
-      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialPlayer key={result.stream} videoId={result.stream} /></View>}
+      {result.stream && <View style={[styles.column, wide && styles.videoWide]}><OfficialStreamPlayer key={result.stream} videoId={result.stream} /></View>}
       <View style={[styles.column, wide && !!result.stream && styles.scoresWide]}>
         <EventScores year={year} event={result.event} />
       </View>
@@ -158,7 +159,7 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
           <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Red</Text>
           <Text style={[styles.scoreCell, styles.heading, { color: t.c.textMuted }]}>Blue</Text>
         </View>
-        {rows.slice(0, 8).map((match) => (
+        {rows.map((match) => (
           <View key={match.id} style={[styles.result, styles.resultRow, { borderTopColor: t.c.border }]}>
             <Text style={[styles.matchCell, styles.label, { color: t.c.text }]}>{match.label}</Text>
             <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, event.timezone, true).replace(/ event time$/, '')}</Text>
@@ -174,31 +175,6 @@ function EventScores({ year, event }: { year: SupportedYear; event: WatchEvent }
   );
 }
 
-function OfficialPlayer({ videoId }: { videoId: string }) {
-  const t = useTheme();
-  const direct = `https://www.youtube.com/watch?v=${videoId}`;
-  if (!isWeb) return <ModalButton label="Official stream on YouTube" icon="external-link" onPress={() => { void Linking.openURL(direct).catch(() => {}); }} />;
-  return (
-    <View style={styles.stream}>
-      <View style={styles.player}>
-        <iframe
-          title="Official FTC event stream on YouTube"
-          src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&mute=1&playsinline=1`}
-          referrerPolicy="strict-origin-when-cross-origin"
-          sandbox="allow-scripts allow-same-origin allow-presentation"
-          allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-          allowFullScreen
-          style={{ border: 0, width: '100%', height: '100%' }}
-        />
-      </View>
-      <View style={styles.streamCaption}>
-        <Text style={[styles.sub, { color: t.c.textMuted }]}>Official FIRST stream · May be offline or a replay</Text>
-        <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 6 }}>Open on YouTube</a>
-      </View>
-    </View>
-  );
-}
-
 function ModalButton({ label, icon, onPress, disabled = false }: {
   label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void; disabled?: boolean;
 }) {
@@ -208,9 +184,9 @@ function ModalButton({ label, icon, onPress, disabled = false }: {
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
       onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
       style={({ pressed }) => [styles.button, {
-        backgroundColor: focus ? t.c.accentSoft : t.c.bgSubtle, borderColor: focus ? t.c.accent : t.c.border, opacity: pressed || disabled ? 0.65 : 1,
+        backgroundColor: focus ? t.c.accentSoft : 'transparent', borderColor: focus ? t.c.accent : 'transparent', opacity: pressed || disabled ? 0.65 : 1,
       }]}>
-      <Feather name={icon} size={15} color={t.c.accentText} />
+      <Feather name={icon} size={14} color={t.c.accentText} />
       <Text style={[styles.label, { color: t.c.text }]}>{label}</Text>
     </Pressable>
   );
@@ -233,8 +209,8 @@ const styles = StyleSheet.create({
   videoWide: { flex: 1.65 },
   scoresWide: { flex: 1 },
   block: { gap: 7 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, borderRadius: 9, borderWidth: 1, paddingHorizontal: 9 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 7 },
+  button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 44, justifyContent: 'center', borderRadius: 4, borderWidth: 1, paddingHorizontal: 5 },
   result: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34 },
   resultRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 5 },
   heading: { fontSize: 10, fontWeight: '700' },
@@ -243,7 +219,4 @@ const styles = StyleSheet.create({
   posted: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] },
   scoreCell: { width: 33, textAlign: 'right', fontVariant: ['tabular-nums'] },
   link: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', paddingVertical: 7 },
-  stream: { gap: 4 },
-  streamCaption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', columnGap: 8 },
-  player: { width: '100%', aspectRatio: 16 / 9, overflow: 'hidden', borderRadius: 8, backgroundColor: '#111111' },
 });

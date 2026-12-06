@@ -8,9 +8,9 @@ The 3D field supports match ledgers and event scoring averages in addition to th
 
 ## Remaining experiments and gates
 
-- Extend event-local Next up to a team's existing match list, retaining the official scheduled-time distinction. Distinguish posted, corrected, and schedule-changed events without adding a standalone dashboard.
+- Next up now also opens inside the team’s expanded event card, without changing the event’s followed team. Preserve scheduled local times. Keep improving how the feed distinguishes posted scores, corrections and verified schedule changes.
 - Evaluate the scoring prior across more seasons/regions with archived posting-time evidence. Measure ranking with a held-out outcome proxy and test calibration prospectively before ever restoring percentages. Do not substitute final-season data for what was known on event day.
-- Explore a compact official advancement section. If a separate provisional view is useful, validate its inputs and seasonal rules first and never merge it into the official ranking label.
+- Official advancement now shows FIRST-published criteria in 2023+ and an optional posted points snapshot in 2025+. Neither is a forecast or an inferred cutoff. Keep points distinct from invitation outcomes. Before predicting advancement, validate seasons, ties, already-advanced/declined entries, destinations, and multiple revisions from the independent FIRST sources.
 - Keep browser or device delivery separate from the in-page feed. Do not add closed-tab push or a subscription write until delivery deduplication, replay after reconnect, explicit opt-in, permissions, rate limits, and unsubscribe have been verified.
 - Continue comparing official game geometry, data availability and fixture examples for each season. Publish only verified location semantics. Keep schematics visually simple and avoid a simulated route presented as recorded movement.
 - Profile the remaining network and JavaScript costs separately. The event load change reduced the initial selected route's FIRST requests from 45 to five; that is a request-count result, not a database or sitewide latency guarantee. Review eager search loads and startup JavaScript before considering production database changes.

@@ -46,7 +46,8 @@ test('checks Flower container ids and retains classifier feed order without poin
     { id: 'flower-blue', label: 'Blue wall', pieces: ['POLLEN', 'BLUE_NECTAR'] },
     { id: 'unknown', label: 'Invalid', pieces: ['POLLEN'] },
   ] }), 2026);
-  assert.deepEqual(buildOverlay(fakeGeometry(), flowers).markers.map((m) => m.label), ['0 pieces','2 pieces']);
+  assert.deepEqual(flowers.flowers.map(({label,pieces})=>[label,pieces.length]), [['Red wall',0],['Blue wall',2]]);
+  assert.deepEqual(buildOverlay(fakeGeometry(), flowers).markers.map((m) => m.label), ['2 pieces']);
   const red = ['NONE','PURPLE','GREEN','NONE','PURPLE','GREEN','NONE','PURPLE','GREEN'];
   const decode = validateOverlay(envelope(2025, { classifier: { red, blue: ['GREEN'] } }), 2025);
   assert.deepEqual(decode.classifier, {red, blue:null});

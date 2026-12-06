@@ -47,14 +47,14 @@ export function projectEventHeat(activity: EventFieldActivity | null, phase: Hea
   };
 }
 
-export function comparisonUnits(activity: EventFieldActivity | null): HeatUnit[] {
+export function comparisonUnits(activity: EventFieldActivity | null, selected: readonly HeatPhase[] = heatPhases): HeatUnit[] {
   return (['count','points'] as const).map((unit)=>({
-    unit, coverage:heatPhases.filter((phase)=>phaseUnits(activity,phase).includes(unit)).length,
+    unit, coverage:heatPhases.filter((phase)=>selected.includes(phase) && phaseUnits(activity,phase).includes(unit)).length,
   })).filter(({coverage})=>coverage>0).sort((a,b)=>b.coverage-a.coverage).map(({unit})=>unit);
 }
 
-export function projectPhaseComparison(activity: EventFieldActivity | null, unit: HeatUnit) {
-  const phases = heatPhases.map((phase)=>projectEventHeat(activity,phase,unit));
+export function projectPhaseComparison(activity: EventFieldActivity | null, unit: HeatUnit, selected: readonly HeatPhase[] = heatPhases) {
+  const phases = heatPhases.filter((phase)=>selected.includes(phase)).map((phase)=>projectEventHeat(activity,phase,unit));
   const phaseHeat = phases.filter((phase)=>phase.hasValues).map(({heat})=>({
     phase:heat.phase, sampleCount:heat.sampleCount, areas:heat.areas, junctions:heat.junctions,
   }));

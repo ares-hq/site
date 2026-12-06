@@ -11,6 +11,7 @@ import UserGraphSection from '@/components/graphs/overtimeGraph';
 import PerformanceOverview from '@/components/dashboards/PerformanceOverview';
 import InfoBlock from '@/components/teamInfo/infoBlock';
 import MatchResultRow from '@/components/teamInfo/MatchResultRow';
+import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
 import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { useTheme } from '@/components/shared/theme';
@@ -471,6 +472,8 @@ function EventRow({
               ))}
             </View>
           )}
+          <EventNextUp key={`${seasonYear}:${event.eventCode}:${teamNumber}`} code={event.eventCode}
+            season={seasonYear} eventName={event.name} teamNumber={teamNumber} />
           {teamMatches.length > 0 ? (
             teamMatches.map((m, i) => (
               <MatchResultRow

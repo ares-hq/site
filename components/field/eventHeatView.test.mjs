@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { phaseUnits, projectEventHeat } from './eventHeatView.ts';
+import { comparisonUnits, phaseUnits, projectEventHeat, projectPhaseComparison } from './eventHeatView.ts';
 
 test('takes the strongest average at a shared mechanism, without summing overlapping metrics or mixing units', () => {
   const fieldArea = 'basket';
@@ -38,4 +38,17 @@ test('exact positions retain per-cell sample counts and distinguish zero from mi
     { row: 0, col: 0, value: 0 }, { row: 0, col: 2, value: 2 },
   ]);
   assert.equal(projectEventHeat(null, 'endgame', 'count').hasValues, false);
+});
+
+test('selected phase toggles project only opted-in phases, with one unit and retained zeros', () => {
+  const slice = (unit,total) => ({ matches: 3, junctionMatches: 0, junctions: [],
+    areas: [{ id:'example', fieldArea:'hive', unit, red:{total,matches:3}, blue:null }] });
+  const event = { phases:{ autonomous:slice('points',3), driver:slice('count',3), endgame:slice('points',0) } };
+  assert.deepEqual(comparisonUnits(event,['driver']),['count']);
+  assert.deepEqual(comparisonUnits(event,['driver','endgame','autonomous']),['points','count']);
+  const points = projectPhaseComparison(event,'points',['endgame','autonomous']);
+  assert.deepEqual(points.phases.map((p)=>p.heat.phase),['autonomous','endgame']);
+  assert.deepEqual(points.heat.phaseHeat.map(({phase,areas})=>[phase,areas[0].value]), [['autonomous',1],['endgame',0]]);
+  assert.equal(projectPhaseComparison(event,'count',['endgame']).heat.phaseHeat,undefined);
+  assert.equal(projectPhaseComparison(event,'points',[]).phases.length,0);
 });

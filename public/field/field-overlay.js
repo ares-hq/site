@@ -353,6 +353,7 @@ export function buildOverlay(g, overlay) {
     }
   }
   for (const flower of overlay.flowers) {
+    if (!flower.pieces.length) continue;
     markers.push({point:flower.point,label:flower.pieces.length + (flower.pieces.length === 1 ? ' piece' : ' pieces'),kind:'flower'});
   }
   const positioned = new Map();

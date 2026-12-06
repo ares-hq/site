@@ -1,10 +1,37 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { buildHeatOverlay, heatSources, OVERLAY, validateHeatOverlay, validateOverlay } from '../../public/field/field-overlay.js';
 
 const message = (season, fields = {}) => ({
   type: OVERLAY, context: 'heat', season,
   heat: { phase: 'driver', unit: 'count', sampleCount: 24, ...fields },
+});
+
+test('explicit all-off clears evidence without import/remount and cancels pending heat', async ()=>{
+  const runtime = readFileSync(new URL('../../public/field/field.js',import.meta.url),'utf8');
+  const handler = runtime.slice(runtime.indexOf('async function applyHeatEvidence'),runtime.indexOf('const applyScoring'));
+  let complete;
+  let imports=0, cleared=0, queued=0;
+  const canvas = {dataset:{season:'2022',overlay:'heat'}};
+  const context = {
+    overlayRequest:0,canvas,parentWindow:{},
+    clearMatchEvidence(){cleared++;},
+    schedule(){queued++;},
+    announceHeight(){},
+    overlayModule(){imports++;return new Promise(resolve=>{complete=resolve;});},
+  };
+  const apply = vm.runInNewContext(handler+'\napplyHeatEvidence;',context);
+  const pending=apply({season:2022,heat:{}});
+  assert.equal(imports,1);
+  await apply({season:2022,heat:null});
+  complete({validateHeatOverlay(){assert.fail('stale overlay painted');}});
+  await pending;
+  assert.equal(imports,1);
+  assert.equal(cleared,1);
+  assert.equal(queued,1);
+  assert.deepEqual(canvas.dataset,{season:'2022',overlay:'none'});
 });
 
 test('requires exact heat context, season, per-phase units, and bounded numeric evidence', () => {

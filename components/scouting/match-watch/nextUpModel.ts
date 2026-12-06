@@ -159,3 +159,13 @@ export function nextUp(matches: readonly ScheduledMatch[], team: number, timezon
   const past = ranked.sort((a, b) => a.instant! - b.instant! || roundSort(a.match,b.match))[0];
   return { kind: 'scheduled-time-passed', match: past.match, assignedCount } as const;
 }
+
+/** Compare official times for the same match; changing to a different
+ * upcoming match or receiving an unverified clock is not a correction. */
+export function scheduleChange(previous: ScheduledMatch, next: ScheduledMatch, timezone: string | null) {
+  if (previous.key !== next.key || !previous.scheduled || !next.scheduled) return null;
+  const oldTime = scheduleInstant(previous.scheduled, timezone);
+  const newTime = scheduleInstant(next.scheduled, timezone);
+  if (oldTime === null || newTime === null || oldTime === newTime) return null;
+  return { from: formatScheduleTime(previous.scheduled, timezone), to: formatScheduleTime(next.scheduled, timezone) };
+}

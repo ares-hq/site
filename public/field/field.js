@@ -3,13 +3,14 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.5';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.7';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
 const inFrame = window.parent !== window;
 const embed = inFrame && (params.get('embed') === '1' || matchContext || heatContext);
 if (embed) document.documentElement.classList.add('embedded');
+if (embed && matchContext) document.documentElement.classList.add('match-embedded');
 if (params.get('theme') === 'dark' ||
     (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) {
   document.documentElement.classList.add('dark');
@@ -259,10 +260,10 @@ async function applyMatchEvidence(data) {
       matchEvidence.hidden = false;
       overlaySwitch.hidden = !overlayFaces.length && !overlayMarkers.length;
       overlayToggle.checked = true;
-      if (rendered.positioned?.size || evidence.flowers.length || evidence.classifier) {
+      if (rendered.positioned?.size || (!embed && (evidence.flowers.length || evidence.classifier))) {
         annotationDetails.hidden = false;
         annotationDetails.open = false;
-        annotationDetails.querySelector('summary').textContent = evidence.classifier ? 'Recorded scoring data' : 'Key to the field markers';
+        annotationDetails.querySelector('summary').textContent = 'Field marker key';
         const addAnnotation = (text) => {
           const item = document.createElement('li');
           item.textContent = text;
@@ -278,14 +279,14 @@ async function applyMatchEvidence(data) {
           const suffix = entry.unit === 'points' ? ' pts' : '';
           addAnnotation(marker.label + '. ' + entry.label + ' (' + entry.phase + '): ' + values + suffix);
         }
-        for (const flower of evidence.flowers) {
+        for (const flower of embed ? [] : evidence.flowers) {
           const pieces = [['POLLEN','pollen'],['RED_NECTAR','red nectar'],['BLUE_NECTAR','blue nectar']]
             .map(([token,label]) => [flower.pieces.filter(piece => piece === token).length,label])
             .filter(([quantity]) => quantity > 0)
             .map(([quantity,label]) => quantity + ' ' + label).join(', ');
           addAnnotation(flower.label + ': ' + (pieces || '0 pieces recorded'));
         }
-        if (evidence.classifier) {
+        if (!embed && evidence.classifier) {
           const classifierNames = {NONE:'Empty',PURPLE:'Purple',GREEN:'Green'};
           for (const [side,colors] of [['Red',evidence.classifier.red],['Blue',evidence.classifier.blue]]) {
             if (colors) addAnnotation(side + ' classifier: ' + colors.map(color => classifierNames[color]).join(', '));
@@ -316,6 +317,13 @@ async function applyHeatEvidence(data) {
   const request = ++overlayRequest;
   const year = Number(canvas.dataset.season);
   if (!parentWindow || year !== data.season) return;
+  if (data.heat === null) {
+    clearMatchEvidence();
+    canvas.dataset.overlay = 'none';
+    schedule();
+    announceHeight();
+    return;
+  }
   try {
     const module = await overlayModule();
     if (request !== overlayRequest || Number(canvas.dataset.season) !== year) return;
@@ -631,11 +639,34 @@ if (!ctx) {
   canvas.addEventListener('pointerup',endPointer);
   canvas.addEventListener('pointercancel',endPointer);
   canvas.addEventListener('lostpointercapture',endPointer);
+  let gestureScale = null;
   canvas.addEventListener('wheel',(ev) => {
-    // Do not capture wheel events in an embedded document, even after dragging.
-    if (embed || document.activeElement!==canvas || ev.ctrlKey || ev.metaKey) return;
+    // Chromium/Firefox trackpad pinch arrives as Ctrl+wheel. Only a
+    // deliberate modified wheel over this canvas may replace browser zoom.
+    const deliberate = ev.ctrlKey || ev.metaKey;
+    if (!deliberate && (embed || document.activeElement!==canvas)) return;
+    if (!ev.cancelable || !Number.isFinite(ev.deltaY)) return;
     ev.preventDefault();
-    zoom(Math.exp(clamp(ev.deltaY,-120,120)*.0026));
+    if (gestureScale !== null) return; // avoid a duplicate Safari/native pinch
+    const pixels = ev.deltaY * (ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? canvas.clientHeight : 1);
+    zoom(Math.exp(clamp(pixels,-120,120)*.0026));
+  },{passive:false});
+  canvas.addEventListener('gesturestart',(ev)=>{
+    if (!ev.cancelable) return;
+    ev.preventDefault();
+    gestureScale = Number.isFinite(ev.scale) && ev.scale > 0 ? ev.scale : 1;
+  },{passive:false});
+  canvas.addEventListener('gesturechange',(ev)=>{
+    if (gestureScale === null || !ev.cancelable) return;
+    ev.preventDefault();
+    if (!Number.isFinite(ev.scale) || ev.scale <= 0) return;
+    if (pointers.size < 2) zoom(clamp(gestureScale/ev.scale,.64,1.56));
+    gestureScale = ev.scale;
+  },{passive:false});
+  canvas.addEventListener('gestureend',(ev)=>{
+    if (gestureScale === null) return;
+    if (ev.cancelable) ev.preventDefault();
+    gestureScale = null;
   },{passive:false});
   canvas.addEventListener('keydown',(ev) => {
     if (ev.ctrlKey || ev.metaKey || ev.altKey) return;

@@ -47,3 +47,13 @@ test('duplicates favor started records, never letting a delayed schedule row rev
   assert.equal(feed.length, 1);
   assert.equal(nextUp(feed, 19666, 'Asia/Shanghai').kind, 'complete');
 });
+
+test('marks a changed published time as an update only for the same match and verified clocks', async () => {
+  const { scheduleChange } = await import('./nextUpModel.ts');
+  const previous = { key:'QUALIFICATION:0:5', scheduled:'2026-12-06T15:00:00' };
+  const next = { ...previous, scheduled:'2026-12-06T15:20:00' };
+  assert.match(scheduleChange(previous,next,'America/Los_Angeles')?.to ?? '', /3:20/);
+  assert.equal(scheduleChange(previous,next,null),null);
+  assert.equal(scheduleChange(previous,{...next,key:'QUALIFICATION:0:6'},'America/Los_Angeles'),null);
+  assert.equal(scheduleChange(previous,{...next,scheduled:'2026-12-06T23:00:00Z'},'America/Los_Angeles'),null);
+});

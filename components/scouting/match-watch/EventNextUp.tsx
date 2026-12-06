@@ -1,13 +1,13 @@
 import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
-  asTeamNumber, formatScheduleTime, inspectSchedule, nextUp, scheduleTeams, type ScheduledMatch,
+  asTeamNumber, formatScheduleTime, inspectSchedule, nextUp, scheduleChange, scheduleTeams, type ScheduledMatch,
 } from './nextUpModel';
 
-type Props = { code: string; season: SupportedYear; eventName?: string };
+type Props = { code: string; season: SupportedYear; eventName?: string; teamNumber?: number };
 type Feed = {
   qual: ScheduledMatch[] | null;
   playoff: ScheduledMatch[] | null;
@@ -51,7 +51,7 @@ async function loadFeed(code: string, season: SupportedYear, signal: AbortSignal
   return { qual: inspectSchedule(qual, 'qual'), playoff: inspectSchedule(playoff, 'playoff'), timezone: eventTimeZone(details, code) };
 }
 
-export function EventNextUp({ code: rawCode, season, eventName }: Props) {
+export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Props) {
   const t = useTheme();
   const code = rawCode.trim().toUpperCase();
   const validCode = /^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code);
@@ -64,18 +64,20 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
   const [draft, setDraft] = useState('');
   const [follow, setFollow] = useState<{ scope: string; number: number | null }>({ scope: '', number: null });
   const [storageAvailable, setStorageAvailable] = useState(true);
-  const followed = follow.scope === scope ? follow.number : null;
+  const fixedTeam = asTeamNumber(teamNumber);
+  const followed = fixedTeam ?? (follow.scope === scope ? follow.number : null);
   const feed = data.scope === scope ? data.feed : null;
   const loading = expanded && (data.scope !== scope || data.loading);
 
   useEffect(() => {
+    if (fixedTeam) return;
     const storage = getStorage();
     let saved: number | null = null;
     try { saved = asTeamNumber(storage?.getItem(storageKey)); } catch { /* private storage can deny reads */ }
     setFollow({ scope, number: saved });
     setDraft('');
     setStorageAvailable(Boolean(storage));
-  }, [scope, storageKey]);
+  }, [scope, storageKey, fixedTeam]);
 
   useEffect(() => {
     if (!expanded || !validCode) return;
@@ -109,6 +111,21 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
   }, [draft, teams]);
   const selected = followed ? teams.find((team) => team.number === followed) : null;
   const result = followed ? nextUp(matches, followed, feed?.timezone ?? null, now) : null;
+  const scheduleSnapshot = useRef<{ scope: string; match: ScheduledMatch } | null>(null);
+  const [change, setChange] = useState<{ scope: string; matchKey: string; from: string } | null>(null);
+  const followScope = `${scope}:${followed ?? ''}`;
+  const currentMatch = result && 'match' in result ? result.match : null;
+  useEffect(() => {
+    // Compare on successful schedule reads, not timer ticks or transient loading.
+    if (!expanded || loading || !feed || !currentMatch) return;
+    const previous = scheduleSnapshot.current;
+    if (previous?.scope === followScope) {
+      const delta = scheduleChange(previous.match, currentMatch, feed.timezone);
+      if (delta?.from) setChange({ scope: followScope, matchKey: currentMatch.key, from: delta.from });
+    }
+    scheduleSnapshot.current = { scope: followScope, match: currentMatch };
+  }, [currentMatch, expanded, feed, followScope, loading]);
+
   const anyFeed = feed && (feed.qual !== null || feed.playoff !== null);
   const missing = feed ? (feed.qual === null ? 'Qualification' : feed.playoff === null ? 'Playoff' : null) : null;
   const canFollow = asTeamNumber(draft);
@@ -126,7 +143,7 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
   };
 
   if (!validCode) return null;
-  const buttonTitle = followed ? `Following ${followed}` : 'Follow team';
+  const buttonTitle = fixedTeam ? `Team ${fixedTeam}` : followed ? `Following ${followed}` : 'Follow team';
   const eventContext = eventName ? ` at ${eventName}` : '';
   return (
     <View style={[styles.panel, { borderColor: t.c.border }]}>
@@ -146,9 +163,9 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
               <Text style={[t.font.bodyStrong, styles.flex, { color: t.c.text }]} numberOfLines={1}>
                 Team {followed}{selected?.name ? ` · ${selected.name}` : ''}
               </Text>
-              <Pressable accessibilityRole="button" onPress={() => setTeam(null)} style={styles.textBtn}>
+              {!fixedTeam && <Pressable accessibilityRole="button" onPress={() => setTeam(null)} style={styles.textBtn}>
                 <Text style={[t.font.caption, { color: t.c.accentText }]}>Unfollow</Text>
-              </Pressable>
+              </Pressable>}
             </View>
           )}
           <View accessibilityLiveRegion="polite" style={styles.status}>
@@ -168,6 +185,9 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
                     Scheduled: {formatScheduleTime(result.match.scheduled, feed?.timezone ?? null)}
                   </Text>
                 ) : <Text style={[t.font.small, { color: t.c.textMuted }]}>Start time hasn’t been posted.</Text>}
+                {change?.scope === followScope && change.matchKey === result.match.key && (
+                  <Text style={[t.font.small, { color: t.c.textMuted }]}>Schedule updated · previously {change.from}</Text>
+                )}
                 {result.kind === 'scheduled-time-passed' && (
                   <Text style={[t.font.small, { color: t.c.textMuted }]}>Scheduled time passed; no start or result is posted.</Text>
                 )}
@@ -186,7 +206,7 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
           )}
 
           <View style={styles.controlRow}>
-            <TextInput accessibilityLabel={followed ? 'Change followed team' : 'Team to follow'} value={draft}
+            {!fixedTeam && <><TextInput accessibilityLabel={followed ? 'Change followed team' : 'Team to follow'} value={draft}
               placeholder={followed ? 'Change team' : 'Team number or name'} placeholderTextColor={t.c.textFaint}
               onChangeText={setDraft} maxLength={55}
               onSubmitEditing={() => { if (canFollow) setTeam(canFollow); }}
@@ -196,14 +216,14 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
               disabled={!canFollow} onPress={() => { if (canFollow) setTeam(canFollow); }}
               style={[styles.action, { borderColor: t.c.border, opacity: canFollow ? 1 : 0.5 }]}>
               <Text style={[t.font.caption, { color: t.c.accentText }]}>Follow</Text>
-            </Pressable>
+            </Pressable></>}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }}
               accessibilityLabel="Refresh official schedules" onPress={() => setRefresh((value) => value + 1)}
               disabled={loading} style={[styles.action, { borderColor: t.c.border, opacity: loading ? 0.5 : 1 }]}>
               <Feather name="refresh-cw" size={14} color={t.c.accentText} />
             </Pressable>
           </View>
-          {choices.map((team) => (
+          {!fixedTeam && choices.map((team) => (
             <Pressable key={team.number} accessibilityRole="button" onPress={() => setTeam(team.number)}
               style={[styles.choice, { borderColor: t.c.hairline }]}>
               <Text style={[t.font.small, { color: t.c.text }]} numberOfLines={1}>
@@ -212,8 +232,8 @@ export function EventNextUp({ code: rawCode, season, eventName }: Props) {
             </Pressable>
           ))}
           <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-            {storageAvailable ? 'Saved in this browser for this event.' : 'Saved while this page stays open.'}
-            {' '}Scheduled times aren’t live estimates. No notifications.
+            {!fixedTeam && (storageAvailable ? 'Saved in this browser for this event. ' : 'Saved while this page stays open. ')}
+            Scheduled times aren’t live estimates. No notifications.
           </Text>
         </View>
       )}

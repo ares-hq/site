@@ -31,12 +31,13 @@ async function moduleFromFile(ref) {
   return import('data:text/javascript;base64,' + readFileSync(ref).toString('base64'));
 }
 
-function preparedViewer(choose, year = 2019, canDraw = true) {
+function preparedViewer(choose, year = 2019, canDraw = true, embedded = false) {
   const elements = Object.fromEntries([
     'field-state', 'guide-link', 'scene-title', 'scene-subtitle', 'season-select',
     'viewer-status', 'retry-field', 'reload-field', 'view-tag', 'reset',
   ].map(id => ['#' + id, mockElement()]));
   elements['#guide-link'].href = 'https://ftc-resources.firstinspires.org/ftc/archive';
+  elements['#season-select'].closest = () => mockElement();
   const mark = mockElement();
   let projected = [];
   const capture = (x, y) => {
@@ -55,11 +56,11 @@ function preparedViewer(choose, year = 2019, canDraw = true) {
   elements['#field'] = canvas;
   const views = ['perspective', 'overview'].map(view => mockElement({ dataset: { view } }));
   const zoom = ['in', 'out'].map(zoom => mockElement({ dataset: { zoom } }));
-  const requested = new URL('https://preview.invalid/field/biobuzz?year=' + year);
+  const requested = new URL('https://preview.invalid/field/biobuzz?year=' + year + (embedded ? '&embed=1' : ''));
   const loadLog = [];
   const consoleErrors = [];
   const standaloneWindow = {};
-  standaloneWindow.parent = standaloneWindow;
+  standaloneWindow.parent = embedded ? {postMessage(){}} : standaloneWindow;
   const sandbox = {
     window: standaloneWindow,
     URL, URLSearchParams, setTimeout, clearTimeout, devicePixelRatio: 1,
@@ -71,7 +72,7 @@ function preparedViewer(choose, year = 2019, canDraw = true) {
       querySelector(id) { return elements[id]; },
       querySelectorAll(sel) { return sel === '[data-view]' ? views : zoom; },
     },
-    location: { href: requested.href, search: requested.search },
+    location: { href: requested.href, search: requested.search, origin:requested.origin },
     history: { replaceState(_, __, next) { sandbox.location.href = next.href; } },
     console: { error(...args) { consoleErrors.push(args); } },
     importMock(href) {
@@ -86,6 +87,28 @@ function preparedViewer(choose, year = 2019, canDraw = true) {
   vm.runInNewContext(source, sandbox, { filename: 'field.js' });
   return { canvas, elements, sandbox, loadLog, consoleErrors, points: () => projected, views };
 }
+
+test('embedded canvas captures modified wheel and Safari pinch, not scroll', async () => {
+  const {canvas,points}=preparedViewer(()=>moduleFromFile(early),2019,true,true);
+  await until(()=>points().length>700);
+  const before=JSON.stringify(points());
+  let prevented=0;
+  const fire=(name,extra={}) => canvas.fire(name,{cancelable:true,deltaY:18,preventDefault(){prevented++;},...extra});
+  fire('wheel');
+  assert.equal(prevented,0);
+  fire('wheel',{ctrlKey:true});
+  assert.equal(prevented,1);
+  await until(()=>JSON.stringify(points())!==before);
+  const wheelZoom=JSON.stringify(points());
+  fire('gesturestart',{scale:1});
+  fire('gesturechange',{scale:1.3});
+  fire('gestureend',{scale:1.3});
+  assert.equal(prevented,4);
+  await until(()=>JSON.stringify(points())!==wheelZoom);
+  assert.notEqual(JSON.stringify(points()),wheelZoom);
+  fire('wheel',{metaKey:true,cancelable:false});
+  assert.equal(prevented,4);
+});
 
 async function until(predicate) {
   for (let i = 0; i < 80; i++) {

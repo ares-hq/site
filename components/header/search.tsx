@@ -105,7 +105,15 @@ const SearchDropdown: React.FC<Props> = ({
   const [focused, setFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [recents, setRecents] = useState<Item[]>([]);
-  const { teams, events, loading: isLoading, hasError, retry } = useSearchIndex(year);
+  const [startedYear, setStartedYear] = useState<SupportedYear | null>(null);
+  const trimmedQuery = query.trim();
+  const wantsIndex = open && trimmedQuery.length > 0;
+  // Empty focus only needs local recents. Once requested, finish the fetch even
+  // if the input blurs or the query is cleared while the sources are pending.
+  useEffect(() => {
+    if (wantsIndex) setStartedYear(year);
+  }, [wantsIndex, year]);
+  const { teams, events, loading: isLoading, hasError, retry } = useSearchIndex(year, wantsIndex || startedYear === year);
   const inputRef = useRef<TextInput>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -116,7 +124,6 @@ const SearchDropdown: React.FC<Props> = ({
 
   // Calculate the visible and keyboard-selectable rows from the current query
   // in the same render; a timer would briefly expose the previous query's rows.
-  const trimmedQuery = query.trim();
   const results = useMemo<Item[]>(() => {
     if (!trimmedQuery) return [];
     const teamItems: Item[] = filterTeams(teams, trimmedQuery)
@@ -196,7 +203,7 @@ const SearchDropdown: React.FC<Props> = ({
     }
   };
 
-  const panelVisible = open && (isLoading || rows.length > 0 || query.trim().length > 0);
+  const panelVisible = open && (focused || rows.length > 0 || trimmedQuery.length > 0);
 
   const renderRow = (item: Item, index: number) => {
     const selected = index === selectedIndex;
@@ -355,6 +362,16 @@ const SearchDropdown: React.FC<Props> = ({
               keyExtractor={(row: any, i) => (row.__section ? `s-${row.__section}` : row.id + i)}
               keyboardShouldPersistTaps="handled"
               style={{ maxHeight: 340 }}
+              ListFooterComponent={isLoading || hasError ? (
+                <View style={styles.hintBox}>
+                  <Text accessibilityLiveRegion="polite" style={[styles.hintText, { color: t.c.textMuted }]}>
+                    {isLoading ? 'Loading more search results…' : 'Some search results couldn’t load.'}
+                  </Text>
+                  {!isLoading && <Pressable accessibilityRole="button" onPress={retry}>
+                    <Text style={[styles.hintText, { color: t.c.accentText }]}>Try again</Text>
+                  </Pressable>}
+                </View>
+              ) : null}
               renderItem={({ item }: any) => {
                 if (item.__section) return <SectionLabel>{item.__section}</SectionLabel>;
                 const idx = rows.findIndex((r) => r.id === item.id);

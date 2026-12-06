@@ -1,5 +1,7 @@
+import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs } from '@/api/dashboardInfo';
+import { verifyEventSeasons, type EventSeasonStatus } from '@/api/event-season-availability';
 import { getEventDashboardData, type EventDashboardData } from '@/api/event-service';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
@@ -16,11 +18,9 @@ import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader } from '@/components/shared/ui';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
 import { Feather } from '@expo/vector-icons';
-import { Picker } from '@react-native-picker/picker';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Caret from '../../assets/icons/caret-up-down-bold.svg';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: 'Skystone',
@@ -33,8 +33,6 @@ const GAME_NAMES: Record<SupportedYear, string> = {
   2026: 'BioBuzz',
 };
 
-// The season picker doesn't need match, roster or scoring data for other
-// seasons. Open the requested season first; load another only if selected.
 const AVAILABLE_SEASONS = [...SUPPORTED_YEARS].reverse();
 type SeasonAverage = Awaited<ReturnType<typeof getAverageOPRs>>;
 
@@ -69,12 +67,32 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
   const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
+  const activeEventCode = safeWatchCode(eventCode);
+  const [seasonControl, setSeasonControl] = useState<{ scope: string; open: boolean; attempt: number } | null>(null);
+  const [seasonChecks, setSeasonChecks] = useState<{
+    scope: string; statuses: Partial<Record<SupportedYear, EventSeasonStatus>>;
+  } | null>(null);
+  const pickerScope = `${activeEventCode ?? ''}:${seasonYear}`;
+  const pickerOpen = seasonControl?.scope === pickerScope && seasonControl.open;
+  const checkScope = `${pickerScope}:${seasonControl?.attempt ?? 0}`;
+
   const [retry, setRetry] = useState(0);
   const eventScope = `${seasonYear}:${eventCode ?? ''}:${retry}`;
   const [load, setLoad] = useState<{ scope: string; data: EventDashboardData } | null>(null);
   const eventData = load?.scope === eventScope ? load.data : null;
   const eventInfo = eventData?.kind === 'event' ? eventData.event : null;
   const resultStatus = eventData?.kind === 'event' ? eventData.results : 'unavailable';
+  const currentSeasonStatus = eventData?.kind === 'event' ? 'present'
+    : eventData?.kind === 'not-found' ? 'absent' : 'unavailable';
+  useEffect(() => {
+    if (!pickerOpen || !activeEventCode || !eventData) return;
+    let active = true;
+    const years = AVAILABLE_SEASONS.filter((year) => year !== seasonYear || currentSeasonStatus === 'unavailable');
+    void verifyEventSeasons(activeEventCode, years).then((statuses) => {
+      if (active) setSeasonChecks({ scope: checkScope, statuses });
+    });
+    return () => { active = false; };
+  }, [activeEventCode, checkScope, currentSeasonStatus, eventData, pickerOpen, seasonYear]);
   const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
   const loading = eventData === null;
   const seasonAvg = average?.year === seasonYear ? average.value : null;
@@ -200,7 +218,58 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     return rows;
   }, [metrics.rows, sortKey]);
 
-  const activeEventCode = safeWatchCode(eventCode);
+  const checks = seasonChecks?.scope === checkScope ? seasonChecks.statuses : null;
+  const verified = AVAILABLE_SEASONS.filter((season) =>
+    season === seasonYear && currentSeasonStatus !== 'unavailable'
+      ? currentSeasonStatus === 'present'
+      : checks?.[season] === 'present');
+  const partialSeasons = checks && Object.values(checks).some((status) => status === 'unavailable');
+  const seasonTrigger = activeEventCode ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={eventInfo ? `Event season: ${seasonYear}, ${GAME_NAMES[seasonYear]}` : 'Find event seasons'}
+      accessibilityState={{ expanded: Boolean(pickerOpen) }}
+      onPress={() => setSeasonControl((previous) => ({
+        scope: pickerScope, open: !pickerOpen,
+        attempt: (previous?.scope === pickerScope ? previous.attempt : 0) + (pickerOpen ? 0 : 1),
+      }))}
+      style={({ pressed }) => [styles.seasonButton, {
+        borderColor: t.c.border, backgroundColor: pressed ? t.c.surfaceHover : t.c.bgSubtle,
+      }]}>
+      <Text style={[t.font.small, { color: t.c.text }]}>{eventInfo ? GAME_NAMES[seasonYear] : 'Find event seasons'}</Text>
+      <Feather name={pickerOpen ? 'chevron-up' : 'chevron-down'} size={14} color={t.c.textMuted} />
+    </Pressable>
+  ) : null;
+  const seasonPanel = pickerOpen && activeEventCode ? (
+    <View style={[styles.seasonPanel, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
+      <Text style={[t.font.bodyStrong, { color: t.c.text }]}>Seasons for {activeEventCode}</Text>
+      {verified.length > 0 && (
+        <View style={styles.yearChips}>
+          {verified.map((season) => season === seasonYear ? (
+            <View key={season} style={[styles.yearChip, { borderColor: t.c.border }]}>
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>{season} · {GAME_NAMES[season]} · Current</Text>
+            </View>
+          ) : (
+            <Link key={season} href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: activeEventCode, year: String(season) } }} asChild>
+              <Pressable accessibilityRole="link" style={({ pressed }) => [styles.yearChip, {
+                borderColor: t.c.border, backgroundColor: pressed ? t.c.surfaceHover : t.c.surface,
+              }]}>
+                <Text style={[t.font.small, { color: t.c.accentText }]}>{season} · {GAME_NAMES[season]}</Text>
+              </Pressable>
+            </Link>
+          ))}
+        </View>
+      )}
+      <View accessibilityLiveRegion="polite">
+        {!checks ? <Text style={[t.font.small, { color: t.c.textMuted }]}>Checking FIRST for this event code…</Text>
+          : partialSeasons ? <Text style={[t.font.small, { color: t.c.textMuted }]}>Some seasons couldn’t be checked. Only verified seasons are listed.</Text>
+          : verified.length === 0 ? <Text style={[t.font.small, { color: t.c.textMuted }]}>FIRST does not list this event code in the supported seasons.</Text>
+          : verified.length === 1 && verified[0] === seasonYear ? <Text style={[t.font.small, { color: t.c.textMuted }]}>No other supported season has this exact event code.</Text>
+          : null}
+      </View>
+      {partialSeasons && <EventAction label="Retry season check" icon="refresh-cw" onPress={() => {
+        setSeasonControl((previous) => ({ scope: pickerScope, open: true, attempt: (previous?.attempt ?? 0) + 1 }));
+      }} />}
+    </View>
+  ) : null;
   const watchModal = activeEventCode && watchOpen ? (
     <EventMatchWatchModal visible eventCode={activeEventCode} year={seasonYear}
       eventName={eventInfo?.eventCode === activeEventCode ? eventInfo.name : undefined}
@@ -224,7 +293,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           {eventData?.kind === 'unavailable' ? 'Couldn’t load event details' : `Event not found in ${GAME_NAMES[seasonYear]}`}
         </Text>
         <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
-          {eventData?.kind === 'unavailable' ? 'The event feed didn’t respond. You can try again.' : eventCode ? `Event ${eventCode}. Try another season.` : 'No event selected.'}
+          {eventData?.kind === 'unavailable' ? 'The event feed didn’t respond. You can try again.' : eventCode ? `FIRST does not list event code ${eventCode} in ${seasonYear}.` : 'No event selected.'}
         </Text>
         {eventData?.kind === 'unavailable' && <EventAction label="Try again" icon="refresh-cw" onPress={() => setRetry((n) => n + 1)} />}
         {activeEventCode && (
@@ -236,19 +305,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           />
         )}
         {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} />}
-        {eventCode && (
-          <View style={styles.yearChips}>
-            {AVAILABLE_SEASONS.filter((y) => y !== seasonYear).map((y) => (
-              <Pressable
-                key={y}
-                onPress={() => router.push(`/analytics/events/${eventCode}?year=${y}` as any)}
-                style={[styles.yearChip, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}
-              >
-                <Text style={{ color: t.c.text, fontSize: 12, fontWeight: '600' }}>{y}</Text>
-              </Pressable>
-            ))}
-          </View>
-        )}
+        {seasonTrigger}
+        {seasonPanel}
       </View>
     );
   }
@@ -288,26 +346,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
               </View>
             )}
-            <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
-              <View style={{ position: 'relative' }}>
-                <Picker
-                  selectedValue={seasonYear}
-                  onValueChange={(v: SupportedYear) => router.push(`/analytics/events/${eventCode}?year=${v}` as any)}
-                  style={styles.pickerHidden}
-                >
-                  {AVAILABLE_SEASONS.map((y) => (
-                    <Picker.Item key={y} label={GAME_NAMES[y]} value={y} />
-                  ))}
-                </Picker>
-                <View style={styles.pickerOverlay}>
-                  <Text style={{ color: t.c.text, fontSize: 12, fontWeight: '600', flex: 1 }}>{GAME_NAMES[seasonYear]}</Text>
-                  <Caret width={12} height={12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />
-                </View>
-              </View>
-            </View>
+            {seasonTrigger}
           </View>
         }
       />
+
+      {seasonPanel}
 
       {resultStatus === 'posted' ? (
         <View style={styles.statRow}>
@@ -419,6 +463,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           )}
         </TableShell>
       </CollapsibleSection>
+
+      {activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
 
       <CollapsibleSection title="Match Results" count={eventInfo.matches.length} storageKey="event-matches">
         {activeEventCode && (
@@ -542,17 +588,16 @@ const styles = StyleSheet.create({
   liveStatus: { minHeight: 36 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
-  seasonBadge: { borderRadius: 10, borderWidth: 1, overflow: 'hidden' },
-  pickerHidden: { opacity: 0, position: 'absolute', height: '100%', width: '100%', zIndex: 10 },
-  pickerOverlay: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, width: 150 },
+  seasonButton: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderRadius: 10, borderWidth: 1, paddingHorizontal: 10 },
+  seasonPanel: { alignSelf: 'stretch', borderRadius: 10, borderWidth: 1, padding: 12, gap: 8, marginBottom: 8 },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rankTeamName: { fontSize: 11.5, flexShrink: 1 },
   errorWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 10 },
   errorTitle: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
   errorSub: { fontSize: 13, textAlign: 'center' },
-  yearChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, justifyContent: 'center' },
-  yearChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
+  yearChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  yearChip: { paddingHorizontal: 10, paddingVertical: 6, minHeight: 44, justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
   tableFooter: { marginTop: 10, paddingTop: 12, borderTopWidth: 1 },
   tableFooterText: { fontSize: 12, fontWeight: '500' },
 });
