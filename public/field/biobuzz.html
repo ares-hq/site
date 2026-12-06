@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>FTC field viewer · ARES</title>
-  <link rel="stylesheet" href="./field.css?v=20261206.2">
-  <script type="module" src="./field.js?v=20261206.2"></script>
+  <link rel="stylesheet" href="./field.css?v=20261206.3">
+  <script type="module" src="./field.js?v=20261206.3"></script>
 </head>
 <body>
   <main class="viewer">
@@ -51,6 +51,14 @@
     <div class="details">
       <p id="help">Drag to orbit. Pinch, use the zoom buttons, or scroll while focused. Keyboard: arrow keys, +/−, or Home to reset.</p>
       <p id="scope">Field reference only, not a replay. <a id="guide-link" href="https://ftc-resources.firstinspires.org/ftc/archive" target="_blank" rel="noopener noreferrer">FIRST field guide</a></p>
+      <section id="match-evidence" class="match-evidence" aria-label="Match field evidence" hidden>
+        <label id="overlay-switch" class="overlay-switch" hidden><input id="show-match-data" type="checkbox" checked> Show scoring evidence</label>
+        <p id="match-evidence-summary" role="status"></p>
+        <details id="match-annotations" hidden>
+          <summary>Key to the field markers</summary>
+          <ul id="match-markers"></ul>
+        </details>
+      </section>
     </div>
   </main>
 </body>

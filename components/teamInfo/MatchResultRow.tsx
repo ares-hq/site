@@ -1,6 +1,6 @@
 import { getCachedMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
-import MatchScoreVisual from '@/components/field/MatchScoreVisual';
+import FieldPreview from '@/components/field/FieldPreview';
 import { webTransition } from '@/components/shared/motion';
 import { TeamPill } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
@@ -178,8 +178,8 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
           ) : (
             <MatchScoreBreakdown match={match} seasonYear={seasonYear} matchScoreDetails={details} loadingScores={loadingDetails} />
           )}
-          {seasonYear === 2022 && eventCode && !loadingDetails && details != null && level !== 'practice' && (
-            <MatchScoreVisual rawScore={details} season={seasonYear} />
+          {level !== 'practice' && (
+            <FieldPreview key={detailsKey} seasonYear={seasonYear} match={{ label: String(match.matchNumber), rawScore: details, loading: loadingDetails }} />
           )}
         </View>
       )}

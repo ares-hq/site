@@ -5,6 +5,7 @@ import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
+import EventMatchWatchModal from '@/components/scouting/match-watch/EventMatchWatchModal';
 import EventTrends from '@/components/graphs/eventTrends';
 import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
@@ -68,6 +69,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const [failed, setFailed] = useState(false);
   const [seasonAvg, setSeasonAvg] = useState<{ autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR: number } | null>(null);
   const [sortKey, setSortKey] = useState<SortKey>('opr');
+  const [watchOpen, setWatchOpen] = useState(false);
+  useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
 
   useEffect(() => {
     if (eventCode) setPageTitleInfo({ customSuffix: `${eventCode} (${GAME_NAMES[seasonYear]})` });
@@ -206,6 +209,11 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   }, [metrics.rows, sortKey]);
 
   const activeEventCode = safeWatchCode(eventCode);
+  const watchModal = activeEventCode && watchOpen ? (
+    <EventMatchWatchModal visible eventCode={activeEventCode} year={seasonYear}
+      eventName={eventInfo?.eventCode === activeEventCode ? eventInfo.name : undefined}
+      onClose={() => setWatchOpen(false)} />
+  ) : null;
 
   if (loading) {
     return (
@@ -218,6 +226,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   if (failed || !eventInfo) {
     return (
       <View style={styles.errorWrap}>
+        {watchModal}
         <Feather name="alert-circle" size={30} color={t.c.textFaint} />
         <Text style={[styles.errorTitle, { color: t.c.text }]}>No data for this event in {GAME_NAMES[seasonYear]}</Text>
         <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
@@ -227,7 +236,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           <EventAction
             label="Match Watch"
             icon="activity"
-            href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
+            onPress={() => setWatchOpen(true)}
           />
         )}
         {availableYears.length > 0 && (
@@ -259,6 +268,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
   return (
     <View style={{ flex: 1 }}>
+      {watchModal}
       <PageHeader
         title={eventInfo.name || eventCode}
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
@@ -395,7 +405,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             <EventAction
               label="Match Watch"
               icon="activity"
-              href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
+              onPress={() => setWatchOpen(true)}
             />
             {canRewind && (
               <EventAction
@@ -419,36 +429,38 @@ function safeWatchCode(code: string | undefined): string | undefined {
 }
 
 function EventAction({
-  label, icon, href,
+  label, icon, href, onPress,
 }: {
   label: string;
   icon: keyof typeof Feather.glyphMap;
-  href: React.ComponentProps<typeof Link>['href'];
+  href?: React.ComponentProps<typeof Link>['href'];
+  onPress?: () => void;
 }) {
   const t = useTheme();
   const [focused, setFocused] = useState(false);
-  return (
-    <Link href={href} asChild>
-      <Pressable
-        accessibilityRole="link"
-        accessibilityLabel={label}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-          styles.actionLink,
-          webTransition(),
-          {
-            borderColor: focused || hovered ? t.c.accent : t.c.border,
-            backgroundColor: focused || hovered ? t.c.surfaceHover : t.c.surface,
-            opacity: pressed ? 0.75 : 1,
-          },
-        ]}
-      >
-        <Feather name={icon} size={14} color={t.c.textMuted} />
-        <Text style={[t.font.caption, { color: t.c.text }]}>{label}</Text>
-      </Pressable>
-    </Link>
+  const button = (
+    <Pressable
+      accessibilityRole={href ? 'link' : 'button'}
+      aria-haspopup={onPress ? 'dialog' : undefined}
+      onPress={onPress}
+      accessibilityLabel={label}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.actionLink,
+        webTransition(),
+        {
+          borderColor: focused || hovered ? t.c.accent : t.c.border,
+          backgroundColor: focused || hovered ? t.c.surfaceHover : t.c.surface,
+          opacity: pressed ? 0.75 : 1,
+        },
+      ]}
+    >
+      <Feather name={icon} size={14} color={t.c.textMuted} />
+      <Text style={[t.font.caption, { color: t.c.text }]}>{label}</Text>
+    </Pressable>
   );
+  return href ? <Link href={href} asChild>{button}</Link> : button;
 }
 
 function eventStatus(dateStr?: string) {

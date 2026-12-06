@@ -3,7 +3,8 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // No position or scoring data is loaded. Season assets are fetched only for this viewer.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.2';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.3';
+const matchContext = params.get('context') === 'match';
 if (params.get('theme') === 'dark' ||
     (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) {
   document.documentElement.classList.add('dark');
@@ -14,6 +15,8 @@ const stage = canvas.parentElement;
 const ctx = canvas.getContext('2d', { alpha: true });
 const dark = document.documentElement.classList.contains('dark');
 const faces = [];
+const overlayFaces = [];
+let faceSink = faces;
 const palette = {
   floor: dark ? '#52565c' : '#939ba6',
   floorAlt: dark ? '#585d63' : '#9ca4ae',
@@ -33,7 +36,7 @@ function face(points, fill, edge = null, layer = null) {
   // Otherwise, a nearby tile's average depth can partly hide a long tape line.
   const marking = points[0][1] > .02 && points[0][1] <= .3 &&
     points.every((point) => point[1] === points[0][1]);
-  faces.push({ points, fill, edge, layer: layer ?? (marking ? -1 : 0) });
+  faceSink.push({ points, fill, edge, layer: layer ?? (marking ? -1 : 0) });
 }
 function rect(x0, z0, x1, z1, y, fill, edge = null, layer = null) {
   face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], fill, edge, layer);
@@ -148,6 +151,135 @@ const initialYear = supported.has(requestedYear) ? requestedYear : 2026;
 let loadId = 0;
 let retryNumber = 0;
 let requestedScene = initialYear;
+const parentWindow = matchContext && typeof window !== 'undefined' && window.parent !== window ? window.parent : null;
+const matchEvidence = document.querySelector('#match-evidence');
+const evidenceSummary = document.querySelector('#match-evidence-summary');
+const annotationDetails = document.querySelector('#match-annotations');
+const annotationList = document.querySelector('#match-markers');
+const overlaySwitch = document.querySelector('#overlay-switch');
+const overlayToggle = document.querySelector('#show-match-data');
+let pendingOverlay = null;
+let overlayRequest = 0;
+let overlayMarkers = [];
+let overlayModulePromise;
+
+function clearMatchEvidence() {
+  overlayFaces.length = 0;
+  overlayMarkers = [];
+  delete canvas.dataset.overlay;
+  if (matchEvidence) matchEvidence.hidden = true;
+  if (annotationDetails) annotationDetails.hidden = true;
+  if (annotationList) annotationList.replaceChildren();
+}
+
+function postToParent(type, season, fields = {}) {
+  parentWindow?.postMessage({type,season,...fields}, location.origin);
+}
+
+function overlayModule() {
+  if (!overlayModulePromise) {
+    const url = new URL('./field-overlay.js', import.meta.url);
+    url.searchParams.set('v', release);
+    overlayModulePromise = import(url.href);
+  }
+  return overlayModulePromise;
+}
+
+async function applyMatchEvidence(data) {
+  const request = ++overlayRequest;
+  const year = Number(canvas.dataset.season);
+  if (!parentWindow || year !== data.season) return;
+  try {
+    const module = await overlayModule();
+    if (request !== overlayRequest || Number(canvas.dataset.season) !== year) return;
+    const evidence = module.validateOverlay(data, year);
+    if (!evidence) return;
+    clearMatchEvidence();
+    faceSink = overlayFaces;
+    let rendered;
+    try { rendered = module.buildOverlay(geometry, evidence); }
+    finally { faceSink = faces; }
+    overlayMarkers = rendered.markers;
+    canvas.dataset.overlay = rendered.mode;
+    if (rendered.active) {
+      const match = evidence.matchLabel ? evidence.matchLabel + ': ' : '';
+      const phase = evidence.phase === 'auto' ? 'Autonomous' : 'End of match';
+      const reported = evidence.junctions?.some(j => j.cones?.length || j.red || j.blue || j.beacon);
+      const exact = evidence.junctions === null ? '' : reported
+        ? phase + ' junction snapshot. Cone order appears only where recorded.'
+        : phase + ': no junction pieces recorded.';
+      const aggregate = rendered.positioned?.size
+        ? ' Numbered markers indicate scoring areas, not piece positions.'
+        : !exact && !evidence.flowers.length && !evidence.classifier ? 'Scoring totals available; no positions in this feed.' : '';
+      const flowers = evidence.flowers.length ? 'Flower markers show recorded piece counts, not piece positions.' : '';
+      const classifier = evidence.classifier ? 'Classifier colors are shown in recorded order, not as field positions.' : '';
+      evidenceSummary.textContent = match + [exact,aggregate.trim(),flowers,classifier].filter(Boolean).join(' ');
+      matchEvidence.hidden = false;
+      overlaySwitch.hidden = !overlayFaces.length && !overlayMarkers.length;
+      overlayToggle.checked = true;
+      if (rendered.positioned?.size || evidence.flowers.length || evidence.classifier) {
+        annotationDetails.hidden = false;
+        annotationDetails.open = false;
+        annotationDetails.querySelector('summary').textContent = evidence.classifier ? 'Recorded scoring data' : 'Key to the field markers';
+        const addAnnotation = (text) => {
+          const item = document.createElement('li');
+          item.textContent = text;
+          annotationList.appendChild(item);
+        };
+        for (const entry of evidence.areas) {
+          const marker = rendered.positioned.get(entry.fieldArea);
+          if (!marker) continue;
+          const values = [
+            entry.red === null ? null : 'Red ' + entry.red,
+            entry.blue === null ? null : 'Blue ' + entry.blue,
+          ].filter(Boolean).join(' / ');
+          const suffix = entry.unit === 'points' ? ' pts' : '';
+          addAnnotation(marker.label + '. ' + entry.label + ' (' + entry.phase + '): ' + values + suffix);
+        }
+        for (const flower of evidence.flowers) {
+          const pieces = [['POLLEN','pollen'],['RED_NECTAR','red nectar'],['BLUE_NECTAR','blue nectar']]
+            .map(([token,label]) => [flower.pieces.filter(piece => piece === token).length,label])
+            .filter(([quantity]) => quantity > 0)
+            .map(([quantity,label]) => quantity + ' ' + label).join(', ');
+          addAnnotation(flower.label + ': ' + (pieces || '0 pieces recorded'));
+        }
+        if (evidence.classifier) {
+          const classifierNames = {NONE:'Empty',PURPLE:'Purple',GREEN:'Green'};
+          for (const [side,colors] of [['Red',evidence.classifier.red],['Blue',evidence.classifier.blue]]) {
+            if (colors) addAnnotation(side + ' classifier: ' + colors.map(color => classifierNames[color]).join(', '));
+          }
+        }
+      }
+    }
+    schedule();
+    postToParent('ares:field-overlay-applied:v1',year,{
+      mode:rendered.mode,phase:evidence.phase,
+      junctionCount:evidence.junctions?.length ?? null,areaCount:evidence.areas.length,
+      flowerCount:evidence.flowers.length,hasClassifier:!!evidence.classifier,
+    });
+  } catch (error) {
+    if (request !== overlayRequest) return;
+    clearMatchEvidence();
+    canvas.dataset.overlay = 'unavailable';
+    matchEvidence.hidden = false;
+    overlaySwitch.hidden = true;
+    evidenceSummary.textContent = 'Field scoring overlay unavailable; the field layout is still available.';
+    console.error('Unable to display match field evidence:', error);
+    schedule();
+  }
+}
+
+if (parentWindow) {
+  seasonSelect.closest('label').hidden = true;
+  overlayToggle.addEventListener('change', schedule);
+  window.addEventListener('message', (event) => {
+    const data = event.data;
+    if (event.source !== parentWindow || event.origin !== location.origin ||
+        !data || data.type !== 'ares:field-overlay:v1' || data.season !== requestedScene) return;
+    pendingOverlay = data;
+    if (Number(canvas.dataset.season) === data.season) applyMatchEvidence(data);
+  });
+}
 
 function getSeasonModule(year, retry) {
   // Cache the matched release normally. Explicit Retry uses a new URL because
@@ -165,6 +297,9 @@ function getSeasonModule(year, retry) {
 async function selectSeason(year, updateUrl = false, retry = 0) {
   const id = ++loadId;
   requestedScene = year;
+  overlayRequest++;
+  if (pendingOverlay?.season !== year) pendingOverlay = null;
+  clearMatchEvidence();
   const name = gameNames[year];
   seasonSelect.value = String(year);
   document.title = name + ' field · ARES';
@@ -201,6 +336,8 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     fieldState.hidden = true;
     for (const control of cameraControls) control.disabled = false;
     setView('perspective');
+    if (pendingOverlay?.season === year) applyMatchEvidence(pendingOverlay);
+    postToParent('ares:field-ready:v1', year);
   } catch (error) {
     if (id !== loadId) return;
     console.error('Unable to render the selected FTC field:', error);
@@ -231,7 +368,7 @@ const zoomButtons = [...document.querySelectorAll('[data-zoom]')];
 const resetButton = document.querySelector('#reset');
 const cameraControls = [...viewButtons, ...zoomButtons, resetButton];
 
-function projectAll(width,height) {
+function makeProjector(width,height) {
   const [cy,sy] = [Math.cos(camera.yaw),Math.sin(camera.yaw)];
   const [cp,sp] = [Math.cos(camera.pitch),Math.sin(camera.pitch)];
   const back = [cp*sy,sp,cp*cy];
@@ -239,14 +376,43 @@ function projectAll(width,height) {
   const up = cross(back,right);
   const focal = Math.min(width,height) * 1.51;
   const focusY = 11;
-  return faces.map(({points,fill,edge,layer}) => {
-    const projected = points.map(([x,y,z]) => {
-      const p = [x,y-focusY,z];
-      const depth = camera.distance-dot(back,p);
-      return [width/2+focal*dot(right,p)/depth,height/2-focal*dot(up,p)/depth,depth];
-    });
+  return ([x,y,z]) => {
+    const p = [x,y-focusY,z];
+    const depth = camera.distance-dot(back,p);
+    return [width/2+focal*dot(right,p)/depth,height/2-focal*dot(up,p)/depth,depth];
+  };
+}
+
+function projectAll(project, showEvidence) {
+  const scene = showEvidence && overlayFaces.length ? faces.concat(overlayFaces) : faces;
+  return scene.map(({points,fill,edge,layer}) => {
+    const projected = points.map(project);
     return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer };
   }).sort((a,b) => a.layer-b.layer || b.depth-a.depth);
+}
+
+function drawMatchMarkers(project,width,height) {
+  ctx.font = '600 11px -apple-system, BlinkMacSystemFont, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  for (const marker of overlayMarkers) {
+    const [x,y,depth] = project(marker.point);
+    if (depth < 15 || x < 0 || x > width || y < 0 || y > height) continue;
+    const w = Math.max(21,Math.min(152,ctx.measureText(marker.label).width+12));
+    const labelX = Math.max(w/2+4,Math.min(width-w/2-4,x));
+    const labelY = Math.max(12,y-16);
+    ctx.beginPath();
+    ctx.moveTo(x,y);
+    ctx.lineTo(labelX,labelY+8);
+    ctx.strokeStyle = dark ? '#bec4cc' : '#5b6472';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = dark ? '#2a2a2a' : '#fff';
+    ctx.fillRect(labelX-w/2,labelY-9,w,18);
+    ctx.strokeRect(labelX-w/2,labelY-9,w,18);
+    ctx.fillStyle = dark ? '#f3f4f6' : '#0f1729';
+    ctx.fillText(marker.label,labelX,labelY,w-4);
+  }
 }
 
 function draw() {
@@ -260,7 +426,9 @@ function draw() {
   ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,width,height);
   ctx.lineJoin='round';
-  for (const {points,fill,edge} of projectAll(width,height)) {
+  const project = makeProjector(width,height);
+  const showEvidence = overlayToggle?.checked !== false;
+  for (const {points,fill,edge} of projectAll(project,showEvidence)) {
     if (points.some(([, , depth]) => depth < 15)) continue;
     ctx.beginPath();
     points.forEach(([x,y],i) => { if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y); });
@@ -273,6 +441,7 @@ function draw() {
       ctx.stroke();
     }
   }
+  if (showEvidence && overlayMarkers.length) drawMatchMarkers(project,width,height);
 }
 function schedule() {
   if (!pendingFrame) pendingFrame=requestAnimationFrame(draw);

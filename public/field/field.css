@@ -74,3 +74,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
   text-align: center;
 }
 .field-state p { flex: 0 0 100%; max-width: 315px; }
+.match-evidence { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); }
+.match-evidence p, .match-evidence li { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.match-evidence summary { margin-top: 4px; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.match-evidence ul { padding-left: 16px; margin: 5px 0 0; list-style: none; }
+.overlay-switch { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12px; }
+.overlay-switch input { accent-color: var(--focus); }
