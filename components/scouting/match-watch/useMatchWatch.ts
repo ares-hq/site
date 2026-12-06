@@ -20,7 +20,7 @@ function isVisible() {
   return AppState.currentState === 'active';
 }
 
-export function useMatchWatch(year: SupportedYear, event: WatchEvent) {
+export function useMatchWatch(year: SupportedYear, event: WatchEvent, enabled = true) {
   // The screen keys this hook by year and event. A separate sequence object
   // additionally ensures an unmounted request can never set state.
   const [feed, setFeed] = useState<Feed>(unseen);
@@ -67,18 +67,18 @@ export function useMatchWatch(year: SupportedYear, event: WatchEvent) {
     }
   }, [year, event.code, event.timezone]);
 
-  useEffect(() => { void check(); }, [check]);
+  useEffect(() => { if (enabled) void check(); }, [check, enabled]);
 
   const nextDelay = pollDelay(feed.failureCount);
   useEffect(() => {
-    if (!following || !visible || window !== 'scheduled now' || fetching || nextDelay === null) return;
+    if (!enabled || !following || !visible || window !== 'scheduled now' || fetching || nextDelay === null) return;
     const timer = setTimeout(() => {
       const today = localCalendarDay(new Date(), event.timezone);
       setCalendarDay(today);
       if (isVisible() && eventWindow(event, today) === 'scheduled now') void check();
     }, nextDelay);
     return () => clearTimeout(timer);
-  }, [check, event, following, fetching, nextDelay, visible, window]);
+  }, [check, enabled, event, following, fetching, nextDelay, visible, window]);
 
   return {
     feed, fetching, following, window, visible, check, setFollowing,

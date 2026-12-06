@@ -36,6 +36,7 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
   const [stats, setStats] = useState({ totalTeams: 0, averageOPR: 0, matchesPlayed: 0 })
   const [teams, setTeams] = useState<TeamInfo[]>([])
   const [tableLoading, setTableLoading] = useState(true)
+  const [logoUnavailable, setLogoUnavailable] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -93,11 +94,17 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
           <View style={[styles.leftSection, { maxWidth: isNarrow ? 640 : 600 }]}>
             <View style={styles.brandRow}>
               <View style={[styles.logoContainer, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-                <Image
-                  source={require("@/assets/images/ARES-Logo-Green.png")}
-                  style={[styles.logo, { tintColor: darkMode ? "#3B82F6" : "#2563EB" } as any]}
-                  resizeMode="contain"
-                />
+                {logoUnavailable ? (
+                  <Text accessibilityLabel="ARES" style={[styles.logoFallback, { color: theme.textPrimary }]}>ARES</Text>
+                ) : (
+                  <Image
+                    accessibilityLabel="ARES logo"
+                    source={require("@/assets/images/ARES-Logo-Green.png")}
+                    style={styles.logo}
+                    resizeMode="contain"
+                    onError={() => setLogoUnavailable(true)}
+                  />
+                )}
               </View>
               <View
                 style={[
@@ -576,6 +583,7 @@ const styles = StyleSheet.create({
     ...boxShadowStyle,
   },
   logo: { width: 34, height: 34, borderRadius: 9 },
+  logoFallback: { fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   badge: {
     flexDirection: "row",
     alignItems: "center",

@@ -21,7 +21,7 @@ import {
   readShortlist, saveShortlist, shortlistKey, SHORTLIST_LIMIT, SHORTLIST_NOTE_LIMIT,
   type ShortlistEntry, type ShortlistStorage,
 } from '@/components/scouting/shortlist';
-import { PageHeader, SectionHeader } from '@/components/shared/ui';
+import { Card, PageHeader, SectionHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams } from 'expo-router';
@@ -244,6 +244,10 @@ export default function ScoutSheetTemplate() {
   const appliedLink = useRef('');
   const twoCol = width > 980;
   const showATE = width > 1160;
+  const compact = width < 520;
+  const rankWidth = compact ? 24 : 38;
+  const oprWidth = compact ? 44 : 54;
+  const fitWidth = compact ? 35 : 44;
 
   const [year, setYear] = useState<SupportedYear>(inbound.kind === 'valid' ? inbound.year : DEFAULT_SEASON);
   const [eventCode, setEventCode] = useState('');
@@ -940,140 +944,146 @@ export default function ScoutSheetTemplate() {
 
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="ScoutSheet" subtitle="Real-time alliance-partner finder for playoff selection" />
-      <Text style={[styles.blurb, { color: t.c.textMuted }]}>
-        Pick a live or completed event by code, name or city. ScoutSheet ranks every team in the field by a{' '}
-        <Text style={{ color: t.c.text, fontWeight: '600' }}>Fit</Text> score that weighs raw OPR, how well a team
-        covers the phases you&apos;re weak in, and recent form. Add your team number to unlock the complement term
-        and the match simulator.
-      </Text>
+      <PageHeader title="ScoutSheet" subtitle="Alliance selection from qualification results." />
 
-      {/* controls */}
-      <View style={styles.form}>
-        <View style={styles.eventField}>
-          <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: sugOpen ? t.c.accent : t.c.border }]}>
-            <Feather name="map-pin" size={13} color={t.c.textMuted} />
-            <TextInput
-              style={[styles.inputText, { color: t.c.text }]}
-              placeholder="Event code, name or city…"
-              placeholderTextColor={t.c.textMuted}
-              value={eventQuery}
-              onChangeText={(v) => {
-                setEventQuery(v);
-                setEventCode(v.trim().toUpperCase());
-                setSugOpen(true);
-              }}
-              onFocus={() => setSugOpen(true)}
-              onBlur={() => setTimeout(() => setSugOpen(false), 150)}
-              onKeyPress={eventKeys.onKeyPress}
-              onSubmitEditing={() => (sugOpen && suggestions.length ? chooseEvent(eventKeys.active) : run())}
-              blurOnSubmit={false}
-              returnKeyType="go"
-            />
-            {eventQuery.length > 0 && (
-              <Pressable
-                onPress={() => {
-                  setEventQuery('');
-                  setEventCode('');
+      <Card style={styles.setup}>
+        <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={clearBoardForYear} />
+        <View style={styles.form}>
+          <View style={[styles.eventField, compact && styles.fullField]}>
+            <Text style={[t.font.caption, styles.fieldLabel, { color: t.c.textMuted }]}>Event</Text>
+            <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: sugOpen ? t.c.accent : t.c.border }]}>
+              <Feather name="map-pin" size={13} color={t.c.textMuted} />
+              <TextInput
+                style={[styles.inputText, { color: t.c.text }]}
+                accessibilityLabel="Event"
+                placeholder="Search by name, city, or code"
+                placeholderTextColor={t.c.textMuted}
+                value={eventQuery}
+                onChangeText={(v) => {
+                  setEventQuery(v);
+                  setEventCode(v.trim().toUpperCase());
+                  setSugOpen(true);
                 }}
-                hitSlop={8}
-              >
-                <Feather name="x" size={12} color={t.c.textMuted} />
-              </Pressable>
+                onFocus={() => setSugOpen(true)}
+                onBlur={() => setTimeout(() => setSugOpen(false), 150)}
+                onKeyPress={eventKeys.onKeyPress}
+                onSubmitEditing={() => (sugOpen && suggestions.length ? chooseEvent(eventKeys.active) : run())}
+                blurOnSubmit={false}
+                returnKeyType="go"
+              />
+              {eventQuery.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear event"
+                  onPress={() => {
+                    setEventQuery('');
+                    setEventCode('');
+                  }}
+                  hitSlop={8}
+                >
+                  <Feather name="x" size={12} color={t.c.textMuted} />
+                </Pressable>
+              )}
+            </View>
+            {sugOpen && suggestions.length > 0 && (
+              <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+                <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {suggestions.map((e, i) => (
+                    <Pressable
+                      key={e.eventCode}
+                      onPress={() => chooseEvent(i)}
+                      onHoverIn={() => eventKeys.setActive(i)}
+                      style={[styles.sugItem, i === eventKeys.active && { backgroundColor: t.c.accentSoft }]}
+                    >
+                      <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
+                        {e.name || e.eventCode}
+                      </Text>
+                      <Text style={[styles.sugMeta, { color: t.c.textFaint }]} numberOfLines={1}>
+                        {e.eventCode} · {e.location || '—'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
             )}
           </View>
-          {sugOpen && suggestions.length > 0 && (
-            <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
-              <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-                {suggestions.map((e, i) => (
-                  <Pressable
-                    key={e.eventCode}
-                    onPress={() => chooseEvent(i)}
-                    onHoverIn={() => eventKeys.setActive(i)}
-                    style={[styles.sugItem, i === eventKeys.active && { backgroundColor: t.c.accentSoft }]}
-                  >
-                    <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
-                      {e.name || e.eventCode}
-                    </Text>
-                    <Text style={[styles.sugMeta, { color: t.c.textFaint }]} numberOfLines={1}>
-                      {e.eventCode} · {e.location || '—'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
 
-        <View style={styles.teamField}>
-          <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: teamSugOpen ? t.c.accent : t.c.border }]}>
-            <Feather name="hash" size={13} color={t.c.textMuted} />
-            <TextInput
-              style={[styles.inputText, { color: t.c.text }]}
-              placeholder="Your team # or name"
-              placeholderTextColor={t.c.textMuted}
-              value={yourTeam}
-              onChangeText={(v) => {
-                setYourTeam(v);
-                setTeamSugOpen(true);
-              }}
-              onFocus={() => setTeamSugOpen(true)}
-              onBlur={() => setTimeout(() => setTeamSugOpen(false), 150)}
-              onKeyPress={teamKeys.onKeyPress}
-              onSubmitEditing={() => (teamSugOpen && teamSug.length ? chooseTeam(teamKeys.active) : run())}
-              blurOnSubmit={false}
-              returnKeyType="go"
-            />
-            {yourTeam.length > 0 && (
-              <Pressable onPress={() => setYourTeam('')} hitSlop={8}>
-                <Feather name="x" size={12} color={t.c.textMuted} />
-              </Pressable>
+          <View style={[styles.teamField, compact && styles.fullField]}>
+            <Text style={[t.font.caption, styles.fieldLabel, { color: t.c.textMuted }]}>Your team (optional)</Text>
+            <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: teamSugOpen ? t.c.accent : t.c.border }]}>
+              <Feather name="hash" size={13} color={t.c.textMuted} />
+              <TextInput
+                style={[styles.inputText, { color: t.c.text }]}
+                accessibilityLabel="Your team"
+                placeholder="Team number or name"
+                placeholderTextColor={t.c.textMuted}
+                value={yourTeam}
+                onChangeText={(v) => {
+                  setYourTeam(v);
+                  setTeamSugOpen(true);
+                }}
+                onFocus={() => setTeamSugOpen(true)}
+                onBlur={() => setTimeout(() => setTeamSugOpen(false), 150)}
+                onKeyPress={teamKeys.onKeyPress}
+                onSubmitEditing={() => (teamSugOpen && teamSug.length ? chooseTeam(teamKeys.active) : run())}
+                blurOnSubmit={false}
+                returnKeyType="go"
+              />
+              {yourTeam.length > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear team" onPress={() => setYourTeam('')} hitSlop={8}>
+                  <Feather name="x" size={12} color={t.c.textMuted} />
+                </Pressable>
+              )}
+            </View>
+            {teamSugOpen && teamSug.length > 0 && (
+              <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+                <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {teamSug.map((tm, i) => (
+                    <Pressable
+                      key={tm.teamNumber}
+                      onPress={() => chooseTeam(i)}
+                      onHoverIn={() => teamKeys.setActive(i)}
+                      style={[styles.sugItem, i === teamKeys.active && { backgroundColor: t.c.accentSoft }]}
+                    >
+                      <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
+                        <Text style={{ color: t.c.accentText }}>{tm.teamNumber}</Text> · {tm.teamName}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
             )}
           </View>
-          {teamSugOpen && teamSug.length > 0 && (
-            <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
-              <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-                {teamSug.map((tm, i) => (
-                  <Pressable
-                    key={tm.teamNumber}
-                    onPress={() => chooseTeam(i)}
-                    onHoverIn={() => teamKeys.setActive(i)}
-                    style={[styles.sugItem, i === teamKeys.active && { backgroundColor: t.c.accentSoft }]}
-                  >
-                    <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
-                      <Text style={{ color: t.c.accentText }}>{tm.teamNumber}</Text> · {tm.teamName}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
 
-        <Pressable onPress={() => run()} style={[styles.runBtn, webTransition(), { backgroundColor: t.c.accent }]}>
-          <Feather name={loading ? 'loader' : data ? 'refresh-cw' : 'zap'} size={14} color="#fff" />
-          <Text style={styles.runBtnText}>{loading ? 'Loading…' : data ? 'Refresh' : 'Build board'}</Text>
-        </Pressable>
-      </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading, busy: loading }}
+            disabled={loading}
+            onPress={() => void run()}
+            style={({ pressed }) => [
+              styles.runBtn, compact && styles.mobileRun, webTransition(),
+              { backgroundColor: pressed ? t.c.surfaceHover : t.c.surface, borderColor: t.c.borderStrong, opacity: loading ? 0.65 : 1 },
+            ]}
+          >
+            <Feather name={loading ? 'loader' : data ? 'refresh-cw' : 'clipboard'} size={14} color={t.c.accentText} />
+            <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : data ? 'Refresh board' : 'Build board'}</Text>
+          </Pressable>
+        </View>
+        {!!error && <Text accessibilityRole="alert" style={[t.font.small, { color: t.c.danger }]}>{error}</Text>}
+      </Card>
 
       <View style={[styles.split, twoCol && styles.splitRow]}>
-        {/* left — the board */}
         <View style={styles.mainCol}>
-          <View style={styles.yearRow}>
-            <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={clearBoardForYear} />
-          </View>
-          {!!error && <Text style={[styles.note, { color: t.c.danger }]}>{error}</Text>}
           {!data ? (
-            <View style={[styles.placeholder, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
-              <Feather name="clipboard" size={26} color={t.c.textFaint} />
-              <Text style={{ color: t.c.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 340 }}>
-                Choose an event above to rank its alliance partners. Data comes straight from that event&apos;s
-                qualification matches.
+            <View style={styles.placeholder}>
+              <Feather name="clipboard" size={15} color={t.c.textFaint} />
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                {loading ? 'Loading the event board…' : 'Choose an event to see its teams and build a shortlist.'}
               </Text>
             </View>
           ) : (
             <>
-              <Text style={[styles.eventLine, { color: t.c.textFaint }]}>{data.eventName}</Text>
+              <Text accessibilityRole="header" style={[t.font.h3, styles.eventLine, { color: t.c.text }]}>{data.eventName}</Text>
 
               <MetaRow
                 items={[
@@ -1097,11 +1107,11 @@ export default function ScoutSheetTemplate() {
               <SectionHeader title="Recommended partners" count={ranked.length || undefined} />
               <TableShell>
                 <TableHead>
-                  <HeadCell label="#" width={38} align="right" />
+                  <HeadCell label="#" width={rankWidth} align="right" />
                   <HeadCell label="Team" flex={1} />
                   <HeadCell
                     label="OPR"
-                    width={54}
+                    width={oprWidth}
                     align="right"
                     sortable
                     active={sortKey === 'opr'}
@@ -1111,7 +1121,7 @@ export default function ScoutSheetTemplate() {
                   {showATE && <HeadCell label="A / T / E" width={100} align="right" />}
                   <HeadCell
                     label="Fit"
-                    width={44}
+                    width={fitWidth}
                     align="right"
                     sortable
                     active={sortKey === 'fit'}
@@ -1122,7 +1132,7 @@ export default function ScoutSheetTemplate() {
                 </TableHead>
 
                 {ranked.length === 0 ? (
-                  <TableEmpty icon="check-circle" text="No teams left — everything is hidden or filtered out." />
+                  <TableEmpty icon="check-circle" text="No teams match the current board." />
                 ) : (
                   ranked.map(({ row, fit, reason }, i) => (
                     <TableRow
@@ -1131,7 +1141,7 @@ export default function ScoutSheetTemplate() {
                       last={i === ranked.length - 1}
                       onPress={() => addToSim(row.teamNumber)}
                     >
-                      <Cell width={38} align="right" numeric tone="faint">
+                      <Cell width={rankWidth} align="right" numeric tone="faint">
                         {i + 1}
                       </Cell>
                       <CellView flex={1}>
@@ -1152,7 +1162,7 @@ export default function ScoutSheetTemplate() {
                           </View>
                         </View>
                       </CellView>
-                      <Cell width={54} align="right" numeric>
+                      <Cell width={oprWidth} align="right" numeric>
                         {row.opr.toFixed(1)}
                       </Cell>
                       {showATE && (
@@ -1160,7 +1170,7 @@ export default function ScoutSheetTemplate() {
                           {row.auto.toFixed(0)} / {row.tele.toFixed(0)} / {row.endgame.toFixed(0)}
                         </Cell>
                       )}
-                      <Cell width={44} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
+                      <Cell width={fitWidth} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
                         {fit}
                       </Cell>
                       <CellView width={80} align="right">
@@ -1191,16 +1201,17 @@ export default function ScoutSheetTemplate() {
               </TableShell>
 
               <Text style={[styles.tableHint, { color: t.c.textFaint }]}>
-                Tap a row to send a team to the simulator, bookmark to shortlist, or hide teams that are no longer available.
+                Select a row to try a team in the simulator. Use the bookmark to save it or the eye icon to hide it.
               </Text>
 
-              <Pressable onPress={() => setAutoRefresh((v) => !v)} style={styles.autoRow}>
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: autoRefresh }}
+                onPress={() => setAutoRefresh((v) => !v)} style={styles.autoRow}>
                 <Feather
                   name={autoRefresh ? 'check-square' : 'square'}
                   size={14}
                   color={autoRefresh ? t.c.accent : t.c.textFaint}
                 />
-                <Text style={{ color: t.c.textMuted, fontSize: 12 }}>Auto-refresh every 60s while the event is live</Text>
+                <Text style={{ color: t.c.textMuted, fontSize: 12 }}>Refresh scores every minute</Text>
               </Pressable>
             </>
           )}
@@ -1353,17 +1364,20 @@ function fitFg(fit: number, t: ReturnType<typeof useTheme>) {
 }
 
 const styles = StyleSheet.create({
-  blurb: { fontSize: 13, lineHeight: 19, marginBottom: 16, maxWidth: 660 },
-  form: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 8, alignItems: 'flex-start', zIndex: 20 },
-  eventField: { flexGrow: 1, flexBasis: 260, position: 'relative', zIndex: 30 },
-  teamField: { width: 190, flexGrow: 1, flexBasis: 150, position: 'relative', zIndex: 30 },
+  setup: { padding: 12, gap: 10, marginBottom: 12, zIndex: 30 },
+  form: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', zIndex: 20 },
+  eventField: { flexGrow: 2, minWidth: 0, flexBasis: 225, position: 'relative', zIndex: 31 },
+  teamField: { flexGrow: 1, minWidth: 0, flexBasis: 165, position: 'relative', zIndex: 30 },
+  fullField: { flexBasis: '100%' },
+  fieldLabel: { marginBottom: 4 },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 10,
+    minHeight: 42,
+    paddingVertical: 7,
+    borderRadius: 8,
     borderWidth: 1,
   },
   inputText: {
@@ -1392,14 +1406,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    minHeight: 42,
+    borderRadius: 8,
+    borderWidth: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
-  runBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  yearRow: { marginTop: 0, marginBottom: 6 },
-  note: { fontSize: 12, marginBottom: 8, marginTop: 4 },
+  mobileRun: { alignSelf: 'flex-start' },
 
   shortlistPanel: { marginBottom: 12 },
   shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
@@ -1418,15 +1431,8 @@ const styles = StyleSheet.create({
   mainCol: { flex: 1, minWidth: 0 },
   sideCol: { gap: 4 },
 
-  eventLine: { fontSize: 12, fontWeight: '600', marginBottom: 10 },
-  placeholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 38,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
+  eventLine: { marginBottom: 8 },
+  placeholder: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 10, flexWrap: 'wrap' },
   teamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   teamName: { fontSize: 11.5, flexShrink: 1 },
   reason: { fontSize: 10.5, fontWeight: '600' },
@@ -1466,11 +1472,9 @@ const styles = StyleSheet.create({
   mVar: {
     fontSize: 12.5,
     fontStyle: 'italic',
-    ...(Platform.OS === 'web' ? ({ fontFamily: 'Georgia, "Times New Roman", serif' } as any) : {}),
   },
   mOp: {
     fontSize: 11.5,
-    ...(Platform.OS === 'web' ? ({ fontFamily: 'Georgia, "Times New Roman", serif' } as any) : {}),
   },
   frac: { alignItems: 'center', paddingHorizontal: 3, marginVertical: 1 },
   fracPart: { paddingHorizontal: 4 },

@@ -52,7 +52,9 @@ export default function Layout() {
 
 function InnerLayout() {
   const { isDarkMode, isLoading } = useDarkMode(); 
-  const [fontsLoaded] = useFonts({
+  // Web declares its font in +html with a real fallback and must not wait for
+  // a separate native font alias that no web text uses.
+  const [fontsLoaded] = useFonts(Platform.OS === 'web' ? {} : {
     InterRegular: require('@/assets/fonts/Inter/static/Inter_18pt-Thin.ttf'),
   });
 

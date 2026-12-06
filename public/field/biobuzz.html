@@ -5,48 +5,52 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>FTC field viewer · ARES</title>
-  <link rel="stylesheet" href="./field.css">
-  <script type="module" src="./field.js"></script>
+  <link rel="stylesheet" href="./field.css?v=20261206.2">
+  <script type="module" src="./field.js?v=20261206.2"></script>
 </head>
 <body>
   <main class="viewer">
     <header class="top">
       <div>
         <h1 id="scene-title">FTC field viewer</h1>
-        <p id="scene-subtitle">Schematic layout</p>
+        <p id="scene-subtitle">Simplified layout</p>
       </div>
       <label class="season-picker">
         <span class="sr-only">FTC season</span>
-        <select id="season-select" aria-label="FTC season">
-          <option value="2026">2026–27 · BIOBUZZ</option>
-          <option value="2025">2025–26 · DECODE</option>
-          <option value="2024">2024–25 · INTO THE DEEP</option>
-          <option value="2023">2023–24 · CENTERSTAGE</option>
-          <option value="2022">2022–23 · POWERPLAY</option>
-          <option value="2021">2021–22 · FREIGHT FRENZY</option>
-          <option value="2020">2020–21 · ULTIMATE GOAL</option>
-          <option value="2019">2019–20 · SKYSTONE</option>
+        <select id="season-select" aria-label="FTC season" disabled>
+          <option value="2026">2026–27 · BioBuzz</option>
+          <option value="2025">2025–26 · Decode</option>
+          <option value="2024">2024–25 · Into the Deep</option>
+          <option value="2023">2023–24 · Centerstage</option>
+          <option value="2022">2022–23 · Power Play</option>
+          <option value="2021">2021–22 · Freight Frenzy</option>
+          <option value="2020">2020–21 · Ultimate Goal</option>
+          <option value="2019">2019–20 · Skystone</option>
         </select>
       </label>
     </header>
     <div class="stage">
       <canvas id="field" tabindex="0" role="img" aria-label="FTC field schematic" aria-describedby="help">
-        This browser cannot display the 3D canvas. Use the FIRST arena guide above.
+        This browser cannot display the 3D canvas. Use the field guide below.
       </canvas>
       <div class="view-tag" id="view-tag" aria-hidden="true">Perspective</div>
+      <div id="field-state" class="field-state">
+        <p id="viewer-status" role="status">If the field does not appear, reload the page or use the field guide.</p>
+        <button id="retry-field" type="button" hidden>Retry</button>
+        <a id="reload-field" href="">Reload viewer</a>
+      </div>
     </div>
     <div class="toolbar" aria-label="Field camera controls" role="group">
-      <button type="button" data-view="perspective" aria-pressed="true">Perspective</button>
-      <button type="button" data-view="overview" aria-pressed="false">Overhead</button>
+      <button type="button" data-view="perspective" aria-pressed="true" disabled>Perspective</button>
+      <button type="button" data-view="overview" aria-pressed="false" disabled>Overhead</button>
       <span class="spacer"></span>
-      <button type="button" data-zoom="out" class="icon" aria-label="Zoom out">−</button>
-      <button type="button" data-zoom="in" class="icon" aria-label="Zoom in">+</button>
-      <button type="button" id="reset">Reset</button>
+      <button type="button" data-zoom="out" class="icon" aria-label="Zoom out" disabled>−</button>
+      <button type="button" data-zoom="in" class="icon" aria-label="Zoom in" disabled>+</button>
+      <button type="button" id="reset" disabled>Reset</button>
     </div>
     <div class="details">
       <p id="help">Drag to orbit. Pinch, use the zoom buttons, or scroll while focused. Keyboard: arrow keys, +/−, or Home to reset.</p>
-      <p id="scope">Field reference only. No tracking or replay. <a id="guide-link" hidden target="_blank" rel="noopener noreferrer">FIRST field guide</a></p>
-      <p id="viewer-error" hidden>3D view is unavailable in this browser. The FIRST arena guide has field illustrations.</p>
+      <p id="scope">Field reference only, not a replay. <a id="guide-link" href="https://ftc-resources.firstinspires.org/ftc/archive" target="_blank" rel="noopener noreferrer">FIRST field guide</a></p>
     </div>
   </main>
 </body>

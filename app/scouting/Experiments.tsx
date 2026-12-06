@@ -6,23 +6,28 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 const experiments: { title: string; description: string; href: Href }[] = [
   {
-    title: 'Browse events',
-    description: 'Filter the event calendar and open an event to see its teams and matches.',
+    title: 'Event calendar',
+    description: 'Schedules, teams, and match results.',
     href: '/analytics/events/allevents',
   },
   {
-    title: 'Try a sample event',
-    description: 'Open China Shanghai #2 Qualifier to try the field viewer and jump into ScoutSheet. The field is a schematic, not robot tracking.',
+    title: 'Example event: Shanghai #2',
+    description: '2026 qualifier with match results and a field schematic.',
     href: { pathname: '/analytics/events/[eventCode]', params: { eventCode: 'CNSHQ2', year: '2026' } },
   },
   {
-    title: 'Open Match Watch',
-    description: 'Follow match updates while the tab is open. This preview does not send background push notifications.',
+    title: 'ScoutSheet',
+    description: 'Rank alliance partners and save an event shortlist.',
+    href: '/scouting/ScoutSheet',
+  },
+  {
+    title: 'Match Watch',
+    description: 'Follow match updates while this tab is open.',
     href: '/scouting/MatchWatch',
   },
   {
-    title: 'Try Draft Rewind',
-    description: 'Re-rank an event as of a qualifying match and compare hypothetical picks.',
+    title: 'Draft Rewind',
+    description: 'Replay the qualification results used to rank a draft board.',
     href: { pathname: '/scouting/DraftRewind', params: { eventCode: 'CNSHQ2', season: '2026' } },
   },
 ];
@@ -34,7 +39,7 @@ export default function Experiments() {
     <View style={styles.content}>
       <PageHeader
         title="Scouting experiments"
-        subtitle="Try new scouting tools on the ARES preview site."
+        subtitle="Quick links for the preview site."
       />
 
       <View style={[styles.list, { borderTopColor: t.c.hairline }]}>
@@ -42,10 +47,10 @@ export default function Experiments() {
           <Link key={title} href={href} asChild>
             <Pressable
               accessibilityRole="link"
-              style={({ pressed }) => [
+              style={({ hovered, pressed }: { hovered?: boolean; pressed?: boolean }) => [
                 styles.row,
                 { borderBottomColor: t.c.hairline },
-                pressed && { backgroundColor: t.c.rowHover },
+                (hovered || pressed) && { backgroundColor: t.c.rowHover },
               ]}
             >
               <View style={styles.rowCopy}>
@@ -62,12 +67,12 @@ export default function Experiments() {
 }
 
 const styles = StyleSheet.create({
-  content: { width: '100%', maxWidth: 720, alignSelf: 'center' },
+  content: { width: '100%', maxWidth: 720 },
   list: { borderTopWidth: StyleSheet.hairlineWidth },
   row: {
-    minHeight: 64,
-    paddingHorizontal: 8,
-    paddingVertical: 12,
+    minHeight: 56,
+    paddingHorizontal: 4,
+    paddingVertical: 9,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,

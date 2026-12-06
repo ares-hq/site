@@ -21,7 +21,7 @@ const Scouting = ({ close, isMobile }: ScoutingProps) => {
   const pathname = usePathname();
   const t = useTheme();
   const scoutSheetActive = pathname === '/scouting/ScoutSheet';
-  const experimentsActive = pathname === '/scouting/Experiments';
+  const watchActive = pathname === '/scouting/MatchWatch';
 
   const handleNavigate = (href: Href) => {
     router.push(href);
@@ -39,10 +39,10 @@ const Scouting = ({ close, isMobile }: ScoutingProps) => {
         onPress={() => handleNavigate('/scouting/ScoutSheet')}
       />
       <SidebarItem
-        label="Experiments"
-        icon={<View style={styles.teamIcons}><Feather name="compass" size={18} color={experimentsActive ? t.c.accent : t.c.text} /></View>}
-        active={experimentsActive}
-        onPress={() => handleNavigate('/scouting/Experiments')}
+        label="Match Watch"
+        icon={<View style={styles.teamIcons}><Feather name="activity" size={18} color={watchActive ? t.c.accent : t.c.text} /></View>}
+        active={watchActive}
+        onPress={() => handleNavigate('/scouting/MatchWatch')}
       />
     </View>
   );

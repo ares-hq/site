@@ -3,6 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // No position or scoring data is loaded. Season assets are fetched only for this viewer.
 const params = new URLSearchParams(location.search);
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.2';
 if (params.get('theme') === 'dark' ||
     (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) {
   document.documentElement.classList.add('dark');
@@ -131,51 +132,86 @@ const seasonSelect = document.querySelector('#season-select');
 const title = document.querySelector('#scene-title');
 const subtitle = document.querySelector('#scene-subtitle');
 const guideLink = document.querySelector('#guide-link');
-const sceneError = document.querySelector('#viewer-error');
+const fieldState = document.querySelector('#field-state');
+const sceneStatus = document.querySelector('#viewer-status');
+const retryField = document.querySelector('#retry-field');
+const reloadField = document.querySelector('#reload-field');
 const geometry = { face, rect, box, bar, hollowCup, palette };
-const supported = new Set([2019,2020,2021,2022,2023,2024,2025,2026]);
+const gameNames = {
+  2019: 'Skystone', 2020: 'Ultimate Goal', 2021: 'Freight Frenzy', 2022: 'Power Play',
+  2023: 'Centerstage', 2024: 'Into the Deep', 2025: 'Decode', 2026: 'BioBuzz',
+};
+const defaultFieldGuide = guideLink.href;
+const supported = new Set(Object.keys(gameNames).map(Number));
 const requestedYear = Number(params.get('year'));
 const initialYear = supported.has(requestedYear) ? requestedYear : 2026;
 let loadId = 0;
+let retryNumber = 0;
+let requestedScene = initialYear;
 
-async function selectSeason(year, updateUrl = false) {
+function getSeasonModule(year, retry) {
+  // Cache the matched release normally. Explicit Retry uses a new URL because
+  // a browser may remember a failed dynamic import for this document.
+  const src = new URL(year <= 2022 ? './seasons-early.js' : './seasons-later.js', import.meta.url);
+  src.searchParams.set('v', release);
+  if (retry) src.searchParams.set('retry', String(retry));
+  let timeout;
+  const deadline = new Promise((_, reject) => {
+    timeout = setTimeout(() => reject(new Error('Field data request timed out')), 10000);
+  });
+  return Promise.race([import(src.href), deadline]).finally(() => clearTimeout(timeout));
+}
+
+async function selectSeason(year, updateUrl = false, retry = 0) {
   const id = ++loadId;
+  requestedScene = year;
+  const name = gameNames[year];
   seasonSelect.value = String(year);
-  sceneError.hidden = true;
+  document.title = name + ' field · ARES';
+  title.textContent = name + ' field';
+  subtitle.textContent = 'Simplified layout';
+  sceneStatus.textContent = 'Loading field…';
+  fieldState.hidden = false;
+  retryField.hidden = true;
+  reloadField.hidden = true;
+  guideLink.href = defaultFieldGuide;
+  faces.length = 0;
+  delete canvas.dataset.season;
+  canvas.setAttribute('aria-label', 'Loading ' + name + ' field layout.');
   stage.setAttribute('aria-busy', 'true');
+  for (const control of cameraControls) control.disabled = true;
+  schedule();
+  if (updateUrl) {
+    const url = new URL(location.href);
+    url.searchParams.set('year', String(year));
+    history.replaceState(null, '', url);
+  }
   try {
-    // Load only the group being viewed; a later change reuses the browser module cache.
-    const mod = await (year <= 2022 ? import('./seasons-early.js') : import('./seasons-later.js'));
+    const mod = await getSeasonModule(year, retry);
     if (id !== loadId) return;
     const scene = mod.scenes?.[year];
     if (!scene) throw new Error('The field definition was not found');
     faces.length = 0;
     addArena();
     scene.build(geometry);
-    document.title = scene.name + ' field · ARES';
-    title.textContent = scene.name + ' field';
-    subtitle.textContent = scene.period + ' FTC season · Schematic layout';
+    subtitle.textContent = scene.period + ' FTC season · Simplified layout';
     guideLink.href = scene.guide;
-    guideLink.hidden = false;
-    canvas.setAttribute('aria-label', scene.name + ' field schematic. ' + (scene.description || ''));
+    canvas.setAttribute('aria-label', name + ' field schematic. ' + (scene.description || ''));
     canvas.dataset.season = String(year);
+    fieldState.hidden = true;
+    for (const control of cameraControls) control.disabled = false;
     setView('perspective');
-    if (updateUrl) {
-      const url = new URL(location.href);
-      url.searchParams.set('year', String(year));
-      history.replaceState(null, '', url);
-    }
   } catch (error) {
     if (id !== loadId) return;
     console.error('Unable to render the selected FTC field:', error);
     faces.length = 0;
-    title.textContent = String(year) + ' FTC field';
-    subtitle.textContent = 'Schematic unavailable';
+    subtitle.textContent = 'Field unavailable';
     canvas.setAttribute('aria-label', 'Selected field schematic is unavailable.');
     delete canvas.dataset.season;
-    guideLink.hidden = true;
-    sceneError.textContent = 'Could not load this field. Try another season, or reload the viewer.';
-    sceneError.hidden = false;
+    sceneStatus.textContent = 'Could not load this field. Retry, choose another season, or use the field guide.';
+    fieldState.hidden = false;
+    retryField.hidden = false;
+    reloadField.hidden = false;
     schedule();
   } finally {
     if (id === loadId) stage.setAttribute('aria-busy', 'false');
@@ -192,6 +228,8 @@ const viewTag = document.querySelector('#view-tag');
 const dot = (a,b) => a.reduce((sum,v,i) => sum + v*b[i],0);
 const clamp = (n,min,max) => Math.max(min,Math.min(max,n));
 const zoomButtons = [...document.querySelectorAll('[data-zoom]')];
+const resetButton = document.querySelector('#reset');
+const cameraControls = [...viewButtons, ...zoomButtons, resetButton];
 
 function projectAll(width,height) {
   const [cy,sy] = [Math.cos(camera.yaw),Math.sin(camera.yaw)];
@@ -258,9 +296,11 @@ function zoom(factor) {
 }
 
 if (!ctx) {
-  sceneError.hidden = false;
-  for (const button of document.querySelectorAll('button, select')) button.disabled = true;
+  sceneStatus.textContent = 'This browser cannot display the 3D field. Use the field guide for diagrams.';
+  reloadField.hidden = true;
+  for (const control of [...cameraControls, seasonSelect]) control.disabled = true;
 } else {
+  seasonSelect.disabled = false;
   const pointers = new Map();
   let lastPinch = 0;
   const pinchDistance = () => {
@@ -316,7 +356,8 @@ if (!ctx) {
   });
   for (const button of viewButtons) button.addEventListener('click',() => setView(button.dataset.view));
   for (const button of zoomButtons) button.addEventListener('click',() => zoom(button.dataset.zoom==='out' ? 1.16 : .86));
-  document.querySelector('#reset').addEventListener('click',() => setView('perspective'));
+  resetButton.addEventListener('click',() => setView('perspective'));
+  retryField.addEventListener('click', () => selectSeason(requestedScene, false, ++retryNumber));
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(schedule).observe(stage);
   else addEventListener('resize',schedule);
   seasonSelect.addEventListener('change', () => {

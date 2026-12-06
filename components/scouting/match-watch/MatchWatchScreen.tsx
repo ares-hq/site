@@ -5,11 +5,12 @@ import { useTheme } from '@/components/shared/theme';
 import { Card, PageHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
-import { Link, Stack, useLocalSearchParams } from 'expo-router';
+import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { eventOptions, eventWindow, localCalendarDay, validEventCode, EventWindow, WatchEvent, WatchResult } from './model';
 import { useMatchWatch } from './useMatchWatch';
+import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
 
 const api = new ApiClient();
 const PICK_KEY = 'ares:match-watch:v1';
@@ -52,21 +53,27 @@ function sortEvents(a: EventChoice, b: EventChoice) {
 export default function MatchWatchScreen() {
   const t = useTheme();
   const { width } = useWindowDimensions();
+  const router = useRouter();
+  const tab = useTabMatchWatch();
   const params = useLocalSearchParams<{ year?: string; eventCode?: string }>();
   const linkedYear = Number(params.year) as SupportedYear;
   const linkedCode = validEventCode(params.eventCode);
   const startYear = SUPPORTED_YEARS.includes(linkedYear) ? linkedYear : DEFAULT_SEASON;
   const [selection, select] = useState<Selection>({ year: startYear, code: linkedCode });
   const [query, setQuery] = useState('');
+  const [chooserOpen, setChooserOpen] = useState(!linkedCode);
   const [attempt, retry] = useState(0);
   const [index, setIndex] = useState<EventIndex | null>(null);
   const { year, code } = selection;
   const activeIndex = index?.year === year && index.attempt === attempt ? index : null;
 
   useEffect(() => {
-    const previous = linkedCode ? { year: startYear, code: linkedCode } : readSelection();
-    if (previous) select(previous);
-  }, [linkedCode, startYear]);
+    const previous = linkedCode || params.year ? { year: startYear, code: linkedCode } : readSelection();
+    if (previous) {
+      select(previous);
+      setChooserOpen(!previous.code);
+    }
+  }, [linkedCode, params.year, startYear]);
 
   useEffect(() => {
     let active = true;
@@ -101,21 +108,41 @@ export default function MatchWatchScreen() {
     const next = { year, code: event.code };
     select(next);
     setQuery('');
+    setChooserOpen(false);
     remember(next);
+    router.setParams({ year: String(year), eventCode: event.code });
   };
-  const twoColumns = width >= 1050;
+  const showChooser = chooserOpen || (!!activeIndex && !selected);
+  const twoColumns = showChooser && !!selected && width >= 1050;
+  const viewingWatched = selected && tab.state?.target.key === watchKey(year, selected.code);
+
   return (
     <View style={styles.page}>
       <Stack.Screen options={{ title: 'Match Watch' }} />
-      <PageHeader title="Match Watch" subtitle="Official FTC results, newest score first." />
+      <PageHeader
+        title="Match Watch"
+        subtitle="Official FTC results, newest first."
+        right={selected && (
+          <WatchButton label={showChooser ? 'Hide events' : 'Change event'} icon="search" onPress={() => setChooserOpen((open) => !open)} />
+        )}
+      />
+      {tab.state && !viewingWatched && (
+        <View style={[styles.otherWatch, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+          <Text style={[styles.helper, { color: t.c.text }]}>
+            {tab.state.ended ? 'Watch ended: ' : 'Watching in this tab: '}{tab.state.target.event.name}
+          </Text>
+          <WatchButton label="Stop watch" icon="square" onPress={tab.stopWatching} />
+        </View>
+      )}
       <View style={[styles.columns, twoColumns && styles.desktop]}>
-        <Card style={[styles.directory, twoColumns && styles.desktopDirectory]}>
+        {showChooser && <Card style={[styles.directory, twoColumns && styles.desktopDirectory]}>
           <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={(newYear) => {
             if (newYear === year) return;
             const next = { year: newYear, code: null };
             select(next);
             setQuery('');
             remember(next);
+            router.setParams({ year: String(newYear), eventCode: '' });
           }} />
           <Text style={[styles.subheading, { color: t.c.text }]}>Find an event</Text>
           <View style={[styles.search, { backgroundColor: t.c.field, borderColor: t.c.border }]}>
@@ -160,18 +187,13 @@ export default function MatchWatchScreen() {
               })}
             </View>
           )}
-        </Card>
-        <View style={styles.feedColumn}>
-          {selected ? <EventFeed key={`${year}:${selected.code}`} event={selected} year={year} /> : (
-            <Card style={styles.empty}>
-              <Feather name="activity" size={24} color={t.c.accentText} />
-              <Text style={[styles.subheading, { color: t.c.text }]}>Choose an event to watch</Text>
-              <Text style={[styles.helper, { color: t.c.textMuted }]}>
-                {code && activeIndex?.events ? 'That event code isn’t listed for this season. Try another event or year.' : 'Open a recent event for posted scores, or follow an event in progress for updates in this tab.'}
-              </Text>
-            </Card>
-          )}
-        </View>
+        </Card>}
+        {(!showChooser || selected) && <View style={styles.feedColumn}>
+          {selected ? <EventFeed key={watchKey(year, selected.code)} event={selected} year={year} /> : <Loading label="Loading the event…" />}
+        </View>}
+        {code && activeIndex?.events && !selected && (
+          <Text style={[styles.helper, { color: t.c.textMuted }]}>That event code isn’t listed for this season. Try a different event or year.</Text>
+        )}
       </View>
     </View>
   );
@@ -179,12 +201,25 @@ export default function MatchWatchScreen() {
 
 function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) {
   const t = useTheme();
-  const { feed, fetching, following, window, visible, check, setFollowing, dismissUpdate } = useMatchWatch(year, event);
+  const tab = useTabMatchWatch();
+  const key = watchKey(year, event.code);
+  const currentWatch = tab.state?.target.key === key ? tab.state : null;
+  const onWeb = Platform.OS === 'web';
+  const watchRunning = !!currentWatch && !currentWatch.ended;
+  const local = useMatchWatch(year, event, !watchRunning);
+  const watchFeed = currentWatch && (watchRunning || (local.feed.checkedAt === null && !local.feed.failureCount)) ? currentWatch : null;
+  const feed = watchFeed ? {
+    rows: watchFeed.rows, checkedAt: watchFeed.checkedAt, update: watchFeed.update, failureCount: watchFeed.failures,
+  } : local.feed;
+  const fetching = watchRunning ? currentWatch.checking : local.fetching;
+  const check = watchRunning ? tab.refresh : local.check;
+  const dismissUpdate = watchFeed ? tab.dismissUpdate : local.dismissUpdate;
   const [limit, setLimit] = useState(PAGE_SIZE);
-  const liveWindow = window === 'scheduled now';
-  const isFollowing = following && liveWindow && visible && feed.failureCount < 3;
-  const label = liveWindow ? (isFollowing ? 'LIVE WATCH' : 'SCHEDULED NOW')
-    : window === 'past' ? 'EVENT ENDED' : window === 'upcoming' ? 'UPCOMING' : 'DATE UNCONFIRMED';
+  const [asking, setAsking] = useState(false);
+  const liveWindow = local.window === 'scheduled now' && (!onWeb || canWatchInTab(event));
+  const label = liveWindow ? 'Scheduled now'
+    : currentWatch?.ended || local.window === 'past' ? 'Event ended' : local.window === 'upcoming' ? 'Upcoming' : 'Date unconfirmed';
+  const showAlerts = watchRunning && supportsBrowserAlerts();
   const notice = feed.update
     ? [
       feed.update.added > 0 ? `${feed.update.added} new result${feed.update.added === 1 ? '' : 's'}` : null,
@@ -207,13 +242,45 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
       </View>
       <View style={[styles.controls, { borderBottomColor: t.c.border }]}>
         <WatchButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" onPress={() => { void check(); }} disabled={fetching} />
-        {liveWindow && <WatchButton label={following ? 'Pause follow' : 'Follow this event'} icon={following ? 'pause' : 'activity'} onPress={() => setFollowing((on) => !on)} />}
+        {currentWatch ? (
+          <WatchButton label="Stop watch" icon="square" onPress={tab.stopWatching} />
+        ) : liveWindow ? (
+          <WatchButton
+            label={onWeb && tab.state ? 'Watch this instead' : local.following ? 'Pause follow' : 'Follow this event'}
+            icon={local.following ? 'pause' : 'activity'}
+            onPress={() => {
+              if (onWeb) tab.startWatching({ key, year, event }, { rows: local.feed.rows, checkedAt: local.feed.checkedAt });
+              else local.setFollowing((on) => !on);
+            }}
+          />
+        ) : null}
+        {showAlerts && currentWatch.alerts !== 'unavailable' && (
+          <WatchButton
+            label={currentWatch.alerts === 'on' ? 'Turn off browser alerts' : asking ? 'Waiting for browser…' : 'Enable browser alerts'}
+            icon={currentWatch.alerts === 'on' ? 'bell-off' : 'bell'}
+            disabled={asking}
+            onPress={() => {
+              if (currentWatch.alerts === 'on') tab.disableAlerts(key);
+              else {
+                setAsking(true);
+                void enableBrowserAlerts(key).finally(() => setAsking(false));
+              }
+            }}
+          />
+        )}
       </View>
       <Text style={[styles.helper, { color: t.c.textMuted }]} accessibilityLiveRegion="polite">
         {feed.checkedAt === null ? 'Not checked yet' : `Last checked ${new Date(feed.checkedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}
-        {isFollowing ? ' · Checks about every 45 seconds while this tab is visible' : ''}
+        {currentWatch && !currentWatch.ended ? ' · Following in this tab' : local.following && local.visible ? ' · Following while visible' : ''}
       </Text>
-      <Text style={[styles.helper, { color: t.c.textMuted }]}>Posted scores only; no projections. Results can lag behind play on the field.</Text>
+      {onWeb && (liveWindow || currentWatch) && (
+        <Text style={[styles.helper, { color: t.c.textMuted }]}>
+          {currentWatch?.alerts === 'on' ? 'Browser alerts on. ' : ''}
+          {currentWatch?.alerts === 'unavailable' || !supportsBrowserAlerts() ? 'Use on-page updates in this browser. ' : ''}
+          {currentWatch?.ended ? 'This watch has ended. ' : 'Checks about every minute while this tab stays open. Background tabs can be delayed; closing or reloading stops the watch.'}
+        </Text>
+      )}
+      <Text style={[styles.helper, { color: t.c.textMuted }]}>Posted scores only. Results can lag behind play on the field.</Text>
       {feed.failureCount > 0 && (
         <Text accessibilityLiveRegion="polite" style={[styles.callout, { color: t.c.text, backgroundColor: t.c.bgSubtle }]}>
           {feed.checkedAt ? 'Feed delayed. Showing the last scores received.' : 'Couldn’t check for scores. Try Refresh scores.'}
@@ -251,19 +318,20 @@ function ResultRow({ match }: { match: WatchResult }) {
         <Text style={[styles.helper, { color: t.c.textMuted }]}>{time ? `${time} event time · ` : ''}{award}</Text>
       </View>
       <View style={styles.scoreboard}>
-        <Score label="Red" borderColor="#c45358" score={match.red.score} teams={match.red.teams} />
-        <Score label="Blue" borderColor="#4778cc" score={match.blue.score} teams={match.blue.teams} />
+        <Score side="red" score={match.red.score} teams={match.red.teams} />
+        <Score side="blue" score={match.blue.score} teams={match.blue.teams} />
       </View>
     </View>
   );
 }
 
-function Score({ label, borderColor, score, teams }: { label: string; borderColor: string; score: number; teams: number[] }) {
+function Score({ side, score, teams }: { side: 'red' | 'blue'; score: number; teams: number[] }) {
   const t = useTheme();
+  const color = side === 'red' ? (t.isDark ? '#F87171' : '#B91C1C') : (t.isDark ? '#60A5FA' : '#1D4ED8');
   return (
-    <View style={[styles.score, { borderLeftColor: borderColor, backgroundColor: t.c.bgSubtle }]}>
-      <Text style={[styles.helper, { color: t.c.textMuted }]}>{label}</Text>
-      <Text style={[styles.points, { color: t.c.text }]}>{score}</Text>
+    <View style={[styles.score, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
+      <Text style={[t.font.caption, { color: t.c.textMuted }]}>{side === 'red' ? 'Red' : 'Blue'}</Text>
+      <Text style={[styles.points, { color }]}>{score}</Text>
       {!!teams.length && <Text style={[styles.helper, { color: t.c.textMuted }]}>{teams.join(' · ')}</Text>}
     </View>
   );
@@ -284,13 +352,14 @@ function WatchButton({ label, icon, onPress, disabled = false }: { label: string
 }
 
 const styles = StyleSheet.create({
-  page: { gap: 12, width: '100%', maxWidth: 1560, alignSelf: 'center', paddingBottom: 24 },
+  page: { gap: 12, width: '100%', maxWidth: 1120, alignSelf: 'center', paddingBottom: 24 },
   columns: { flexDirection: 'column', gap: 14, width: '100%' },
   desktop: { flexDirection: 'row', alignItems: 'flex-start' },
   directory: { gap: 10, minWidth: 0 },
   desktopDirectory: { width: '34%', maxWidth: 420 },
   feedColumn: { flex: 1, minWidth: 0 },
   feed: { gap: 10 },
+  otherWatch: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 6, borderWidth: 1, borderRadius: 10, padding: 8 },
   empty: { alignItems: 'flex-start', gap: 8, paddingVertical: 20 },
   heading: { fontSize: 22, lineHeight: 26, fontWeight: '800' },
   subheading: { fontSize: 16, fontWeight: '800' },
@@ -301,13 +370,13 @@ const styles = StyleSheet.create({
   input: { flex: 1, minWidth: 0, minHeight: 40, fontSize: 14 },
   options: { gap: 6 },
   option: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, padding: 9, borderWidth: 1, borderRadius: 9 },
-  liveLabel: { fontSize: 10, fontWeight: '800', letterSpacing: 0.8 },
+  liveLabel: { fontSize: 12, fontWeight: '600' },
   button: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 40, gap: 7, borderRadius: 9, borderWidth: 1, paddingVertical: 7, paddingHorizontal: 10 },
   callout: { fontSize: 13, lineHeight: 19, padding: 10, borderRadius: 8 },
   update: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 8, borderWidth: 1 },
   result: { borderTopWidth: 1, paddingVertical: 10, gap: 7 },
   resultHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 5 },
   scoreboard: { flexDirection: 'row', gap: 8 },
-  score: { minWidth: 0, flex: 1, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 8, borderLeftWidth: 3 },
+  score: { minWidth: 0, flex: 1, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   points: { fontSize: 24, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });

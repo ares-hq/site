@@ -5,8 +5,8 @@ import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
-import InlineMatchWatch from '@/components/scouting/match-watch/InlineMatchWatch';
 import EventTrends from '@/components/graphs/eventTrends';
+import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableRow, TableShell } from '@/components/shared/Table';
@@ -289,30 +289,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         }
       />
 
-      {activeEventCode && (
-        <View style={styles.eventActions}>
-          <EventAction
-            label="Scout this event"
-            icon="clipboard"
-            href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
-          />
-          <EventAction
-            label="Match Watch"
-            icon="activity"
-            href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
-          />
-          {canRewind && (
-            <EventAction
-              label="Draft Rewind"
-              icon="rewind"
-              href={{ pathname: '/scouting/DraftRewind', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
-            />
-          )}
-        </View>
-      )}
-
-      {activeEventCode && <InlineMatchWatch key={`${seasonYear}:${activeEventCode}`} season={seasonYear} code={activeEventCode} />}
-
       <View style={styles.statRow}>
         <StatCard title="Teams" value={metrics.teamCount} icon="users" />
         <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
@@ -320,8 +296,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />
         <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
       </View>
-
-      <FieldPreview key={seasonYear} seasonYear={seasonYear} />
 
       <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
@@ -338,7 +312,18 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         </CollapsibleSection>
       )}
 
+      <FieldPreview key={seasonYear} seasonYear={seasonYear} />
+
       <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
+        {activeEventCode && (
+          <View style={styles.sectionActions}>
+            <EventAction
+              label="ScoutSheet"
+              icon="clipboard"
+              href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
+            />
+          </View>
+        )}
         <TableShell
           footer={
             sortedRows.length > 0 ? (
@@ -405,6 +390,22 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       </CollapsibleSection>
 
       <CollapsibleSection title="Match Results" count={eventInfo.matches.length} storageKey="event-matches">
+        {activeEventCode && (
+          <View style={styles.sectionActions}>
+            <EventAction
+              label="Match Watch"
+              icon="activity"
+              href={{ pathname: '/scouting/MatchWatch', params: { eventCode: activeEventCode, year: String(seasonYear) } }}
+            />
+            {canRewind && (
+              <EventAction
+                label="Draft Rewind"
+                icon="rewind"
+                href={{ pathname: '/scouting/DraftRewind', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
+              />
+            )}
+          </View>
+        )}
         <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
       </CollapsibleSection>
     </View>
@@ -430,19 +431,21 @@ function EventAction({
     <Link href={href} asChild>
       <Pressable
         accessibilityRole="link"
+        accessibilityLabel={label}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
-        style={({ pressed }) => [
-          styles.scoutLink,
+        style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+          styles.actionLink,
+          webTransition(),
           {
-            borderColor: focused ? t.c.accent : t.c.border,
-            backgroundColor: focused ? t.c.accentSoft : t.c.bgSubtle,
+            borderColor: focused || hovered ? t.c.accent : t.c.border,
+            backgroundColor: focused || hovered ? t.c.surfaceHover : t.c.surface,
             opacity: pressed ? 0.75 : 1,
           },
         ]}
       >
-        <Feather name={icon} size={14} color={t.c.accentText} />
-        <Text style={[styles.scoutLabel, { color: t.c.accentText }]}>{label}</Text>
+        <Feather name={icon} size={14} color={t.c.textMuted} />
+        <Text style={[t.font.caption, { color: t.c.text }]}>{label}</Text>
       </Pressable>
     </Link>
   );
@@ -488,9 +491,8 @@ function OprCard({
 
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  eventActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 4, marginBottom: 12 },
-  scoutLink: { minHeight: 44, paddingHorizontal: 10, borderRadius: 10, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  scoutLabel: { fontSize: 12, fontWeight: '600' },
+  sectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  actionLink: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },

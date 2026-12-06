@@ -28,6 +28,7 @@ function buildPreview() {
   const output = join(ROOT, 'dist');
   const build = spawnSync(process.execPath, [expo, 'export', '--platform', 'web', '--output-dir', output], {
     cwd: ROOT,
+    env: { ...process.env, ARES_PREVIEW_ASSETS: '1' },
     stdio: 'inherit',
   });
   if (build.error) throw build.error;

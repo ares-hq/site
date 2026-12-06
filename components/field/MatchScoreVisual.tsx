@@ -1,7 +1,7 @@
 import { useTheme } from '@/components/shared/theme';
-import { Card } from '@/components/shared/ui';
+import { Chip } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { junctionCoordinate, scoreVisualData, type AllianceColor, type Piece } from './matchScoreVisualData';
 
@@ -9,7 +9,6 @@ type Snapshot = 'auto' | 'driver';
 type Props = { rawScore: unknown; season: number };
 
 const titleCase = (label: AllianceColor) => label === 'red' ? 'Red' : 'Blue';
-const formatScore = (value: number | null) => value == null ? '—' : String(value);
 
 function stackLabel(stack: Piece[]) {
   return stack.length ? stack.map((piece) => `${titleCase(piece.color)} ${piece.kind}`).join(', ') : 'no pieces recorded';
@@ -18,86 +17,35 @@ function stackLabel(stack: Piece[]) {
 export default function MatchScoreVisual({ rawScore, season }: Props) {
   const t = useTheme();
   const data = useMemo(() => scoreVisualData(rawScore, season), [rawScore, season]);
+  const [open, setOpen] = useState(false);
   const [phase, setPhase] = useState<Snapshot>('driver');
   const [selected, setSelected] = useState<{ row: number; column: number } | null>(null);
   const red = t.isDark ? '#FCA5A5' : '#B91C1C';
   const blue = t.isDark ? '#93C5FD' : '#1D4ED8';
   const pieceColor = (color: AllianceColor) => color === 'red' ? red : blue;
-  useEffect(() => {
-    setPhase('driver');
-    setSelected(null);
-  }, [rawScore, season]);
-  if (!data) return (
-    <Text style={[styles.hint, { color: t.c.textMuted }]}>
-      Score detail isn’t available for this match.
-    </Text>
-  );
-
+  if (!data || (!data.auto && !data.driver)) return null;
   const phaseShown: Snapshot = phase === 'auto' && data.auto || !data.driver ? 'auto' : 'driver';
   const grid = data[phaseShown];
-  const rows = [...data.metrics];
-  const max = Math.max(1, ...rows.flatMap((row) => [Math.abs(row.red ?? 0), Math.abs(row.blue ?? 0)]));
-  const stack = selected == null ? null : grid?.[selected.row]?.[selected.column];
-  const scoreTile = (alliance: AllianceColor) => {
-    const value = data.final[alliance];
-    return (
-      <View style={[styles.tile, { borderColor: t.c.hairline, borderLeftColor: pieceColor(alliance) }]}>
-        <Text style={[styles.label, { color: t.c.textMuted }]}>{titleCase(alliance)} final</Text>
-        <Text accessibilityLabel={`${titleCase(alliance)} final score: ${value ?? 'not reported'}`}
-          style={[styles.final, { color: t.c.text }]}>{formatScore(value)}</Text>
-      </View>
-    );
-  };
+  if (!grid) return null;
+  const stack = selected == null ? null : grid[selected.row]?.[selected.column];
 
   return (
-    <Card style={styles.card}>
-      <Text accessibilityRole="header" style={[styles.heading, { color: t.c.text }]}>How the match scored</Text>
-      <View style={styles.scoreboard}>{scoreTile('red')}{scoreTile('blue')}</View>
-      {!!rows.length && (
-        <View style={styles.comparison}>
-          {rows.map((row) => (
-            <View key={row.label} style={[styles.metric, { borderColor: t.c.hairline }]}>
-              <Text style={[styles.metricLabel, { color: t.c.textMuted }]}>{row.label}</Text>
-              <View style={styles.scoreboard}>
-                {(['red', 'blue'] as const).map((side) => {
-                  const value = row[side];
-                  const fill = value == null ? 0 : Math.min(100, 100 * Math.abs(value) / max);
-                  return (
-                    <View key={side} style={styles.metricSide}>
-                      <Text accessibilityLabel={`${titleCase(side)} ${row.label}: ${value ?? 'not reported'}`}
-                        style={[styles.metricValue, { color: pieceColor(side) }]}>{formatScore(value)}</Text>
-                      <View aria-hidden style={[styles.track, { backgroundColor: t.c.hairline }]}>
-                        {fill > 0 && <View style={[styles.fill, { width: `${fill}%`, backgroundColor: pieceColor(side) }]} />}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
+    <View>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+        onPress={() => setOpen((previous) => !previous)} style={styles.toggle}>
+        <Text style={[t.font.bodyStrong, { color: t.c.text }]}>Junctions on the field</Text>
+        <Feather name={open ? 'chevron-up' : 'chevron-down'} size={14} color={t.c.textFaint} />
+      </Pressable>
+      {open && (
+        <View style={styles.mapWrap}>
+          {data.auto && data.driver && (
+            <View style={styles.switcher}>
+              <Chip label="After auto" active={phaseShown === 'auto'} onPress={() => { setPhase('auto'); setSelected(null); }} />
+              <Chip label="After driver control" active={phaseShown === 'driver'} onPress={() => { setPhase('driver'); setSelected(null); }} />
             </View>
-          ))}
-        </View>
-      )}
-      <Text style={[styles.hint, { color: t.c.textMuted }]}>
-        Posted score details. A dash means not reported, not zero. Penalties committed aren’t added to that alliance’s score.
-      </Text>
-
-      {grid ? (
-        <View style={[styles.mapWrap, { borderTopColor: t.c.border }]}>
-          <Text accessibilityRole="header" style={[styles.heading, { color: t.c.text }]}>POWERPLAY junctions</Text>
-          <View style={styles.switcher}>
-            {([['auto', 'After auto'], ['driver', 'Driver control']] as const).map(([id, label]) => {
-              const active = id === phaseShown, unavailable = data[id] == null;
-              return (
-                <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: active, disabled: unavailable }}
-                  disabled={unavailable} onPress={() => { setPhase(id); setSelected(null); }}
-                  style={[styles.switch, { borderColor: t.c.border, backgroundColor: active ? t.c.accentSoft : t.c.surface, opacity: unavailable ? 0.55 : 1 }]}>
-                  <Text style={[styles.label, { color: active ? t.c.accentText : t.c.textMuted }]}>{label}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          <Text style={[styles.hint, { color: t.c.textMuted }]}>
-            Audience-side view. A tile shows stack size and the top piece. Select a junction for its full stack.
+          )}
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>
+            {phaseShown === 'auto' ? 'After auto' : 'After driver control'}, viewed from the audience side. Select a junction to see its stack.
           </Text>
           <View style={styles.grid}>
             {grid.map((row, r) => (
@@ -111,7 +59,7 @@ export default function MatchScoreVisual({ rawScore, season }: Props) {
                       accessibilityLabel={`Junction ${coordinate}: ${cell.length} pieces; top ${top ? titleCase(top.color) + ' ' + top.kind : 'empty'}`}
                       style={[styles.cell, {
                         backgroundColor: t.c.bgSubtle, borderColor: active ? t.c.accent : t.c.border,
-                        borderBottomColor: top ? pieceColor(top.color) : t.c.border, borderBottomWidth: top ? 3 : 1,
+
                       }]}
                       onPress={() => setSelected({ row: r, column: c })}>
                       <Text style={[styles.coordinate, { color: t.c.textMuted }]}>{coordinate}</Text>
@@ -132,35 +80,18 @@ export default function MatchScoreVisual({ rawScore, season }: Props) {
               {junctionCoordinate(selected.row, selected.column)} (bottom to top): {stackLabel(stack)}.
             </Text>
           ) : null}
-          <Text style={[styles.hint, { color: t.c.textMuted }]}>Only scored junction pieces are shown, not terminals, robot locations, or movement.</Text>
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>Posted junction scores only. Does not show robot positions or movement.</Text>
         </View>
-      ) : (
-        <Text style={[styles.hint, { color: t.c.textMuted }]}>
-          This score record doesn’t include a verified junction map. The bars show points, not positions.
-        </Text>
       )}
-    </Card>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { gap: 9 },
-  heading: { fontSize: 15, fontWeight: '700' },
+  toggle: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', minHeight: 44, paddingHorizontal: 12 },
+  mapWrap: { paddingHorizontal: 12, paddingBottom: 10, gap: 8 },
   hint: { fontSize: 12, lineHeight: 17 },
-  scoreboard: { flexDirection: 'row', gap: 10 },
-  tile: { flex: 1, minWidth: 0, padding: 8, borderWidth: 1, borderLeftWidth: 3, borderRadius: 7 },
-  label: { fontWeight: '600', fontSize: 12 },
-  final: { fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  comparison: { gap: 3 },
-  metric: { borderBottomWidth: 1, paddingBottom: 4, gap: 2 },
-  metricLabel: { fontSize: 12, fontWeight: '600' },
-  metricSide: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  metricValue: { minWidth: 31, fontWeight: '700', fontSize: 12, fontVariant: ['tabular-nums'] },
-  track: { height: 4, flex: 1, minWidth: 0, borderRadius: 2, overflow: 'hidden' },
-  fill: { height: 4, borderRadius: 2 },
-  mapWrap: { borderTopWidth: 1, paddingTop: 8, gap: 7 },
   switcher: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  switch: { borderWidth: 1, borderRadius: 7, paddingHorizontal: 10, minHeight: 40, justifyContent: 'center' },
   grid: { maxWidth: 360, width: '100%', gap: 4 },
   gridRow: { width: '100%', flexDirection: 'row', gap: 4 },
   cell: { flex: 1, minWidth: 0, minHeight: 43, justifyContent: 'center', alignItems: 'center', borderWidth: 1, borderRadius: 6 },

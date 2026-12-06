@@ -6,6 +6,7 @@ import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'r
 
 interface MatchScoreBreakdownProps {
   match: MatchInfo;
+  seasonYear?: number;
   matchScoreDetails: any;
   loadingScores: boolean;
 }
@@ -18,6 +19,7 @@ const ALLIANCE = {
 
 export default function MatchScoreBreakdown({
   match,
+  seasonYear,
   matchScoreDetails,
   loadingScores,
 }: MatchScoreBreakdownProps) {
@@ -47,21 +49,11 @@ export default function MatchScoreBreakdown({
     });
   };
 
-  // Get data for both alliances
-  let redData, blueData;
-  if (matchScoreDetails?.alliances && matchScoreDetails.alliances.length >= 2) {
-    // API response has alliances array: [0] = blue, [1] = red
-    redData = matchScoreDetails.alliances[1] || {};
-    blueData = matchScoreDetails.alliances[0] || {};
-  } else {
-    // Fallback to match object directly
-    redData = match.redAlliance || {};
-    blueData = match.blueAlliance || {};
-  }
-
-  // Ensure data objects exist to prevent undefined errors
-  redData = redData || {};
-  blueData = blueData || {};
+  const alliances = Array.isArray(matchScoreDetails?.alliances) ? matchScoreDetails.alliances : [];
+  const getAlliance = (side: 'red' | 'blue') =>
+    alliances.find((entry: any) => typeof entry?.alliance === 'string' && entry.alliance.trim().toLowerCase() === side);
+  const redData = getAlliance('red') ?? match.redAlliance ?? {};
+  const blueData = getAlliance('blue') ?? match.blueAlliance ?? {};
 
   // Determine season/year from match date to filter relevant fields
   const getSeasonFromDate = (dateString: string): number => {
@@ -74,7 +66,7 @@ export default function MatchScoreBreakdown({
     return month < 6 ? year - 1 : year;
   };
 
-  const matchSeason = match?.date ? getSeasonFromDate(match.date) : new Date().getFullYear();
+  const matchSeason = seasonYear ?? (match?.date ? getSeasonFromDate(match.date) : new Date().getFullYear());
   
   // Check if this is a practice match
   const isPracticeMatch = match?.matchType?.toUpperCase() === 'PRACTICE';
@@ -330,6 +322,10 @@ export default function MatchScoreBreakdown({
   const categories = getSeasonCategories(matchSeason);
 
   const formatLabel = (key: string): string => {
+    if (key === 'totalPoints') return 'Total points';
+    if (key === 'autoPoints') return 'Autonomous points';
+    if (key === 'dcPoints' || key === 'driverControlledPoints') return 'Driver control points';
+    if (key === 'teleopPoints') return 'TeleOp points';
     return key
       .replace(/([A-Z])/g, ' $1')
       .replace(/^./, str => str.toUpperCase())
@@ -345,7 +341,7 @@ export default function MatchScoreBreakdown({
 
   const formatValue = (value: any, fieldName: string): { display: string | React.ReactNode, color?: string } => {
     if (value === undefined || value === null) {
-      return { display: loadingScores ? '--' : '' };
+      return { display: '—' };
     }
 
     // Handle boolean values with checkmarks
@@ -460,13 +456,11 @@ export default function MatchScoreBreakdown({
 
       // While loading, show all fields for this season/year
       if (loadingScores) return true;
-      // Always show Penalties & Fouls fields, even if no data
-      if (category.title === 'Penalties & Fouls') return true;
       // After loading, only show fields where at least one alliance has data
       return (redValue !== undefined && redValue !== null) || (blueValue !== undefined && blueValue !== null);
     });
 
-    if (fieldsToRender.length === 0 && category.title !== 'Penalties & Fouls') return null;
+    if (fieldsToRender.length === 0) return null;
 
     const isExpanded = expandedCategories.has(category.title);
     const emphasise = !!category.highlight;

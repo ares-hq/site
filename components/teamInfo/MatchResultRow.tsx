@@ -1,6 +1,5 @@
 import { getCachedMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
-import FieldPreview from '@/components/field/FieldPreview';
 import MatchScoreVisual from '@/components/field/MatchScoreVisual';
 import { webTransition } from '@/components/shared/motion';
 import { TeamPill } from '@/components/shared/Table';
@@ -126,6 +125,8 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
     <View ref={wrapRef} style={!(last && !open) ? { borderBottomWidth: 1, borderBottomColor: t.c.border } : undefined}>
       <Pressable
         onPress={toggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
         style={({ hovered }: any) => [
           styles.row,
           webTransition('background-color'),
@@ -175,12 +176,11 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
               Score breakdown isn&apos;t available for this match.
             </Text>
           ) : (
-            <MatchScoreBreakdown match={match} matchScoreDetails={details} loadingScores={loadingDetails} />
+            <MatchScoreBreakdown match={match} seasonYear={seasonYear} matchScoreDetails={details} loadingScores={loadingDetails} />
           )}
-          {eventCode && !loadingDetails && details != null && level !== 'practice' && (
+          {seasonYear === 2022 && eventCode && !loadingDetails && details != null && level !== 'practice' && (
             <MatchScoreVisual rawScore={details} season={seasonYear} />
           )}
-          <FieldPreview seasonYear={seasonYear} variant="matchLink" />
         </View>
       )}
     </View>
