@@ -1,7 +1,8 @@
-// Match view protocol v1. No robot poses, paths, or unverified item positions.
+// Match view and event heat protocol v1. No robot poses, paths, or unverified item positions.
 export const OVERLAY = 'ares:field-overlay:v1';
 export const READY = 'ares:field-ready:v1';
 export const APPLIED = 'ares:field-overlay-applied:v1';
+export const HEIGHT = 'ares:field-height:v1';
 
 const areaAnchors = {
   2019: { foundation:[0,12,-52],skybridge:[0,25,0],quarry:[0,7,48] },
@@ -13,6 +14,49 @@ const areaAnchors = {
   2025: { goal:[0,31,-64],target:[0,28,-64],ramp:[61,21,-28],depot:[50,8,56] },
   2026: { hive:[0,53,0],flower:[-63,24,-24],'loading-zone':[0,9,60],garden:[58,8,-55] },
 };
+
+// Floor projections of the actual scoring mechanisms in the ARES schematics.
+// Paired mechanisms require a side; genuinely shared mechanisms may use either
+// side. Omit ambiguous objects (e.g. movable Wobble goals or aggregate Flowers).
+const heatCenters = {
+  2019: { foundation:{blue:[-14,-51.5],red:[14,-51.5]} },
+  2020: {
+    'tower-goal':{blue:[-36,-71],red:[36,-71]},
+    'power-shot':{blue:[-12,-71],red:[12,-71]},
+  },
+  2021: {
+    'shipping-hub':{blue:[-24,12],red:[24,12]}, 'shared-hub':{shared:[0,-48]},
+    carousel:{blue:[-69,69],red:[69,69]}, 'storage-unit':{blue:[-36,60],red:[36,60]},
+  },
+  2023: {
+    backdrop:{blue:[-36,-65],red:[36,-65]},
+    backstage:{blue:[-43,-59],red:[43,-59]},
+  },
+  2024: {
+    basket:{blue:[-66,-66],red:[66,66]}, 'net-zone':{blue:[-62,-62],red:[62,62]},
+    chamber:{blue:[0,-14],red:[0,14]}, submersible:{blue:[0,-14],red:[0,14]},
+  },
+  2025: {
+    goal:{blue:[-61,-61],red:[61,-61]}, ramp:{blue:[-68,-26],red:[68,-26]},
+  },
+  2026: {
+    hive:{red:[-12,0],blue:[12,0]}, garden:{red:[-60,70],blue:[60,-70]},
+    'flower-red':{shared:[-69,24]}, 'flower-scoring':{shared:[-24,-69]},
+    'flower-blue':{shared:[69,-24]}, 'flower-audience':{shared:[24,69]},
+  },
+};
+
+const heatPhases = {
+  autonomous:{ label:'Auto', rgb:[230,130,22] },
+  driver:{ label:'TeleOp', rgb:[24,167,98] },
+  endgame:{ label:'Endgame', rgb:[219,66,69] },
+};
+const MAX_HEAT_AREAS = 66;
+const MAX_HEAT_INTENSITY = 1e8;
+const HEAT_EDGE = 71;
+const HEAT_CELLS = 25;
+const HEAT_FLOOR = .34;
+const HEAT_HEIGHT = 9.5;
 
 const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
 const isAlliance = color => color === 'red' || color === 'blue';
@@ -113,6 +157,114 @@ export function validateOverlay(raw, expectedSeason) {
   const flowers = expectedSeason === 2026 ? normalizeFlowers(raw.flowers) : [];
   const classifier = expectedSeason === 2025 ? normalizeClassifier(raw.classifier) : null;
   return {season:expectedSeason,matchLabel:str(raw.matchLabel,48),phase,junctions,areas,flowers,classifier};
+}
+
+export function validateHeatOverlay(raw, expectedSeason) {
+  if (!isObject(raw) || raw.type !== OVERLAY || raw.context !== 'heat' ||
+      raw.season !== expectedSeason || !Object.hasOwn(areaAnchors,expectedSeason) || !isObject(raw.heat)) return null;
+  const {phase,unit,sampleCount,areas=[],junctions=[]} = raw.heat;
+  if (typeof phase !== 'string' || !Object.hasOwn(heatPhases,phase) || !units.has(unit) ||
+      !nonnegative(sampleCount,10000) || !Array.isArray(areas) || areas.length > MAX_HEAT_AREAS ||
+      !Array.isArray(junctions) || junctions.length > 25 || (expectedSeason !== 2022 && junctions.length > 0) ||
+      (junctions.length > 0 && unit !== 'count')) return null;
+  const valueOK = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= MAX_HEAT_INTENSITY;
+  const acceptedAreas = [];
+  const acceptedJunctions = [];
+  const areaKeys = new Set();
+  const junctionKeys = new Set();
+  for (const item of areas) {
+    if (!isObject(item) || typeof item.fieldArea !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(item.fieldArea) ||
+        (item.side !== undefined && !isAlliance(item.side)) || !valueOK(item.value)) return null;
+    const key = item.fieldArea + ':' + (item.side ?? '');
+    if (areaKeys.has(key)) return null;
+    areaKeys.add(key);
+    acceptedAreas.push({fieldArea:item.fieldArea,side:item.side,value:item.value});
+  }
+  for (const item of junctions) {
+    if (!isObject(item) || !nonnegative(item.row,4) || !nonnegative(item.col,4) || !valueOK(item.value)) return null;
+    const key = item.row*5 + item.col;
+    if (junctionKeys.has(key)) return null;
+    junctionKeys.add(key);
+    acceptedJunctions.push({row:item.row,col:item.col,value:item.value});
+  }
+  return {season:expectedSeason,phase,unit,sampleCount,areas:acceptedAreas,junctions:acceptedJunctions,tone:heatPhases[phase]};
+}
+
+function floorPoint(point) {
+  return Array.isArray(point) && point.length === 2 &&
+    point.every(value => Number.isFinite(value) && Math.abs(value) <= HEAT_EDGE) ? point : null;
+}
+
+export function heatSources(heat, sceneAnchors = {}) {
+  const byCoordinate = new Map();
+  let mappedAreaCount = 0;
+  const add = (point,value,sigma) => {
+    if (!point || !value) return;
+    const [x,z] = point;
+    const key = x + ':' + z;
+    const existing = byCoordinate.get(key);
+    // Several published measurements may describe a mechanism. The upstream
+    // view groups them already; still avoid accidentally stacking duplicates.
+    if (!existing || existing.value < value) byCoordinate.set(key,{x,z,value,sigma});
+  };
+  for (const entry of heat.areas) {
+    const fallback = heatCenters[heat.season] ?? {};
+    const site = Object.hasOwn(sceneAnchors,entry.fieldArea) ? sceneAnchors[entry.fieldArea] :
+      Object.hasOwn(fallback,entry.fieldArea) ? fallback[entry.fieldArea] : null;
+    if (!isObject(site)) continue;
+    const point = floorPoint(site[entry.side ?? 'shared'] ?? site.shared);
+    if (!point) continue;
+    mappedAreaCount++;
+    add(point,entry.value,15);
+  }
+  for (const entry of heat.junctions) {
+    add([(entry.col-2)*24,(entry.row-2)*24],entry.value,8.5);
+  }
+  return {sources:[...byCoordinate.values()],mappedAreaCount};
+}
+
+export function buildHeatOverlay(g, heat, sceneAnchors) {
+  const {sources,mappedAreaCount} = heatSources(heat,sceneAnchors);
+  const base = {mode:'none',mappedAreaCount,meshFaces:0};
+  if (!sources.length || !heat.sampleCount) return base;
+
+  const count = HEAT_CELLS + 1;
+  const grid = [];
+  let max = 0;
+  // Each vertex has a bounded kernel over a verified scoring-area center.
+  // Elevation is a relative drawing dimension, not physical activity or height.
+  for (let j=0; j<count; j++) {
+    const z = -HEAT_EDGE + 2*HEAT_EDGE*j/HEAT_CELLS;
+    for (let i=0; i<count; i++) {
+      const x = -HEAT_EDGE + 2*HEAT_EDGE*i/HEAT_CELLS;
+      let density = 0;
+      for (const source of sources) {
+        const distance = (x-source.x)**2 + (z-source.z)**2;
+        const variance = source.sigma**2;
+        if (distance < 9*variance) density += source.value * Math.exp(-distance/(2*variance));
+      }
+      grid.push({x,z,density});
+      max = Math.max(max,density);
+    }
+  }
+  if (!(max > 0)) return base;
+  const vertices = grid.map(({x,z,density}) => {
+    const t = Math.max(0,(density/max-.035)/.965);
+    return {point:[x,HEAT_FLOOR+HEAT_HEIGHT*t,z],alpha:.8*t**.7};
+  });
+  let meshFaces = 0;
+  function triangle(a,b,c) {
+    const v = [vertices[a],vertices[b],vertices[c]];
+    if (v.every(vertex => vertex.alpha === 0)) return;
+    g.heatFace(v.map(vertex => vertex.point),v.map(vertex => vertex.alpha),heat.tone.rgb);
+    meshFaces++;
+  }
+  for (let j=0; j<HEAT_CELLS; j++) for (let i=0; i<HEAT_CELLS; i++) {
+    const a=j*count+i,b=a+1,c=a+count,d=c+1;
+    if ((i+j)%2) { triangle(a,b,c); triangle(b,d,c); }
+    else { triangle(a,b,d); triangle(a,d,c); }
+  }
+  return {mode:meshFaces ? 'heat' : 'none',mappedAreaCount,meshFaces};
 }
 
 const powerGrid = ['GLGLG','LMHML','GHGHG','LMHML','GLGLG'];

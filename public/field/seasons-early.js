@@ -68,6 +68,31 @@ function torus(g,x,z,y,r,opening,h,colors,sides=13) {
   }
 }
 
+function groundJunction(g,x,z) {
+  // Traditional Part 2 §4.3: 6 in. disk, 4.25 in. recess, 0.47 in. deep.
+  const bottom=.05;
+  const rim=bottom+.47;
+  torus(g,x,z,bottom,3,2.125,.47,charcoal,12);
+  g.face(radial(x,z,2.125,bottom+.001,12),charcoal[2]);
+}
+
+function poleJunction(g,x,z,top) {
+  // Appendix C identifies the spring mount and the cap. Only the 1 in.
+  // shaft and overall heights are used as nominal dimensions here.
+  cylinder(g,x,z,.04,1.78,1.60,.47,charcoal,9);
+  cylinder(g,x,z,.49,.72,.72,1.36,wireGray,8);
+  for(const y of [.65,.98,1.31,1.64]){
+    cylinder(g,x,z,y,.85,.85,.095,tubeGray,8);
+  }
+  cylinder(g,x,z,1.81,.5,.50,top-2.31,goldRail,8);
+  cylinder(g,x,z,top-.50,.58,.54,.50,goldRail,8);
+}
+
+function coneStack(g,x,z,colors) {
+  // A real five-cone pre-match stack; the nested skirts are illustrative.
+  for(let i=0;i<5;i++) cylinder(g,x,z,.06+i*1.05,2.1,1.13,4.5,colors,10);
+}
+
 function skystone(g){
   sideStations(g,-71,47);
   outline(g,-94,49,-77,71,redTape);
@@ -187,15 +212,12 @@ function powerplay(g){
   // Official AndyMark Field Setup Guide, Part 6: 25 locations on tile intersections.
   // G / L / M / H = 9 ground, 8 low, 4 medium, 4 high, respectively.
   const grid=['GLGLG','LMHML','GHGHG','LMHML','GLGLG'];
-  const heights={G:.62,L:13.5,M:23.5,H:33.5};
+  const heights={L:13.5,M:23.5,H:33.5};
   for(let ix=0;ix<5;ix++) for(let iz=0;iz<5;iz++){
     const x=(ix-2)*24,z=(iz-2)*24;
     const type=grid[iz][ix];
-    cylinder(g,x,z,.04,type==='G'?2.65:1.78,type==='G'?2.5:1.60,.5,charcoal,8);
-    if(type!=='G'){
-      cylinder(g,x,z,.54,.5,.50,heights[type]-.54,goldRail,6);
-      cylinder(g,x,z,heights[type]-.8,.63,.63,.8,goldRail,6);
-    }
+    if(type==='G') groundJunction(g,x,z);
+    else poleJunction(g,x,z,heights[type]);
   }
   for(const [x,z,color] of [[-1,-1,redTape],[1,-1,blueTape],[-1,1,blueTape],[1,1,redTape]]){
     tape(g,x*71,z*47,x*47,z*71,color);
@@ -205,10 +227,10 @@ function powerplay(g){
     tape(g,sign*59,0,sign*71,11,color);
     for(const z of [-1,1]){
       tape(g,sign*12,z*71,sign*12,z*47,color);
-      for(let k=0;k<5;k++) cylinder(g,sign*12,z*69,1.05*k,1.95,1.1,2.7,colors,8);
+      coneStack(g,sign*12,z*69,colors);
       cylinder(g,sign*36,z*36,.08,1.8,1.2,3.1,colors,9);
     }
-    for(let i=0;i<4;i++) cylinder(g,sign*76,-9+6*i,.08,2.1,1.13,4.5,colors,8);
+    for(let i=0;i<4;i++) coneStack(g,sign*76,-9+6*i,colors);
   }
 }
 

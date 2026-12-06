@@ -67,6 +67,9 @@ export function SectionHeader({
       {collapsible ? (
         <Pressable
           onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          aria-expanded={!collapsed}
           style={[styles.toggle, webTransition('background-color'), isWeb && ({ cursor: 'pointer' } as any)]}
         >
           {label}

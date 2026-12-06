@@ -58,7 +58,10 @@ function preparedViewer(choose, year = 2019, canDraw = true) {
   const requested = new URL('https://preview.invalid/field/biobuzz?year=' + year);
   const loadLog = [];
   const consoleErrors = [];
+  const standaloneWindow = {};
+  standaloneWindow.parent = standaloneWindow;
   const sandbox = {
+    window: standaloneWindow,
     URL, URLSearchParams, setTimeout, clearTimeout, devicePixelRatio: 1,
     ResizeObserver: class { observe() {} },
     matchMedia: () => ({ matches: false }),

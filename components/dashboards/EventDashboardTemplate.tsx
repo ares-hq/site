@@ -1,11 +1,12 @@
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
-import { getAverageOPRs, getEventistoricalData } from '@/api/dashboardInfo';
+import { getAverageOPRs } from '@/api/dashboardInfo';
 import { getEventData } from '@/api/event-service';
 import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
 import EventMatchWatchModal from '@/components/scouting/match-watch/EventMatchWatchModal';
+import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
 import EventTrends from '@/components/graphs/eventTrends';
 import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
@@ -31,6 +32,11 @@ const GAME_NAMES: Record<SupportedYear, string> = {
   2025: 'Decode',
   2026: 'BioBuzz',
 };
+
+// The season picker doesn't need match, roster or scoring data for other
+// seasons. Open the requested season first; load another only if selected.
+const AVAILABLE_SEASONS = [...SUPPORTED_YEARS].reverse();
+type SeasonAverage = Awaited<ReturnType<typeof getAverageOPRs>>;
 
 type RankRow = {
   teamNumber: number;
@@ -63,11 +69,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
   const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
+  const eventScope = `${seasonYear}:${eventCode ?? ''}`;
   const [eventInfo, setEventInfo] = useState<EventInfo | null>(null);
-  const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [seasonAvg, setSeasonAvg] = useState<{ autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR: number } | null>(null);
+  const [resolvedScope, setResolvedScope] = useState('');
+  const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
+  const loading = eventScope !== resolvedScope;
+  const seasonAvg = average?.year === seasonYear ? average.value : null;
   const [sortKey, setSortKey] = useState<SortKey>('opr');
   const [watchOpen, setWatchOpen] = useState(false);
   useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
@@ -77,50 +84,34 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   }, [eventCode, seasonYear, setPageTitleInfo]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
+    let active = true;
+    void (async () => {
       try {
-        if (!eventCode) return;
-        const historical = await getEventistoricalData(eventCode);
-        if (cancelled) return;
-        const years: SupportedYear[] = [];
-        historical.forEach((d, y) => d !== null && years.push(y as SupportedYear));
-        years.sort((a, b) => b - a);
-        setAvailableYears(years);
-      } catch (err) {
-        console.error('event years:', err);
+        const full = eventCode ? await getEventData(eventCode, seasonYear) : null;
+        if (active) setEventInfo(full?.matches?.length ? full : null);
+      } catch (error) {
+        if (!active) return;
+        console.error('event data:', error);
+        setEventInfo(null);
+      } finally {
+        if (active) setResolvedScope(eventScope);
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [eventCode]);
+    return () => { active = false; };
+  }, [eventCode, eventScope, seasonYear]);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setFailed(false);
-    (async () => {
-      try {
-        const [full, avg] = await Promise.all([getEventData(eventCode, seasonYear), getAverageOPRs(seasonYear)]);
-        if (cancelled) return;
-        if (!full || !full.matches || full.matches.length === 0) {
-          setFailed(true);
-        } else {
-          setEventInfo(full);
-          setSeasonAvg(avg);
-        }
-      } catch (err) {
-        console.error('event data:', err);
-        setFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [eventCode, seasonYear]);
+    if (loading || !eventInfo || average?.year === seasonYear) return;
+    let active = true;
+    // The comparison is supplementary. A slow or unavailable season-average
+    // request must not delay or replace the current event or its results.
+    void getAverageOPRs(seasonYear).then((value) => {
+      if (active) setAverage({ year: seasonYear, value });
+    }).catch((error: unknown) => {
+      if (active) console.warn('season comparison unavailable:', error);
+    });
+    return () => { active = false; };
+  }, [average?.year, eventInfo, loading, seasonYear]);
 
   const metrics = useMemo(() => {
     const matches = eventInfo?.matches ?? [];
@@ -223,7 +214,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     );
   }
 
-  if (failed || !eventInfo) {
+  if (!eventInfo) {
     return (
       <View style={styles.errorWrap}>
         {watchModal}
@@ -239,9 +230,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             onPress={() => setWatchOpen(true)}
           />
         )}
-        {availableYears.length > 0 && (
+        {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} />}
+        {eventCode && (
           <View style={styles.yearChips}>
-            {availableYears.map((y) => (
+            {AVAILABLE_SEASONS.filter((y) => y !== seasonYear).map((y) => (
               <Pressable
                 key={y}
                 onPress={() => router.push(`/analytics/events/${eventCode}?year=${y}` as any)}
@@ -274,10 +266,23 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
         right={
           <View style={styles.headerRight}>
-            <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
-              <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-              <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
-            </View>
+            {activeEventCode && status.label === 'Live' ? (
+              <Pressable accessibilityRole="button" accessibilityLabel="Live" accessibilityHint="Open Match Watch"
+                aria-haspopup="dialog" onPress={() => setWatchOpen(true)}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.statusPill, styles.liveStatus, webTransition(),
+                  { borderColor: status.color, backgroundColor: hovered || pressed ? t.c.surfaceHover : t.c.bgSubtle },
+                ]}>
+                <View style={[styles.statusDot, { backgroundColor: status.color }]} />
+                <Text style={[styles.statusText, { color: status.color }]}>Live</Text>
+                <Feather name="chevron-right" size={12} color={status.color} />
+              </Pressable>
+            ) : (
+              <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
+                <View style={[styles.statusDot, { backgroundColor: status.color }]} />
+                <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+              </View>
+            )}
             <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
               <View style={{ position: 'relative' }}>
                 <Picker
@@ -285,7 +290,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                   onValueChange={(v: SupportedYear) => router.push(`/analytics/events/${eventCode}?year=${v}` as any)}
                   style={styles.pickerHidden}
                 >
-                  {(availableYears.length ? availableYears : [seasonYear]).map((y) => (
+                  {AVAILABLE_SEASONS.map((y) => (
                     <Picker.Item key={y} label={GAME_NAMES[y]} value={y} />
                   ))}
                 </Picker>
@@ -307,6 +312,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
       </View>
 
+      <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
+
       <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
           <OprCard title="Auto" value={metrics.phaseAvg.auto} avg={seasonAvg?.autoOPR} accent={t.isDark ? '#A78BFA' : '#7C3AED'} icon="zap" />
@@ -321,8 +328,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           <EventTrends matches={eventInfo.matches} />
         </CollapsibleSection>
       )}
-
-      <FieldPreview key={seasonYear} seasonYear={seasonYear} />
 
       <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
         {activeEventCode && (
@@ -416,6 +421,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             )}
           </View>
         )}
+        {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} eventName={eventInfo.name} />}
         <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
       </CollapsibleSection>
     </View>
@@ -506,6 +512,7 @@ const styles = StyleSheet.create({
   sectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
   actionLink: { minHeight: 40, paddingHorizontal: 10, borderRadius: 8, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
+  liveStatus: { minHeight: 36 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
   seasonBadge: { borderRadius: 10, borderWidth: 1, overflow: 'hidden' },

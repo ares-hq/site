@@ -33,3 +33,13 @@ Event pages retain the interactive 3D season layout. An expanded match has a sep
 ## Event streams
 
 The event Match Watch dialog uses FIRST's event listing. It embeds only a specific HTTPS YouTube video from the exact event's official stream metadata, and only after the viewer chooses to load the player. An event stream may have ended or may show a replay; it is not necessarily a matched video timestamp. Do not derive a seek position from a match's clock time.
+
+## Event scoring activity
+
+The expandable season field near the event header has an optional scoring heat map. It requests the posted qualification detail feed once on demand. Orange is autonomous, green is driver control, and red is endgame. Heights and color intensity show relative scoring activity within the current phase and unit, not distance, coordinates of moving robots, densities, or driving lanes.
+
+Named mechanisms use the largest reported mean of the selected kind (counts or points) per alliance side when an anchor is known rather than summing potentially overlapping categories. The visible averages show the metric and contributing alliance records. Power Play junctions can use a more spatially specific average: published autonomous stacks, driver additions inferred only where the recorded autonomous stack is a strict prefix of the final stack, and separately documented new endgame beacons. Unverifiable deltas and missing slots do not become zeros. The display shows coverage and leaves an unavailable phase blank instead of interpolating data from another phase.
+
+The refined scene geometry remains an original schematic, not official CAD. This pass referenced [BIOBUZZ arena §§9.6–9.7](https://ftc-resources.firstinspires.org/ftc/archive/2027/game/manual-09#page=7) for the Hive openings and Flower mechanisms and [Power Play traditional manual](https://ftc-resources.firstinspires.org/ftc/archive/2023/game/gm2#page=11) for poles, recessed ground junctions, and the starting storage stacks.
+
+The [DECODE field manual §§9.3/9.7/9.8](https://ftc-resources.firstinspires.org/ftc/archive/2026/game/manual-09) informs the goal mouth, classifier ramp and gate, and Depot tape.

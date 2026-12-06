@@ -145,31 +145,55 @@ function buildIntoTheDeep(g) {
   }
 }
 
+const DECODE_DEPOT = 30; // §9.3: nominal length of white DEPOT tape.
+
 function decodeGoal(g, side, colors) {
-  // DECODE Sec. 9: approximately 27 in. square-corner footprint and a 38.75
-  // in. mouth, with an attached classifier ramp along the side wall.
+  // §9.7 / Figures 9-8–9-9. The mouth (26.5 wide × 18.3 deep) is
+  // smaller than the exterior; a rim spans the area between the two.
   const wall = side * 71;
-  const opening = side * 45;
+  const faceSetback = 27;
+  const innerX = side * (71-faceSetback);
+  const innerZ = -71+faceSetback;
   const top = 38.75;
   const backboard = 54;
-  g.face([[wall,0,-71],[opening,0,-71],[opening,top,-71],[wall,backboard,-71]],colors[2],colors[1]);
-  g.face([[wall,0,-71],[wall,0,-45],[wall,top,-45],[wall,backboard,-71]],colors[0],colors[1]);
-  g.face([[opening,0,-71],[wall,0,-45],[wall,top,-45],[opening,top,-71]],colors[0],colors[1]);
-  g.bar([wall,top,-71],[opening,top,-71],1.25,colors);
-  g.bar([wall,top,-71],[wall,top,-45],1.25,colors);
-  g.bar([wall,top,-45],[opening,top,-71],1.25,colors);
+  const outside = [[wall,top,-71],[innerX,top,-71],[wall,top,innerZ]];
+  const mx = (innerX+wall)/2, mz = (-71+innerZ)/2;
+  const half = 26.5/(2*Math.SQRT2), deep = 18.3/Math.SQRT2;
+  const inside = [[mx+side*deep,top,mz-deep],[mx-side*half,top,mz-half],[mx+side*half,top,mz+half]];
+  // The documented measurements are nominal; move the opening just off the
+  // outer lip so the scaled rim doesn't overlap its own panels at the apex.
+  for(const p of inside){p[0]-=side*.5;p[2]+=.5;}
+  for(let i=0;i<3;i++){
+    const j=(i+1)%3;
+    g.face([outside[i],outside[j],inside[j],inside[i]],colors[1]);
+  }
+  g.face([[wall,0,-71],[innerX,0,-71],[innerX,top,-71],[wall,backboard,-71]],colors[2],colors[1]);
+  g.face([[wall,0,-71],[wall,0,innerZ],[wall,top,innerZ],[wall,backboard,-71]],colors[0],colors[1]);
+  // Split the wall nearest the classifier to leave a visible exit opening
+  // over the ramp rather than drawing an uninterrupted sheet through it.
+  const onFront=(t,y)=>[innerX+(wall-innerX)*t,y,-71+(innerZ+71)*t];
+  const arch = [[0,0],[.63,0],[.63,19],[.65,22],[.71,24],[.79,25],
+    [.87,24],[.93,22],[.95,19],[.95,0],[1,0]];
+  for(let i=1;i<arch.length;i++){
+    const [a,y]=arch[i-1],[b,v]=arch[i];
+    if(a!==b) g.face([onFront(a,y),onFront(b,v),onFront(b,top),onFront(a,top)],colors[0],colors[1]);
+  }
   const ramp = rails(g.palette);
+  const start=innerZ-3;
+  const end=-1;
+  const rampY=z=>18.5+(4.5-18.5)*(z-start)/(end-start);
   for (const x of [side*65,side*71]) {
-    g.bar([x,20,-50],[x,5,-1],1.2,ramp);
-    g.box(x,0,-49,1.35,19,1.35,ramp);
-    g.box(x,0,-22,1.35,11,1.35,ramp);
-    g.box(x,0,-1,1.35,5,1.35,ramp);
+    g.bar([x,18.5,start],[x,4.5,end],1.2,ramp);
+    for(const z of [start+3,-24,end]) g.box(x,0,z,1.35,rampY(z),1.35,ramp);
   }
-  for (const [i,z] of [-48,-42,-36,-30,-24,-18,-12,-6].entries()) {
-    const y = 19.5 - i*1.8;
-    g.bar([side*65,y,z],[side*71,y,z],.65,ramp);
-  }
+  // Continuous track, scoring square at the head and a gate at the foot.
+  g.face([[side*65,18.1,start],[side*71,18.1,start],[side*71,4.1,end],[side*65,4.1,end]],ramp[2]);
+  g.face([[side*65.7,rampY(start),start],[side*70.3,rampY(start),start],
+    [side*70.3,rampY(start+4.6),start+4.6],[side*65.7,rampY(start+4.6),start+4.6]],colors[1]);
   g.box(side*68,3,-1,5.2,2,1.55,colors);
+  const depotMargin=(1-DECODE_DEPOT/(faceSetback*Math.SQRT2))/2;
+  const depot=t=>[innerX+(wall-innerX)*t-side*.9,-71+faceSetback*t+.9];
+  floorPath(g,[depot(depotMargin),depot(1-depotMargin)],WHITE,1);
 }
 
 function buildDecode(g) {
@@ -180,8 +204,6 @@ function buildDecode(g) {
   decodeGoal(g,1,red);
   floorPath(g,[[-71,-71],[0,0],[71,-71]],WHITE);
   floorPath(g,[[-24,71],[0,48],[24,71]],WHITE);
-  floorPath(g,[[-45,-71],[-64,-42]],WHITE);
-  floorPath(g,[[45,-71],[64,-42]],WHITE);
 
   for (const [side, color] of [[-1,red[1]],[1,blue[1]]]) {
     outline(g,side*24,30,side*42,48,color);
@@ -192,6 +214,61 @@ function buildDecode(g) {
   // Motif obelisk sits just outside the goal-side wall. Which face is
   // presented varies by match; no tag/artwork is drawn here.
   horizontalBox(g,[[-5.5,-73],[5.5,-73],[0,-82.5]],23,baseColors);
+}
+
+const flowerSites = {
+  'flower-red':[-69,24],
+  'flower-scoring':[-24,-69],
+  'flower-blue':[69,-24],
+  'flower-audience':[24,69],
+};
+
+function cellShell(g,x,z,y,colors,pose) {
+  // §9.6.2: nominal 20 × 14 in. opening and 12 in. depth.
+  // Chamfers, wall gauge and bowl taper are visually simplified.
+  const lip = [[-8,-7],[8,-7],[10,-4.5],[10,4.5],[8,7],[-8,7],[-10,4.5],[-10,-4.5]];
+  const ring = (dx,dz,up) => lip.map(([a,b]) => pose([x+a*dx,y+up,z+b*dz]));
+  const base=ring(.64,.71,0), bed=ring(.61,.66,.55);
+  const inside=ring(1,1,12), outside=ring(1.032,1.046,12);
+  g.face(base,colors[2]);
+  g.face(bed,colors[2]);
+  for(let i=0;i<lip.length;i++){
+    const j=(i+1)%lip.length;
+    g.face([base[i],base[j],outside[j],outside[i]],colors[i%3]);
+    g.face([outside[i],outside[j],inside[j],inside[i]],colors[1]);
+    g.face([bed[i],bed[j],inside[j],inside[i]],colors[2]);
+  }
+}
+
+function flower(g,x,z,colors,frame) {
+  // §9.7 & Figure 9-12: three rings, four tubes between the upper two,
+  // open retrieval bay, and a backstop opposite the robot access side.
+  const wallX=Math.abs(x)>Math.abs(z)?Math.sign(x):0;
+  const wallZ=wallX===0?Math.sign(z):0;
+  const pose=(u,y,v)=>[x+u*wallZ+v*wallX,y,z-u*wallX+v*wallZ];
+  const annulus=(y,outer,inner,depth)=>{
+    const point=(radius,angle,dy)=>pose(radius*Math.cos(angle),y+dy,radius*Math.sin(angle));
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
+      g.face([point(outer,a,depth),point(outer,b,depth),point(inner,b,depth),point(inner,a,depth)],colors[1]);
+      g.face([point(outer,a,0),point(outer,b,0),point(outer,b,depth),point(outer,a,depth)],colors[0]);
+      g.face([point(inner,a,0),point(inner,b,0),point(inner,b,depth),point(inner,a,depth)],colors[2]);
+    }
+  };
+  annulus(0,2.42,2.79/2,.40);
+  annulus(3.95,2.65,1.4,.48);
+  annulus(20.85,2.78,2, .65);
+  for(const u of [-1.58,1.58]) for(const v of [-1.58,1.58]){
+    g.bar(pose(u,4.43,v),pose(u,20.85,v),.49,frame);
+  }
+  for(const u of [-1.8,1.8]){
+    g.bar(pose(u,.4,2.12),pose(u,4.1,2.12),.63,frame);
+  }
+  for(let i=0;i<6;i++){
+    const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
+    g.face([pose(2.78*Math.cos(a),21.5,2.78*Math.sin(a)),pose(2.78*Math.cos(b),21.5,2.78*Math.sin(b)),
+      pose(2.78*Math.cos(b),22.75,2.78*Math.sin(b)),pose(2.78*Math.cos(a),22.75,2.78*Math.sin(a))],colors[0]);
+  }
 }
 
 function buildBioBuzz(g) {
@@ -205,33 +282,26 @@ function buildBioBuzz(g) {
     g.bar([x,0,-19.475],[x,0,19.475],2.1,frame);
   }
   g.bar([-24.73,pivot,0],[24.73,pivot,0],2.25,frame);
-  for (const [x, colors, inclination] of [[-12,red,-.36],[12,blue,.36]]) {
+  for (const [x, colors, inclination] of [[-12,red,-.51],[12,blue,.51]]) {
     const pitch = ([px,py,pz]) => [
       px,pivot+(py-pivot)*Math.cos(inclination)-pz*Math.sin(inclination),
       (py-pivot)*Math.sin(inclination)+pz*Math.cos(inclination),
     ];
     g.box(x,pivot-1.1,0,3.4,2.2,19.2,colors,pitch);
     for (const z of [-9.4,9.4]) {
-      // A hinge tips the whole pair, so its opposing cells have different
-      // opening orientations. These hollow hexagonal stand-ins are not CAD.
-      const tilt = (z > 0 ? 1 : -1) * .51;
+      // One stable position per hive: one cell upright, one tipped.
+      const tilt = (z > 0 ? -1 : 1) * .51;
       const cellPose = ([px,py,pz]) => {
         const h = py-pivot;
         const d = pz-z;
         return pitch([px,pivot+h*Math.cos(tilt)-d*Math.sin(tilt),z+h*Math.sin(tilt)+d*Math.cos(tilt)]);
       };
-      g.hollowCup(x,z,pivot-3,9.2,5.7,8,colors,cellPose);
+      cellShell(g,x,z,pivot-4,colors,cellPose);
     }
   }
   // Figure 9-2 places the flowers on all four sides, offset one tile from
   // center; one pair of opposite corners carries short garden tape.
-  for (const [x,z] of [[-24,-69],[69,-24],[24,69],[-69,24]]) {
-    g.box(x,0,z,5.2,.45,5.2,frame);
-    for (const dx of [-1.4,1.4]) {
-      for (const dz of [-1.4,1.4]) g.box(x+dx,4,z+dz,.65,15,.65,frame);
-    }
-    g.hollowCup(x,z,18.5,3.4,2.1,3,gold);
-  }
+  for (const [x,z] of Object.values(flowerSites)) flower(g,x,z,gold,frame);
   outline(g,-71,-47,-60,-24,red[1]);
   outline(g,60,24,71,47,blue[1]);
   floorPath(g,[[-71,71],[-48,71]],red[1],2);
@@ -269,6 +339,11 @@ export const scenes = {
     guide: 'https://ftc-resources.firstinspires.org/ftc/archive/2027/field',
     version: 'FIRST Competition Manual Section 9 TU06 and Field Setup V1.0; schematic.',
     description: 'A central frame supports two pivoting two-cell Hives. Four offset wall Flowers, mirrored loading zones and garden tape mark the perimeter. Approximate layout, not for field setup or localization.',
+    heatAnchors: {
+      ...Object.fromEntries(Object.entries(flowerSites).map(([key,site])=>[key,{shared:site}])),
+      hive:{red:[-12,0],blue:[12,0]},
+      garden:{red:[-59.5,71],blue:[59.5,-71]},
+    },
     build: buildBioBuzz,
   },
 };

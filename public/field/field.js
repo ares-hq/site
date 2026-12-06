@@ -1,10 +1,15 @@
 'use strict';
 
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
-// No position or scoring data is loaded. Season assets are fetched only for this viewer.
+// Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.3';
-const matchContext = params.get('context') === 'match';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.4';
+const context = params.get('context');
+const matchContext = context === 'match';
+const heatContext = context === 'heat';
+const inFrame = window.parent !== window;
+const embed = inFrame && (params.get('embed') === '1' || matchContext || heatContext);
+if (embed) document.documentElement.classList.add('embedded');
 if (params.get('theme') === 'dark' ||
     (!params.has('theme') && matchMedia('(prefers-color-scheme: dark)').matches)) {
   document.documentElement.classList.add('dark');
@@ -37,6 +42,11 @@ function face(points, fill, edge = null, layer = null) {
   const marking = points[0][1] > .02 && points[0][1] <= .3 &&
     points.every((point) => point[1] === points[0][1]);
   faceSink.push({ points, fill, edge, layer: layer ?? (marking ? -1 : 0) });
+}
+function heatFace(points, alphas, color) {
+  // Heat sits above tape and tiles, beneath scoring hardware. Its elevation and
+  // color encode relative concentration, not robot motion or physical height.
+  faceSink.push({points,fill:null,edge:null,layer:-.5,heat:{alphas,color}});
 }
 function rect(x0, z0, x1, z1, y, fill, edge = null, layer = null) {
   face([[x0, y, z0], [x1, y, z0], [x1, y, z1], [x0, y, z1]], fill, edge, layer);
@@ -139,7 +149,7 @@ const fieldState = document.querySelector('#field-state');
 const sceneStatus = document.querySelector('#viewer-status');
 const retryField = document.querySelector('#retry-field');
 const reloadField = document.querySelector('#reload-field');
-const geometry = { face, rect, box, bar, hollowCup, palette };
+const geometry = { face, heatFace, rect, box, bar, hollowCup, palette };
 const gameNames = {
   2019: 'Skystone', 2020: 'Ultimate Goal', 2021: 'Freight Frenzy', 2022: 'Power Play',
   2023: 'Centerstage', 2024: 'Into the Deep', 2025: 'Decode', 2026: 'BioBuzz',
@@ -151,7 +161,14 @@ const initialYear = supported.has(requestedYear) ? requestedYear : 2026;
 let loadId = 0;
 let retryNumber = 0;
 let requestedScene = initialYear;
-const parentWindow = matchContext && typeof window !== 'undefined' && window.parent !== window ? window.parent : null;
+const parentWindow = embed ? window.parent : null;
+const viewer = document.querySelector('.viewer');
+const heatEvidence = document.querySelector('#heat-evidence');
+const heatSummary = document.querySelector('#heat-evidence-summary');
+const heatLegend = document.querySelector('#heat-evidence-legend');
+let sceneHeatAnchors = {};
+let requestedHeightFrame = 0;
+let previousHeightKey = '';
 const matchEvidence = document.querySelector('#match-evidence');
 const evidenceSummary = document.querySelector('#match-evidence-summary');
 const annotationDetails = document.querySelector('#match-annotations');
@@ -168,12 +185,37 @@ function clearMatchEvidence() {
   overlayMarkers = [];
   delete canvas.dataset.overlay;
   if (matchEvidence) matchEvidence.hidden = true;
+  if (heatEvidence) heatEvidence.hidden = true;
   if (annotationDetails) annotationDetails.hidden = true;
   if (annotationList) annotationList.replaceChildren();
+  announceHeight();
 }
 
 function postToParent(type, season, fields = {}) {
   parentWindow?.postMessage({type,season,...fields}, location.origin);
+}
+
+function announceHeight() {
+  if (!parentWindow || !viewer || requestedHeightFrame) return;
+  requestedHeightFrame = requestAnimationFrame(() => {
+    requestedHeightFrame = 0;
+    // Never measure the html/body scrollHeight: it can equal the iframe
+    // viewport and cause parent/child height announcements to amplify.
+    const height = Math.ceil(viewer.getBoundingClientRect().height);
+    if (!Number.isSafeInteger(height) || height < 100 || height > 2000) return;
+    const key = requestedScene + ':' + height;
+    if (previousHeightKey === key) return;
+    previousHeightKey = key;
+    postToParent('ares:field-height:v1',requestedScene,{height});
+  });
+}
+if (parentWindow && viewer) {
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(announceHeight).observe(viewer);
+  addEventListener('resize',announceHeight);
+  addEventListener('load',announceHeight);
+  document.fonts?.ready.then(announceHeight).catch(() => {});
+  viewer.addEventListener('toggle',announceHeight,true);
+  announceHeight();
 }
 
 function overlayModule() {
@@ -252,6 +294,7 @@ async function applyMatchEvidence(data) {
       }
     }
     schedule();
+    announceHeight();
     postToParent('ares:field-overlay-applied:v1',year,{
       mode:rendered.mode,phase:evidence.phase,
       junctionCount:evidence.junctions?.length ?? null,areaCount:evidence.areas.length,
@@ -269,16 +312,62 @@ async function applyMatchEvidence(data) {
   }
 }
 
+async function applyHeatEvidence(data) {
+  const request = ++overlayRequest;
+  const year = Number(canvas.dataset.season);
+  if (!parentWindow || year !== data.season) return;
+  try {
+    const module = await overlayModule();
+    if (request !== overlayRequest || Number(canvas.dataset.season) !== year) return;
+    const heat = module.validateHeatOverlay(data,year);
+    if (!heat) return;
+    clearMatchEvidence();
+    faceSink = overlayFaces;
+    let drawn;
+    try { drawn = module.buildHeatOverlay(geometry,heat,sceneHeatAnchors); }
+    finally { faceSink = faces; }
+    canvas.dataset.overlay = drawn.mode;
+    overlayToggle.checked = true;
+    heatEvidence.hidden = false;
+    heatLegend.hidden = drawn.mode !== 'heat';
+    heatEvidence.style.setProperty('--heat-color','rgb(' + heat.tone.rgb.join(',') + ')');
+    heatLegend.textContent = heat.tone.label + ' · Relative scoring concentration';
+    heatSummary.textContent = drawn.mode === 'heat'
+      ? 'Smoothed over mapped scoring areas. Not robot movement or exact piece positions.'
+      : 'No positive mapped scoring values for this phase. Showing the field layout.';
+    schedule();
+    announceHeight();
+    postToParent('ares:field-overlay-applied:v1',year,{
+      context:'heat',mode:drawn.mode,phase:heat.phase,sampleCount:heat.sampleCount,
+      areaCount:drawn.mappedAreaCount,junctionCount:heat.junctions.length,meshFaces:drawn.meshFaces,
+    });
+  } catch (error) {
+    if (request !== overlayRequest) return;
+    clearMatchEvidence();
+    canvas.dataset.overlay = 'unavailable';
+    heatEvidence.hidden = false;
+    heatLegend.hidden = true;
+    heatSummary.textContent = 'Scoring activity unavailable; the field layout is still available.';
+    console.error('Unable to display field scoring activity:',error);
+    schedule();
+    announceHeight();
+  }
+}
+
+const applyScoring = heatContext ? applyHeatEvidence : applyMatchEvidence;
 if (parentWindow) {
   seasonSelect.closest('label').hidden = true;
-  overlayToggle.addEventListener('change', schedule);
-  window.addEventListener('message', (event) => {
-    const data = event.data;
-    if (event.source !== parentWindow || event.origin !== location.origin ||
-        !data || data.type !== 'ares:field-overlay:v1' || data.season !== requestedScene) return;
-    pendingOverlay = data;
-    if (Number(canvas.dataset.season) === data.season) applyMatchEvidence(data);
-  });
+  if (matchContext || heatContext) {
+    overlayToggle.addEventListener('change', schedule);
+    window.addEventListener('message', (event) => {
+      const data = event.data;
+      if (event.source !== parentWindow || event.origin !== location.origin ||
+          !data || data.type !== 'ares:field-overlay:v1' || data.season !== requestedScene) return;
+      if (heatContext ? data.context !== 'heat' : data.context !== undefined && data.context !== 'match') return;
+      pendingOverlay = data;
+      if (Number(canvas.dataset.season) === data.season) applyScoring(data);
+    });
+  }
 }
 
 function getSeasonModule(year, retry) {
@@ -297,6 +386,8 @@ function getSeasonModule(year, retry) {
 async function selectSeason(year, updateUrl = false, retry = 0) {
   const id = ++loadId;
   requestedScene = year;
+  sceneHeatAnchors = {};
+  previousHeightKey = '';
   overlayRequest++;
   if (pendingOverlay?.season !== year) pendingOverlay = null;
   clearMatchEvidence();
@@ -329,6 +420,7 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     faces.length = 0;
     addArena();
     scene.build(geometry);
+    sceneHeatAnchors = scene.heatAnchors ?? {};
     subtitle.textContent = scene.period + ' FTC season · Simplified layout';
     guideLink.href = scene.guide;
     canvas.setAttribute('aria-label', name + ' field schematic. ' + (scene.description || ''));
@@ -336,8 +428,9 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     fieldState.hidden = true;
     for (const control of cameraControls) control.disabled = false;
     setView('perspective');
-    if (pendingOverlay?.season === year) applyMatchEvidence(pendingOverlay);
-    postToParent('ares:field-ready:v1', year);
+    if (pendingOverlay?.season === year) applyScoring(pendingOverlay);
+    postToParent('ares:field-ready:v1',year);
+    announceHeight();
   } catch (error) {
     if (id !== loadId) return;
     console.error('Unable to render the selected FTC field:', error);
@@ -385,10 +478,35 @@ function makeProjector(width,height) {
 
 function projectAll(project, showEvidence) {
   const scene = showEvidence && overlayFaces.length ? faces.concat(overlayFaces) : faces;
-  return scene.map(({points,fill,edge,layer}) => {
+  return scene.map(({points,fill,edge,layer,heat}) => {
     const projected = points.map(project);
-    return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer };
+    return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer, heat };
   }).sort((a,b) => a.layer-b.layer || b.depth-a.depth);
+}
+
+function heatFill(points, {alphas,color}) {
+  const [a,b,c] = points;
+  const [v0,v1,v2] = alphas;
+  let minIndex = 0, maxIndex = 0;
+  for (let i=1; i<3; i++) {
+    if (alphas[i] < alphas[minIndex]) minIndex = i;
+    if (alphas[i] > alphas[maxIndex]) maxIndex = i;
+  }
+  const rgb = color.join(',');
+  const dx1=b[0]-a[0], dy1=b[1]-a[1], dx2=c[0]-a[0], dy2=c[1]-a[1];
+  const det = dx1*dy2-dx2*dy1;
+  const span = alphas[maxIndex]-alphas[minIndex];
+  if (Math.abs(det) < 1e-5 || span < .015) return 'rgba(' + rgb + ',' + ((v0+v1+v2)/3) + ')';
+  // Fit the affine alpha field over the camera-projected triangle. Neighboring
+  // triangles share vertex colors so there are no intentional contour bands.
+  const gx = ((v1-v0)*dy2-(v2-v0)*dy1)/det;
+  const gy = ((v2-v0)*dx1-(v1-v0)*dx2)/det;
+  const squared = gx*gx+gy*gy;
+  const start = points[minIndex];
+  const gradient = ctx.createLinearGradient(start[0],start[1],start[0]+gx*span/squared,start[1]+gy*span/squared);
+  gradient.addColorStop(0,'rgba(' + rgb + ',' + alphas[minIndex] + ')');
+  gradient.addColorStop(1,'rgba(' + rgb + ',' + alphas[maxIndex] + ')');
+  return gradient;
 }
 
 function drawMatchMarkers(project,width,height) {
@@ -428,12 +546,12 @@ function draw() {
   ctx.lineJoin='round';
   const project = makeProjector(width,height);
   const showEvidence = overlayToggle?.checked !== false;
-  for (const {points,fill,edge} of projectAll(project,showEvidence)) {
+  for (const {points,fill,edge,heat} of projectAll(project,showEvidence)) {
     if (points.some(([, , depth]) => depth < 15)) continue;
     ctx.beginPath();
     points.forEach(([x,y],i) => { if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y); });
     ctx.closePath();
-    ctx.fillStyle=fill;
+    ctx.fillStyle=heat ? heatFill(points,heat) : fill;
     ctx.fill();
     if (edge) {
       ctx.lineWidth=.55;
@@ -506,7 +624,8 @@ if (!ctx) {
   canvas.addEventListener('pointercancel',endPointer);
   canvas.addEventListener('lostpointercapture',endPointer);
   canvas.addEventListener('wheel',(ev) => {
-    if (document.activeElement!==canvas || ev.ctrlKey || ev.metaKey) return;
+    // Do not capture wheel events in an embedded document, even after dragging.
+    if (embed || document.activeElement!==canvas || ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     zoom(Math.exp(clamp(ev.deltaY,-120,120)*.0026));
   },{passive:false});

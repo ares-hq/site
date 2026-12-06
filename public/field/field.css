@@ -80,3 +80,14 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .match-evidence ul { padding-left: 16px; margin: 5px 0 0; list-style: none; }
 .overlay-switch { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12px; }
 .overlay-switch input { accent-color: var(--focus); }
+
+/* The parent sizes the iframe from the intrinsic .viewer height; let wheel
+   gestures chain to the parent rather than scrolling a second document. */
+:root.embedded, :root.embedded body { overflow: hidden; }
+.embedded .standalone-wheel { display: none; }
+@media (pointer: coarse) { .embedded canvas { touch-action: pan-y; } }
+.heat-evidence-legend { display: flex; align-items: center; gap: 6px; font-weight: 650; }
+.heat-evidence-legend::before {
+  content: ""; display: inline-block; flex: 0 0 9px; width: 9px; height: 9px;
+  border-radius: 2px; background: var(--heat-color);
+}

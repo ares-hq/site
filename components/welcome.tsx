@@ -9,7 +9,6 @@ import { useEffect, useState } from "react"
 import {
   ActivityIndicator,
   Image,
-  type ImageStyle,
   Linking,
   Platform,
   Pressable,
@@ -100,8 +99,8 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
                 ) : (
                   <Image
                     accessibilityLabel="ARES logo"
-                    source={require("@/assets/images/ARES-Logo-Green.png")}
-                    style={[styles.logo, styles.logoBlue]}
+                    source={require("@/assets/images/ARES-Logo-Blue.png")}
+                    style={styles.logo}
                     resizeMode="contain"
                     onError={() => setLogoUnavailable(true)}
                   />
@@ -584,11 +583,6 @@ const styles = StyleSheet.create({
     ...boxShadowStyle,
   },
   logo: { width: 34, height: 34, borderRadius: 9 },
-  // The original PNG is opaque: adjust its colors without replacing its alpha
-  // mask, so the dark robot stays visible against the blue tile.
-  logoBlue: Platform.OS === "web"
-    ? ({ filter: "hue-rotate(120deg) saturate(2.7) contrast(1.65)" } as unknown as ImageStyle)
-    : {},
   logoFallback: { fontSize: 10, fontWeight: "700", letterSpacing: 0.35 },
   badge: {
     flexDirection: "row",
