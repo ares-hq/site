@@ -30,7 +30,11 @@ function getCacheKey(year: SupportedYear, teamNumber: number): string {
 }
 
 // ------------------- TEAMS -------------------
-export async function getAllTeams(year: SupportedYear, retryCount = 0): Promise<TeamInfo[] | null> {
+export async function getAllTeams(
+  year: SupportedYear,
+  retryCount = 0,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
+): Promise<TeamInfo[] | null> {
   if (allTeamsCache.has(year) && allTeamsCache.get(year)) {
     const cachedData = allTeamsCache.get(year)!;
     if (cachedData.length > 0) {
@@ -82,10 +86,11 @@ export async function getAllTeams(year: SupportedYear, retryCount = 0): Promise<
     if (retryCount < 2) {
       const delay = Math.pow(2, retryCount) * 1000; // 1s, 2s delays
       await new Promise(resolve => setTimeout(resolve, delay));
-      return getAllTeams(year, retryCount + 1);
+      return getAllTeams(year, retryCount + 1, { throwOnError });
     }
     
-    // Return empty array instead of null to prevent UI issues
+    if (throwOnError) throw error;
+    // Preserve the legacy empty-array behavior for other callers.
     return [];
   }
 }

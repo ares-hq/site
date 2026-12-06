@@ -1,11 +1,10 @@
-import { getAllTeams, getAverageOPRs, getTeamMatchCount } from "@/api/dashboardInfo"
-import { DEFAULT_SEASON } from "@/api/utils/seasons"
-import { TeamInfo } from "@/api/utils/types"
-import { Reveal, webTransition } from "@/components/shared/motion"
-import { StatCard } from "@/components/shared/StatCard"
-import { Feather } from "@expo/vector-icons"
-import { LinearGradient } from "expo-linear-gradient"
-import { useEffect, useState } from "react"
+import { getAllTeams, supabase } from '@/api/dashboardInfo';
+import { DEFAULT_SEASON, routeFromSeason, SUPPORTED_YEARS } from '@/api/utils/seasons';
+import type { TeamInfo } from '@/api/utils/types';
+import { useTheme } from '@/components/shared/theme';
+import { Feather } from '@expo/vector-icons';
+import { Link, useRouter } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -16,800 +15,323 @@ import {
   Text,
   useWindowDimensions,
   View,
-} from "react-native"
-import DataTable from "./graphs/teamTables"
+} from 'react-native';
+import DataTable from './graphs/teamTables';
 
-const boxShadowStyle = {
-  boxShadow: Platform.OS === "web" ? "0px 4px 12px rgba(0, 0, 0, 0.1)" : undefined,
-  elevation: Platform.OS !== "web" ? 4 : 0,
-}
+const TESTFLIGHT_URL = 'https://testflight.apple.com/join/FYFDhmcA';
+const DISCORD_URL = 'https://discord.com/oauth2/authorize?client_id=1327489137238081566';
+const FEATURED_TEAM = 19666;
+const RANKINGS_ID = 'team-rankings';
+const counts = new Intl.NumberFormat('en-US');
 
-const TESTFLIGHT_URL = "https://testflight.apple.com/join/FYFDhmcA"
-const DISCORD_URL = "https://discord.com/oauth2/authorize?client_id=1327489137238081566"
+type TableState =
+  | { status: 'loading' }
+  | { status: 'unavailable' }
+  | { status: 'ready'; teams: TeamInfo[] };
 
-export default function LandingPage({ darkMode = false }: { darkMode?: boolean }) {
-  const { width } = useWindowDimensions()
-
-  const isNarrow = width < 900
-  const isMobile = width < 640
-
-  const [stats, setStats] = useState({ totalTeams: 0, averageOPR: 0, matchesPlayed: 0 })
-  const [teams, setTeams] = useState<TeamInfo[]>([])
-  const [tableLoading, setTableLoading] = useState(true)
+export default function LandingPage() {
+  const { c, isDark, shadow } = useTheme();
+  const { width } = useWindowDimensions();
+  const router = useRouter();
+  const compact = width < 640;
+  const stacked = width < 940;
+  const [table, setTable] = useState<TableState>({ status: 'loading' });
+  const [matches, setMatches] = useState<number | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
-    let cancelled = false
-    const load = async () => {
+    let active = true;
+
+    async function loadTeams() {
       try {
-        const [teamList, avg, matches] = await Promise.all([
-          getAllTeams(DEFAULT_SEASON),
-          getAverageOPRs(DEFAULT_SEASON),
-          getTeamMatchCount(DEFAULT_SEASON),
-        ])
-        if (cancelled) return
-        setTeams(teamList ?? [])
-        setStats({
-          totalTeams: teamList ? teamList.length : 0,
-          averageOPR: Number(avg?.overallOPR ?? 0),
-          matchesPlayed: matches ?? 0,
-        })
-      } finally {
-        if (!cancelled) setTableLoading(false)
+        const result = await getAllTeams(DEFAULT_SEASON);
+        if (!active) return;
+        setTable(result?.length ? { status: 'ready', teams: result } : { status: 'unavailable' });
+      } catch {
+        if (active) setTable({ status: 'unavailable' });
       }
     }
-    load()
-    return () => {
-      cancelled = true
+
+    async function loadMatchCount() {
+      try {
+        // A failed request must not look like a season with zero matches.
+        const { count, error } = await supabase
+          .from(`matches_${DEFAULT_SEASON}`)
+          .select('*', { count: 'exact', head: true });
+        if (active && !error) setMatches(count);
+      } catch {
+        // Leave the count unavailable; the team table can still render.
+      }
     }
-  }, [])
 
-  const theme = getThemedStyles(darkMode)
+    void loadTeams();
+    void loadMatchCount();
+    return () => { active = false; };
+  }, [refresh]);
 
-  const openLink = (url: string) => Linking.openURL(url)
+  const featured = table.status === 'ready'
+    ? table.teams.find((team) => team.teamNumber === FEATURED_TEAM)
+    : undefined;
+  const rank = featured?.overallRank;
+  const opr = featured?.overallOPR;
+  const showFeaturedMetrics = typeof rank === 'number' && rank > 0 && typeof opr === 'number' && Number.isFinite(opr);
+  const featurePath = `/dashboards/${routeFromSeason(DEFAULT_SEASON)}?teamnumber=${FEATURED_TEAM}` as const;
 
-  const titleSize = isMobile ? 34 : isNarrow ? 40 : 50
-  const titleLine = isMobile ? 42 : isNarrow ? 48 : 58
+  function exploreTeams() {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      const target = document.getElementById(RANKINGS_ID);
+      if (target) {
+        target.focus({ preventScroll: true });
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        target.scrollIntoView({ block: 'start', behavior: reducedMotion ? 'auto' : 'smooth' });
+        return;
+      }
+    }
+    router.push('/analytics/teams/tranks');
+  }
 
   return (
-    <View style={[styles.container, { backgroundColor: theme.background }]}>
-      {/* ---------------- Hero ---------------- */}
-      <LinearGradient
-        colors={
-          darkMode
-            ? ["#2E2E2E", "#282828"]
-            : ["#F6F7F9", "#FFFFFF"]
-        }
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0, y: 1 }}
-        style={[styles.heroSection, { borderColor: theme.border, borderWidth: 1 }]}
+    <View style={styles.page}>
+      <View
+        style={[
+          styles.hero,
+          { backgroundColor: c.bgSubtle, borderColor: c.border },
+          {
+            paddingHorizontal: compact ? 18 : stacked ? 34 : 48,
+            paddingVertical: compact ? 24 : 40,
+            flexDirection: stacked ? 'column' : 'row',
+            gap: stacked ? 24 : 36,
+          },
+        ]}
       >
-
-        <View
-          style={[
-            styles.heroContent,
-            { flexDirection: isNarrow ? "column" : "row", gap: isNarrow ? 40 : 60 },
-          ]}
-        >
-          <View style={[styles.leftSection, { maxWidth: isNarrow ? 640 : 600 }]}>
-            <View style={styles.brandRow}>
-              <View style={[styles.logoContainer, { backgroundColor: theme.cardBackground, borderColor: theme.border }]}>
-                <Image
-                  source={require("@/assets/images/ARES-Logo-Green.png")}
-                  style={[styles.logo, { tintColor: darkMode ? "#3B82F6" : "#2563EB" } as any]}
-                  resizeMode="contain"
-                />
-              </View>
-              <View
-                style={[
-                  styles.badge,
-                  {
-                    backgroundColor: darkMode ? "rgba(255,255,255,0.06)" : "#FFFFFF",
-                    borderColor: theme.border,
-                  },
-                ]}
-              >
-                <View style={[styles.badgeDot, { backgroundColor: theme.success }]} />
-                <Text style={[styles.badgeText, { color: theme.textSecondary }]}>
-                  FTC Scouting Intelligence Platform
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.heroText}>
-              <Text
-                style={[
-                  styles.title,
-                  { color: theme.textPrimary, fontSize: titleSize, lineHeight: titleLine },
-                ]}
-              >
-                Welcome to{" "}
-                <Text style={{ color: theme.accent }}>ARES</Text>
-              </Text>
-              <Text style={[styles.subtitle, { color: theme.textSecondary }]}>
-                Scouting intelligence, simplified. Transform your robotics competition
-                strategy with powerful analytics and real&#8209;time insights.
-              </Text>
-            </View>
-
-            <View style={styles.buttonContainer}>
-              <HoverButton
-                onPress={() => openLink(TESTFLIGHT_URL)}
-                label="Join the ARES TestFlight beta"
-                style={[styles.primaryBtn, { backgroundColor: theme.accent }]}
-                lift
-              >
-                <Feather name="download" size={18} color="#FFFFFF" />
-                <Text style={styles.primaryText}>Join TestFlight</Text>
-              </HoverButton>
-
-              <HoverButton
-                onPress={() => openLink(DISCORD_URL)}
-                label="Add the ARES bot to Discord"
-                style={[
-                  styles.secondaryBtn,
-                  { backgroundColor: theme.cardBackground, borderColor: theme.border },
-                ]}
-                hoverStyle={{ borderColor: theme.accent }}
-                lift
-              >
-                <Text style={[styles.secondaryText, { color: theme.textPrimary }]}>
-                  Add to Discord
-                </Text>
-                <Feather name="external-link" size={16} color={theme.textSecondary} />
-              </HoverButton>
-            </View>
-
-            <View style={styles.socialProof}>
-              {[
-                { icon: "zap", label: "Real-time match sync" },
-                { icon: "database", label: "7 FTC seasons of data" },
-                { icon: "gift", label: "Free for every team" },
-              ].map((chip) => (
-                <View
-                  key={chip.label}
-                  style={[styles.proofChip, { borderColor: theme.border, backgroundColor: theme.cardBackground }]}
-                >
-                  <Feather name={chip.icon as any} size={13} color={theme.accent} />
-                  <Text style={[styles.proofChipText, { color: theme.textSecondary }]}>{chip.label}</Text>
-                </View>
-              ))}
-            </View>
+        <View style={styles.intro}>
+          <View style={styles.identity}>
+            <Image
+              source={require('@/assets/images/ARES-Logo-Green.png')}
+              style={[styles.logo, { tintColor: c.accent }]}
+              resizeMode="contain"
+              accessible={false}
+            />
+            <Text style={[styles.eyebrow, { color: c.textMuted }]}>ARES / FTC SCOUTING</Text>
           </View>
+          <Text accessibilityRole="header" style={[
+            styles.display,
+            { color: c.text, fontSize: compact ? 32 : stacked ? 42 : 49, lineHeight: compact ? 37 : stacked ? 47 : 54 },
+          ]}>
+            Scout the field before your next match.
+          </Text>
+          <Text style={[styles.lede, { color: c.textMuted }]}>
+            Look up FTC teams, compare how they score, and build your alliance pick list.
+          </Text>
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Explore teams"
+              aria-controls={RANKINGS_ID}
+              onPress={exploreTeams}
+              style={({ pressed }) => [
+                styles.primary,
+                { backgroundColor: pressed ? '#1E40AF' : isDark ? '#1D4ED8' : c.accent },
+              ]}
+            >
+              <Text style={styles.primaryText}>Explore teams</Text>
+              <Feather name="arrow-down" size={16} color="#FFFFFF" />
+            </Pressable>
+            <Link href="/analytics/events/allevents" asChild>
+              <Pressable accessibilityRole="link" accessibilityLabel="Find an event" style={({ pressed }) => [
+                styles.secondary,
+                { backgroundColor: pressed ? c.raisedHover : c.raised, borderColor: c.border },
+              ]}>
+                <Feather name="calendar" size={16} color={c.textMuted} />
+                <Text style={[styles.actionText, { color: c.text }]}>Find an event</Text>
+              </Pressable>
+            </Link>
+          </View>
+        </View>
 
-          {/* ---- Product preview ---- */}
-          <View
-            style={[
-              styles.rightSection,
-              { width: isNarrow ? "100%" : undefined, maxWidth: isNarrow ? 420 : 380 },
+        <Link href={featurePath as Parameters<typeof router.push>[0]} asChild>
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open team ${FEATURED_TEAM}: ${featured?.teamName ?? 'Forever Knight'}`}
+            style={({ pressed }) => [
+              styles.feature,
+              stacked ? styles.featureStacked : styles.featureWide,
+              { backgroundColor: pressed ? c.raisedHover : c.raised, borderColor: c.border },
+              shadow.sm,
             ]}
           >
-            <HeroPreview theme={theme} darkMode={darkMode} />
-          </View>
-        </View>
-      </LinearGradient>
-
-      {/* ---------------- Stats + features ---------------- */}
-      <View
-        style={[
-          styles.statsSection,
-          { backgroundColor: theme.background },
-        ]}
-      >
-        <View style={styles.sectionContent}>
-          <Reveal style={styles.sectionHeader}>
-            <Text style={[styles.sectionTitle, { color: theme.textPrimary }]}>
-              Platform Statistics
-            </Text>
-            <Text style={[styles.sectionSubtitle, { color: theme.textSecondary }]}>
-              Real&#8209;time insights from competitions worldwide. See how ARES is
-              transforming robotics scouting.
-            </Text>
-          </Reveal>
-
-          <View style={styles.statsGrid}>
-            <Reveal delay={0} style={styles.statCol}>
-              <StatCard title="Total Teams" value={stats.totalTeams} icon="users" tone="blue" />
-            </Reveal>
-            <Reveal delay={80} style={styles.statCol}>
-              <StatCard title="Average OPR" value={stats.averageOPR} decimals={2} icon="target" tone="indigo" />
-            </Reveal>
-            <Reveal delay={160} style={styles.statCol}>
-              <StatCard title="Matches Played" value={stats.matchesPlayed} icon="award" tone="green" />
-            </Reveal>
-          </View>
-
-          <View style={styles.featuresGrid}>
-            {FEATURES.map((f, i) => (
-              <Reveal key={f.title} delay={i * 70} style={styles.featureCol}>
-                <FeatureCard {...f} theme={theme} darkMode={darkMode} />
-              </Reveal>
-            ))}
-          </View>
-
-          {/* ---------------- CTA band ---------------- */}
-          <Reveal>
-            <LinearGradient
-              colors={[theme.accent, theme.accentHover]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.ctaSection}
-            >
-              <View style={styles.ctaContent}>
-                <Text style={styles.ctaTitle}>Ready to out&#8209;scout the competition?</Text>
-                <Text style={styles.ctaSubtitle}>
-                  Join the teams already using ARES to turn raw match data into a
-                  winning alliance strategy.
-                </Text>
-                <View
-                  style={[styles.ctaButtons, { flexDirection: isMobile ? "column" : "row" }]}
-                >
-                  <HoverButton
-                    onPress={() => openLink(TESTFLIGHT_URL)}
-                label="Join the ARES TestFlight beta"
-                    style={styles.ctaPrimaryBtn}
-                    lift
-                  >
-                    <Feather name="download" size={18} color={theme.accent} />
-                    <Text style={[styles.ctaPrimaryText, { color: theme.accent }]}>
-                      Join TestFlight
-                    </Text>
-                  </HoverButton>
-                  <HoverButton
-                    onPress={() => openLink(DISCORD_URL)}
-                label="Add the ARES bot to Discord"
-                    style={styles.ctaSecondaryBtn}
-                    hoverStyle={{ borderColor: "rgba(255,255,255,0.9)" }}
-                    lift
-                  >
-                    <Text style={styles.ctaSecondaryText}>Add to Discord</Text>
-                    <Feather name="external-link" size={16} color="#FFFFFF" />
-                  </HoverButton>
-                </View>
+            <View style={styles.featureTop}>
+              <Text style={[styles.eyebrow, { color: c.textMuted }]}>TEAM SPOTLIGHT</Text>
+              <Text style={[styles.eyebrow, { color: c.textMuted }]}>{DEFAULT_SEASON} SEASON</Text>
+            </View>
+            <View style={styles.featureIdentity}>
+              <Text style={[styles.teamNumber, { color: c.accentText }]}>#{FEATURED_TEAM}</Text>
+              <Text style={[styles.teamName, { color: c.text }]} numberOfLines={2}>
+                {featured?.teamName ?? 'Forever Knight'}
+              </Text>
+              <Text style={[styles.teamLocation, { color: c.textMuted }]}>
+                {featured?.location && featured.location !== 'N/A' ? featured.location : 'Shanghai, China'}
+              </Text>
+            </View>
+            {showFeaturedMetrics && (
+              <View style={[styles.featureStats, { borderTopColor: c.border }]}>
+                <FeatureMetric label="Season OPR" value={opr.toFixed(1)} />
+                <FeatureMetric label="Season rank" value={`#${counts.format(rank)}`} />
               </View>
-            </LinearGradient>
-          </Reveal>
-
-          {/* ---------------- Team search ---------------- */}
-          <Reveal>
-            <Text style={[styles.teamSearch, { color: theme.textPrimary }]}>Team Search</Text>
-            {tableLoading ? (
-              <View style={styles.tableLoading}>
-                <ActivityIndicator size="large" color={theme.textSecondary} />
-                <Text style={[styles.tableLoadingText, { color: theme.textSecondary }]}>
-                  Loading teams…
-                </Text>
-              </View>
-            ) : (
-              <DataTable teams={teams} data="overall" />
             )}
-          </Reveal>
-        </View>
+            <View style={styles.featureLink}>
+              <Text style={[styles.actionText, { color: c.accentText }]}>Open team dashboard</Text>
+              <Feather name="arrow-up-right" size={16} color={c.accentText} />
+            </View>
+          </Pressable>
+        </Link>
       </View>
-    </View>
-  )
-}
 
-/* ------------------------------------------------------------------ */
-/*  Sub-components                                                     */
-/* ------------------------------------------------------------------ */
-
-type Theme = ReturnType<typeof getThemedStyles>
-
-const FEATURES = [
-  {
-    icon: "activity",
-    title: "Real-time Analytics",
-    description: "Live match data and performance metrics as they happen.",
-  },
-  {
-    icon: "users",
-    title: "Team Collaboration",
-    description: "Share insights across your entire scouting team.",
-  },
-  {
-    icon: "award",
-    title: "Competition Ready",
-    description: "Purpose-built and optimized for FTC events.",
-  },
-  {
-    icon: "trending-up",
-    title: "Predictive Insights",
-    description: "AI-powered match outcome predictions.",
-  },
-] as const
-
-function HoverButton({
-  children,
-  onPress,
-  style,
-  hoverStyle,
-  lift = false,
-  label,
-}: {
-  children: React.ReactNode
-  onPress?: () => void
-  style?: any
-  hoverStyle?: any
-  lift?: boolean
-  label?: string
-}) {
-  const [hovered, setHovered] = useState(false)
-  return (
-    <Pressable
-      onPress={onPress}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={[
-        style,
-        webTransition("transform, border-color"),
-        hovered && hoverStyle,
-        hovered && lift && {
-          transform: [{ translateY: -2 }],
-          boxShadow: "0px 10px 24px rgba(0, 0, 0, 0.16)",
-        },
-      ]}
-    >
-      {children}
-    </Pressable>
-  )
-}
-
-function FeatureCard({
-  icon,
-  title,
-  description,
-  theme,
-  darkMode,
-}: {
-  icon: string
-  title: string
-  description: string
-  theme: Theme
-  darkMode: boolean
-}) {
-  const [hovered, setHovered] = useState(false)
-  return (
-    <Pressable
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      style={[
-        styles.featureCard,
-        { backgroundColor: theme.cardBackground, borderColor: theme.border },
-        webTransition(),
-        hovered && {
-          transform: [{ translateY: -6 }],
-          borderColor: theme.accent,
-          boxShadow: "0px 16px 32px rgba(0, 0, 0, 0.12)",
-        },
-      ]}
-    >
       <View
-        style={[
-          styles.featureIcon,
-          { backgroundColor: darkMode ? "rgba(255,255,255,0.06)" : "#F1F3F6", borderColor: theme.border, borderWidth: 1 },
-          webTransition(),
-          hovered && { borderColor: theme.accent, transform: [{ scale: 1.05 }] },
-        ]}
+        style={[styles.rankings, { borderColor: c.border }]}
+        nativeID={RANKINGS_ID}
+        tabIndex={-1}
       >
-        <Feather name={icon as any} size={22} color={hovered ? theme.accent : theme.textSecondary} />
-      </View>
-      <Text style={[styles.featureTitle, { color: theme.textPrimary }]}>{title}</Text>
-      <Text style={[styles.featureDescription, { color: theme.textSecondary }]}>
-        {description}
-      </Text>
-    </Pressable>
-  )
-}
-
-/** Faux analytics panel used as the hero visual. */
-function HeroPreview({ theme, darkMode }: { theme: Theme; darkMode: boolean }) {
-  const bars = [42, 58, 47, 71, 63, 88, 76]
-  // Opaque — this panel and the floating card overhang the hero gradient.
-  const panelBg = darkMode ? "#303030" : "#FFFFFF"
-  const trackBg = darkMode ? "rgba(255,255,255,0.10)" : "#EEF2F7"
-
-  return (
-    <View style={styles.previewOuter}>
-      <View
-        style={[
-          styles.previewPanel,
-          { backgroundColor: panelBg, borderColor: theme.border },
-        ]}
-      >
-        <View style={styles.previewHeader}>
-          <View style={styles.previewLiveRow}>
-            <View style={[styles.liveDot, { backgroundColor: theme.success }]} />
-            <Text style={[styles.previewLiveText, { color: theme.textSecondary }]}>
-              Live scouting feed
+        <View style={[styles.sectionHeader, compact && styles.sectionHeaderCompact]}>
+          <View style={styles.sectionIntro}>
+            <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: c.text }]}>Team rankings</Text>
+            <Text style={[styles.sectionDescription, { color: c.textMuted }]}>
+              {DEFAULT_SEASON} season. Search by name or team number to open a scouting profile.
             </Text>
           </View>
-          <Text style={[styles.previewTag, { color: theme.textTertiary }]}>CANOPY · {DEFAULT_SEASON}</Text>
+          <Link href="/scouting/ScoutSheet" asChild>
+            <Pressable accessibilityRole="link" accessibilityLabel="Open ScoutSheet" style={({ pressed }) => [
+              styles.secondary,
+              { backgroundColor: pressed ? c.raisedHover : c.raised, borderColor: c.border },
+            ]}>
+              <Feather name="clipboard" size={16} color={c.textMuted} />
+              <Text style={[styles.actionText, { color: c.text }]}>Open ScoutSheet</Text>
+            </Pressable>
+          </Link>
         </View>
-
-        <View style={styles.previewTeamRow}>
-          <Text style={[styles.previewTeam, { color: theme.textPrimary }]}>Team 14584</Text>
-          <View style={[styles.previewPill, { backgroundColor: theme.statCards.blue.background, borderColor: theme.statCards.blue.border }]}>
-            <Text style={[styles.previewPillText, { color: theme.accent }]}>OPR 182.4</Text>
+        <View style={styles.coverage}>
+          <Text style={[styles.coverageText, { color: c.textMuted }]}>
+            {table.status === 'ready' ? `${counts.format(table.teams.length)} ${table.teams.length === 1 ? 'team' : 'teams'} listed` : 'Teams listed: —'}
+          </Text>
+          <Text style={[styles.coverageText, { color: c.textMuted }]}>
+            {matches === null ? 'Matches recorded: —' : `${counts.format(matches)} ${matches === 1 ? 'match' : 'matches'} recorded`}
+          </Text>
+          <Text style={[styles.coverageText, { color: c.textMuted }]}>{SUPPORTED_YEARS.length} seasons available</Text>
+        </View>
+        {table.status === 'ready' ? (
+          <DataTable teams={table.teams} data="overall" />
+        ) : (
+          <View style={[styles.tableState, { borderColor: c.border, backgroundColor: c.bgSubtle }]}>
+            {table.status === 'loading' ? (
+              <>
+                <ActivityIndicator size="small" color={c.textMuted} />
+                <Text accessibilityLiveRegion="polite" style={[styles.sectionDescription, { color: c.textMuted }]}>
+                  Loading team rankings…
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text accessibilityLiveRegion="polite" style={[styles.sectionDescription, { color: c.textMuted }]}>
+                  Team rankings aren’t available right now.
+                </Text>
+                <Pressable accessibilityRole="button" onPress={() => {
+                  setTable({ status: 'loading' });
+                  setMatches(null);
+                  setRefresh((value) => value + 1);
+                }}>
+                  <Text style={[styles.actionText, { color: c.accentText }]}>Try again</Text>
+                </Pressable>
+              </>
+            )}
           </View>
-        </View>
-
-        <View style={styles.previewChart}>
-          {bars.map((h, i) => (
-            <View
-              key={i}
-              style={[
-                styles.previewBar,
-                {
-                  height: `${h}%`,
-                  backgroundColor: i === bars.length - 2 ? theme.accent : theme.statCards.blue.border,
-                },
-              ]}
-            />
-          ))}
-        </View>
-
-        <MiniStat label="Win rate" value="78%" pct={0.78} theme={theme} trackBg={trackBg} />
-        <MiniStat label="Auto avg" value="41.2" pct={0.62} theme={theme} trackBg={trackBg} />
+        )}
       </View>
 
-      <View
-        style={[
-          styles.floatingCard,
-          { backgroundColor: panelBg, borderColor: theme.border },
-        ]}
-      >
-        <Feather name="trending-up" size={16} color={theme.success} />
-        <Text style={[styles.floatingCardText, { color: theme.textPrimary }]}>
-          +12% this week
-        </Text>
+      <View style={[styles.platforms, { borderTopColor: c.border }]}>
+        <View style={styles.sectionIntro}>
+          <Text accessibilityRole="header" aria-level={2} style={[styles.platformTitle, { color: c.text }]}>Take ARES to the pits</Text>
+          <Text style={[styles.sectionDescription, { color: c.textMuted }]}>
+            Get the iOS beta or add the ARES bot to your Discord server.
+          </Text>
+        </View>
+        <View style={styles.platformActions}>
+          <PlatformButton title="Join TestFlight" url={TESTFLIGHT_URL} />
+          <PlatformButton title="Add to Discord" url={DISCORD_URL} />
+        </View>
       </View>
     </View>
-  )
+  );
 }
 
-function MiniStat({
-  label,
-  value,
-  pct,
-  theme,
-  trackBg,
-}: {
-  label: string
-  value: string
-  pct: number
-  theme: Theme
-  trackBg: string
-}) {
+function FeatureMetric({ label, value }: { label: string; value: string }) {
+  const { c } = useTheme();
   return (
-    <View style={styles.miniStat}>
-      <View style={styles.miniStatRow}>
-        <Text style={[styles.miniStatLabel, { color: theme.textSecondary }]}>{label}</Text>
-        <Text style={[styles.miniStatValue, { color: theme.textPrimary }]}>{value}</Text>
-      </View>
-      <View style={[styles.miniTrack, { backgroundColor: trackBg }]}>
-        <View
-          style={[styles.miniFill, { width: `${pct * 100}%`, backgroundColor: theme.accent }]}
-        />
-      </View>
+    <View style={styles.metric}>
+      <Text style={[styles.metricLabel, { color: c.textMuted }]}>{label}</Text>
+      <Text style={[styles.metricValue, { color: c.text }]}>{value}</Text>
     </View>
-  )
+  );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Theme                                                              */
-/* ------------------------------------------------------------------ */
-
-function getThemedStyles(darkMode: boolean) {
-  const neutralCard = {
-    background: darkMode ? "rgba(255,255,255,0.045)" : "#FFFFFF",
-    border: darkMode ? "#414141" : "#E2E5EA",
-  }
-  return {
-    background: darkMode ? "rgba(42, 42, 42, 1)" : "#FFFFFF",
-    textPrimary: darkMode ? "#F3F4F6" : "#0F1729",
-    textSecondary: darkMode ? "#A2A8B2" : "#5B6472",
-    textTertiary: darkMode ? "#6B7280" : "#8A94A3",
-    border: darkMode ? "#414141" : "#E2E5EA",
-    cardBackground: darkMode ? "rgba(255,255,255,0.045)" : "#FFFFFF",
-    cardBackgroundHover: darkMode ? "rgba(255,255,255,0.08)" : "#F3F4F6",
-    accent: darkMode ? "#3B82F6" : "#2563EB",
-    accentHover: darkMode ? "#60A5FA" : "#1D4ED8",
-    success: darkMode ? "#10B981" : "#047857",
-    statCards: {
-      blue: neutralCard,
-      indigo: neutralCard,
-      green: neutralCard,
-      purple: neutralCard,
-    },
-  }
+function PlatformButton({ title, url }: { title: string; url: string }) {
+  const { c } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="link"
+      accessibilityLabel={title}
+      onPress={() => { void Linking.openURL(url); }}
+      style={({ pressed }) => [
+        styles.secondary,
+        { borderColor: c.border, backgroundColor: pressed ? c.raisedHover : c.raised },
+      ]}
+    >
+      <Text style={[styles.actionText, { color: c.text }]}>{title}</Text>
+      <Feather name="external-link" size={14} color={c.textMuted} />
+    </Pressable>
+  );
 }
-
-/* ------------------------------------------------------------------ */
-/*  Styles                                                             */
-/* ------------------------------------------------------------------ */
 
 const styles = StyleSheet.create({
-  container: { flex: 1 },
-
-  heroSection: {
-    paddingHorizontal: 24,
-    paddingVertical: 56,
-    borderRadius: 24,
-    overflow: "hidden",
-    ...(Platform.OS === "web"
-      ? ({ boxShadow: "0px 1px 2px rgba(15, 23, 42, 0.04), 0px 18px 48px rgba(15, 23, 42, 0.06)" } as any)
-      : { elevation: 3 }),
-  },
-  glow: {
-    position: "absolute",
-    top: -140,
-    right: -120,
-    width: 360,
-    height: 360,
-    borderRadius: 360,
-    ...(Platform.OS === "web" ? ({ filter: "blur(90px)" } as any) : {}),
-  },
-  heroContent: {
-    alignItems: "center",
-    justifyContent: "space-between",
-    maxWidth: 1200,
-    width: "100%",
-    alignSelf: "center",
-  },
-  leftSection: { flex: 1 },
-  brandRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    marginBottom: 28,
-    flexWrap: "wrap",
-  },
-  logoContainer: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    ...boxShadowStyle,
-  },
-  logo: { width: 34, height: 34, borderRadius: 9 },
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    borderWidth: 1,
-  },
-  badgeDot: { width: 6, height: 6, borderRadius: 3 },
-  badgeText: { fontSize: 12, fontWeight: "500" },
-  heroText: { marginBottom: 28 },
-  title: { fontWeight: "700", marginBottom: 16, letterSpacing: -0.5 },
-  subtitle: { fontSize: 19, lineHeight: 28, fontWeight: "400", maxWidth: 520 },
-
-  buttonContainer: {
-    flexWrap: "wrap",
-    flexDirection: "row",
-    gap: 14,
-    marginBottom: 22,
-  },
-  primaryBtn: {
-    paddingHorizontal: 28,
-    paddingVertical: 15,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    ...boxShadowStyle,
-  },
-  primaryText: { color: "#FFFFFF", fontWeight: "600", fontSize: 16 },
-  secondaryBtn: {
-    borderWidth: 1,
-    paddingHorizontal: 28,
-    paddingVertical: 15,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  secondaryText: { fontWeight: "500", fontSize: 16 },
-  socialProof: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 10 },
-  proofChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  proofChipText: { fontSize: 13, fontWeight: "500" },
-
-  rightSection: { alignItems: "center", justifyContent: "center" },
-
-  /* hero preview */
-  previewOuter: { width: "100%", maxWidth: 360, position: "relative" },
-  previewPanel: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 20,
-    gap: 16,
-    ...(Platform.OS === "web"
-      ? ({ boxShadow: "0px 24px 60px rgba(15, 23, 42, 0.18)" } as any)
-      : { elevation: 10 }),
-  },
-  previewHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  previewLiveRow: { flexDirection: "row", alignItems: "center", gap: 7 },
-  liveDot: { width: 8, height: 8, borderRadius: 4 },
-  previewLiveText: { fontSize: 13, fontWeight: "500" },
-  previewTag: { fontSize: 11, fontWeight: "600", letterSpacing: 0.5 },
-  previewTeamRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  previewTeam: { fontSize: 18, fontWeight: "700", flexShrink: 1 },
-  previewPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-    flexShrink: 0,
-  },
-  previewPillText: { fontSize: 12, fontWeight: "700" },
-  previewChart: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    gap: 8,
-    height: 96,
-    paddingVertical: 4,
-  },
-  previewBar: { flex: 1, borderRadius: 5, minHeight: 8 },
-  miniStat: { gap: 6 },
-  miniStatRow: { flexDirection: "row", justifyContent: "space-between" },
-  miniStatLabel: { fontSize: 13, fontWeight: "500" },
-  miniStatValue: { fontSize: 13, fontWeight: "700" },
-  miniTrack: { height: 6, borderRadius: 3, overflow: "hidden" },
-  miniFill: { height: 6, borderRadius: 3 },
-  floatingCard: {
-    position: "absolute",
-    bottom: -16,
-    left: -14,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    ...(Platform.OS === "web"
-      ? ({ boxShadow: "0px 12px 28px rgba(15, 23, 42, 0.16)" } as any)
-      : { elevation: 8 }),
-  },
-  floatingCardText: { fontSize: 13, fontWeight: "600" },
-
-  /* stats + features */
-  statsSection: { paddingTop: 40, marginTop: 40 },
-  sectionContent: { maxWidth: 1200, width: "100%", alignSelf: "center" },
-  sectionHeader: { alignItems: "center", marginBottom: 44 },
-  sectionTitle: {
-    fontSize: 34,
-    fontWeight: "700",
-    marginBottom: 14,
-    textAlign: "center",
-    letterSpacing: -0.5,
-  },
-  sectionSubtitle: {
-    fontSize: 17,
-    textAlign: "center",
-    maxWidth: 600,
-    lineHeight: 26,
-  },
-  statsGrid: {
-    flexDirection: "row",
-    gap: 20,
-    marginBottom: 44,
-    flexWrap: "wrap",
-  },
-  statCol: { flex: 1, minWidth: 260 },
-  statCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 22,
-    gap: 14,
-  },
-  statTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  statTitle: { fontSize: 14, fontWeight: "500" },
-  statValue: { fontSize: 32, fontWeight: "700", letterSpacing: -0.5 },
-
-  featuresGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 20,
-    marginBottom: 56,
-  },
-  featureCol: { flex: 1, minWidth: 230 },
-  featureCard: {
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 22,
-    alignItems: "center",
-    height: "100%",
-  },
-  featureIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 14,
-  },
-  featureTitle: {
-    fontSize: 16,
-    fontWeight: "600",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  featureDescription: { fontSize: 14, textAlign: "center", lineHeight: 20 },
-
-  /* cta */
-  ctaSection: { borderRadius: 24, paddingVertical: 56, paddingHorizontal: 24, marginBottom: 48 },
-  ctaContent: { maxWidth: 720, width: "100%", alignSelf: "center", alignItems: "center" },
-  ctaTitle: {
-    fontSize: 32,
-    fontWeight: "700",
-    color: "#FFFFFF",
-    marginBottom: 14,
-    textAlign: "center",
-    letterSpacing: -0.5,
-  },
-  ctaSubtitle: {
-    fontSize: 18,
-    color: "rgba(255,255,255,0.9)",
-    textAlign: "center",
-    marginBottom: 28,
-    lineHeight: 27,
-  },
-  ctaButtons: { gap: 14, alignItems: "center" },
-  ctaPrimaryBtn: {
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 28,
-    paddingVertical: 15,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  ctaPrimaryText: { fontWeight: "600", fontSize: 16 },
-  ctaSecondaryBtn: {
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.6)",
-    paddingHorizontal: 28,
-    paddingVertical: 15,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  ctaSecondaryText: { color: "#FFFFFF", fontWeight: "600", fontSize: 16 },
-
-  /* team search */
-  teamSearch: {
-    fontSize: 32,
-    fontWeight: "700",
-    marginVertical: 28,
-    textAlign: "center",
-    letterSpacing: -0.5,
-  },
-  tableLoading: { paddingVertical: 60, alignItems: "center", gap: 12 },
-  tableLoadingText: { fontSize: 15, fontWeight: "500" },
-})
+  page: { width: '100%', maxWidth: 1280, alignSelf: 'center', gap: 32 },
+  hero: { borderRadius: 18, borderWidth: 1, alignItems: 'stretch', justifyContent: 'space-between' },
+  intro: { flexGrow: 1, flexShrink: 1, minWidth: 0, maxWidth: 650, alignSelf: 'stretch', justifyContent: 'center' },
+  identity: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 15 },
+  logo: { width: 32, height: 32 },
+  eyebrow: { fontSize: 11, letterSpacing: 1.25, fontWeight: '700', flexShrink: 1 },
+  display: { fontWeight: '800', letterSpacing: -1.45, maxWidth: 555 },
+  lede: { marginTop: 12, maxWidth: 420, fontSize: 16, lineHeight: 23 },
+  actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 21 },
+  primary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14,
+    minHeight: 44, borderRadius: 9, gap: 8 },
+  primaryText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  secondary: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12,
+    minHeight: 44, borderWidth: 1, borderRadius: 9, gap: 7 },
+  actionText: { fontSize: 14, fontWeight: '700' },
+  feature: { borderWidth: 1, borderRadius: 15, padding: 18, gap: 14, alignSelf: 'stretch', minWidth: 0 },
+  featureStacked: { width: '100%', maxWidth: 500 },
+  featureWide: { width: 305, flexShrink: 0, alignSelf: 'center' },
+  featureTop: { flexDirection: 'row', justifyContent: 'space-between', gap: 12 },
+  featureIdentity: { gap: 3 },
+  teamNumber: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  teamName: { fontSize: 25, lineHeight: 30, fontWeight: '800', letterSpacing: -0.65 },
+  teamLocation: { fontSize: 13, lineHeight: 18 },
+  featureStats: { borderTopWidth: 1, flexDirection: 'row', gap: 16, paddingTop: 11 },
+  metric: { flex: 1, minWidth: 0, gap: 3 },
+  metricLabel: { fontSize: 12, lineHeight: 16 },
+  metricValue: { fontSize: 22, fontWeight: '700', fontVariant: ['tabular-nums'], letterSpacing: -0.35 },
+  featureLink: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  rankings: { gap: 13, minWidth: 0 },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  sectionHeaderCompact: { alignItems: 'flex-start', flexDirection: 'column' },
+  sectionIntro: { gap: 4, flexShrink: 1 },
+  sectionTitle: { fontSize: 25, lineHeight: 29, fontWeight: '800', letterSpacing: -0.5 },
+  sectionDescription: { fontSize: 14, lineHeight: 20 },
+  coverage: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, columnGap: 16 },
+  coverageText: { fontSize: 12, lineHeight: 16, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  tableState: { borderWidth: 1, borderRadius: 12, minHeight: 125, padding: 20, gap: 9,
+    alignItems: 'center', justifyContent: 'center' },
+  platforms: { borderTopWidth: 1, paddingTop: 22, paddingBottom: 16, flexDirection: 'row',
+    alignItems: 'center', flexWrap: 'wrap', justifyContent: 'space-between', gap: 14 },
+  platformTitle: { fontSize: 19, fontWeight: '700', letterSpacing: -0.25 },
+  platformActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+});

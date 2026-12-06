@@ -11,7 +11,7 @@ import UserGraphSection from '@/components/graphs/overtimeGraph';
 import PerformanceOverview from '@/components/dashboards/PerformanceOverview';
 import InfoBlock from '@/components/teamInfo/infoBlock';
 import MatchResultRow from '@/components/teamInfo/MatchResultRow';
-import { useCountUp, webTransition } from '@/components/shared/motion';
+import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader, SectionHeader } from '@/components/shared/ui';
@@ -51,168 +51,112 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const { setPageTitleInfo } = usePageTitleContext();
   const teamParam = Array.isArray(params.teamnumber) ? params.teamnumber[0] : params.teamnumber;
 
-  const { teamnumber } = useLocalSearchParams();
+  const requestKey = `${seasonYear}:${teamParam ?? ''}`;
   const [containerWidth, setContainerWidth] = useState(0);
-  const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
-  const [seasonStanding, setSeasonStanding] = useState<{ ordinal: number; total: number } | null>(null);
-  const [teamInfo, setTeamInfo] = useState<TeamInfo | null>(null);
-  const [matches, setMatches] = useState<AllianceInfo[] | null>(null);
-  const [eventData, setEventData] = useState<EventInfo[] | null>(null);
-  const [upcomingEvents, setUpcomingEvents] = useState<EventInfo[] | null>(null);
-  const [averages, setAverages] = useState<AllianceInfo[] | null>(null);
-  const [matchTypeAverages, setMatchTypeAverages] = useState<MatchTypeAverages | null>(null);
-  const [wins, setWins] = useState<number | null>(0);
-  const [highestScore, setHighScore] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [noTeamSelected, setNoTeamSelected] = useState(false);
-  const [noDataForYear, setNoDataForYear] = useState(false);
+  const [history, setHistory] = useState<{
+    teamParam: string | undefined;
+    seasons: { year: SupportedYear; opr: number }[];
+  } | null>(null);
+  const [result, setResult] = useState<DashboardResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { isDarkMode } = useDarkMode();
   const t = useTheme();
-  const [averageOPR, setAverageOPR] = useState<{
-    autoOPR: number;
-    teleOPR: number;
-    endgameOPR: number;
-    overallOPR: number;
-  } | null>(null);
 
-  // Update browser tab title with team and season
   useEffect(() => {
-    if (teamnumber) {
-      const seasonName = GAME_NAMES[seasonYear];
-      setPageTitleInfo({
-        customSuffix: `Team ${teamnumber} (${seasonName})`,
-      });
+    if (teamParam) {
+      setPageTitleInfo({ customSuffix: `Team ${teamParam} (${GAME_NAMES[seasonYear]})` });
     }
-  }, [teamnumber, seasonYear, setPageTitleInfo]);
+  }, [teamParam, seasonYear, setPageTitleInfo]);
 
-  // Fetch available years for the team
   useEffect(() => {
+    let cancelled = false;
     const fetchAvailableYears = async () => {
-      let teamNumber: number;
       try {
-        if (!teamnumber) {
-          const userTeam = await getCurrentUserTeam();
-          if (!userTeam) {
-            return;
-          }
-          teamNumber = typeof userTeam === 'string' ? parseInt(userTeam, 10) : userTeam;
-        } else {
-          teamNumber = Number(teamnumber);
-        }
-        
-        if (isNaN(teamNumber)) {
-          return;
-        }
-
+        const teamNumber = Number(teamParam ?? await getCurrentUserTeam());
+        if (!Number.isSafeInteger(teamNumber) || teamNumber <= 0 || cancelled) return;
         const historicalData = await getTeamHistoricalData(teamNumber);
-        const yearsWithData: SupportedYear[] = [];
-        const oprByYear: { year: SupportedYear; opr: number }[] = [];
-
+        if (cancelled) return;
+        const seasons: { year: SupportedYear; opr: number }[] = [];
         historicalData.forEach((data, year) => {
-          if (data !== null) {
-            yearsWithData.push(year);
-            oprByYear.push({ year, opr: data.overallOPR ?? 0 });
-          }
+          if (data !== null) seasons.push({ year, opr: data.overallOPR ?? 0 });
         });
-
-        // Sort years in descending order
-        yearsWithData.sort((a, b) => b - a);
-        setAvailableYears(yearsWithData);
-
-        // Rank the viewed season by overall OPR against every season the team has on record.
-        if (oprByYear.length > 0) {
-          const sorted = [...oprByYear].sort((a, b) => b.opr - a.opr);
-          const idx = sorted.findIndex((s) => s.year === seasonYear);
-          setSeasonStanding(idx >= 0 ? { ordinal: idx + 1, total: sorted.length } : null);
-        } else {
-          setSeasonStanding(null);
-        }
+        setHistory({ teamParam, seasons });
       } catch (err) {
         console.error('Error fetching available years:', err);
       }
     };
-    
-    fetchAvailableYears();
-  }, [teamnumber, seasonYear]);
+    void fetchAvailableYears();
+    return () => { cancelled = true; };
+  }, [teamParam]);
 
   useEffect(() => {
+    let cancelled = false;
+    const finish = (state: DashboardState) => {
+      if (!cancelled) setResult({ requestKey, attempt, state });
+    };
     const fetchInfo = async () => {
-      setLoading(true);
-      setNoDataForYear(false);
-      
-      let teamNumber: number;
       try {
-        if (!teamnumber) {
-          const userTeam = await getCurrentUserTeam();
-          if (!userTeam) {
-            setNoTeamSelected(true);
-            setLoading(false);
-            return;
-          }
-          teamNumber = typeof userTeam === 'string' ? parseInt(userTeam, 10) : userTeam;
-        } else {
-          teamNumber = Number(teamnumber);
+        const selected = teamParam ?? await getCurrentUserTeam();
+        if (cancelled) return;
+        if (!selected) {
+          finish({ kind: 'no-team' });
+          return;
         }
-        
-        if (isNaN(teamNumber)) {
-          console.error('Invalid team number:', teamNumber);
-          setLoading(false);
+        const teamNumber = Number(selected);
+        if (!Number.isSafeInteger(teamNumber) || teamNumber <= 0) {
+          finish({ kind: 'missing' });
           return;
         }
 
-        const [data, avg] = await Promise.all([
-          getTeamInfo(teamNumber, seasonYear),
-          getAverageOPRs(seasonYear),
-        ]);
-        
-        if (!data) {
-          setNoDataForYear(true);
-          setLoading(false);
+        const team = await getTeamInfo(teamNumber, seasonYear).catch((err: unknown) => {
+          // getTeamInfo uses .single(); a real missing row can be shown as an
+          // empty state, while network and authorization errors remain retryable.
+          if (isMissingTeam(err)) return null;
+          throw err;
+        });
+        if (cancelled) return;
+        if (!team) {
+          finish({ kind: 'missing' });
           return;
         }
-        
-        const match = await getTeamMatches(teamNumber, seasonYear);
-
-        const [enhancedMatches, matchType, wins] = await Promise.all([
-          attachHourlyAverages(match ?? [], seasonYear),
-          getAverageByMatchType(match ?? []),
-          getWins(match ?? []),
-        ]);
-        
-        
-        const highScore = match?.reduce((max, m) => Math.max(max, m.totalPoints), 0) ?? 0;
-        
-        const events = data?.events ?? [];
-
-        const [eventData, upcomingEventData] = await Promise.all([
+        const events = team.events ?? [];
+        const [teamMatches, averageOPR, eventData, upcomingEvents] = await Promise.all([
+          getTeamMatches(teamNumber, seasonYear),
+          getAverageOPRs(seasonYear).catch(() => null),
           events.length > 0 ? getFirstAPI(events, teamNumber, seasonYear) : Promise.resolve([]),
-          getUpcomingEventsOnly(seasonYear, teamNumber)
+          getUpcomingEventsOnly(seasonYear, teamNumber),
         ]);
-
-        if (data) {
-          data.averagePlace = getAveragePlace(eventData ?? []);
-          data.achievements = getAwards(eventData ?? []);
-          setTeamInfo(data);
-        }
-        if (avg) setAverageOPR(avg);
-        if (enhancedMatches) {
-          setMatches(enhancedMatches);
-          setAverages(enhancedMatches);
-        }
-        if (highScore) setHighScore(highScore);
-        if (wins) setWins(wins);
-        if (eventData) setEventData(eventData);
-        if (upcomingEventData) setUpcomingEvents(upcomingEventData);
-        if (matchType) setMatchTypeAverages(matchType);
+        if (cancelled) return;
+        const rawMatches = teamMatches ?? [];
+        const [matches, matchTypeAverages] = await Promise.all([
+          attachHourlyAverages(rawMatches, seasonYear).catch(() => rawMatches),
+          getAverageByMatchType(rawMatches),
+        ]);
+        finish({
+          kind: 'ready',
+          // The service caches team metadata: enrich a copy, never the shared
+          // record used by the historical lookup or by a newer route request.
+          teamInfo: {
+            ...team,
+            averagePlace: getAveragePlace(eventData ?? []),
+            achievements: getAwards(eventData ?? []),
+          },
+          averageOPR,
+          matches,
+          eventData: eventData ?? [],
+          upcomingEvents: upcomingEvents ?? [],
+          matchTypeAverages,
+          wins: getWins(rawMatches),
+          highestScore: rawMatches.reduce((max, match) => Math.max(max, match.totalPoints), 0),
+        });
       } catch (err) {
-        console.error('Error fetching dashboard info for year', seasonYear, ':', err);
-        setNoDataForYear(true);
-      } finally {
-        setLoading(false);
+        if (!cancelled) console.error('Error fetching dashboard info for year', seasonYear, ':', err);
+        finish({ kind: 'error' });
       }
     };
-    fetchInfo();
-  }, [teamnumber, seasonYear]);
+    void fetchInfo();
+    return () => { cancelled = true; };
+  }, [requestKey, attempt, teamParam, seasonYear]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width } = event.nativeEvent.layout;
@@ -229,12 +173,11 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     return GAME_NAMES[seasonYear] || `${seasonYear} Season`;
   };
 
-  const allEvents: { event: EventInfo; kind: 'upcoming' | 'completed' }[] = [
-    ...(upcomingEvents ?? []).map((event) => ({ event, kind: 'upcoming' as const })),
-    ...(eventData ?? []).map((event) => ({ event, kind: 'completed' as const })),
-  ];
+  // Never render data from another team/season for even one frame while a
+  // route transition or a manual retry starts its effects.
+  const state = result?.requestKey === requestKey && result.attempt === attempt ? result.state : null;
 
-  if (loading) {
+  if (!state) {
     return (
       <View style={[styles.container, { backgroundColor: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#ffffff' }]} onLayout={handleLayout}>
         <DashboardSkeleton />
@@ -242,7 +185,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
-  if (noTeamSelected) {
+  if (state.kind === 'no-team') {
     return (
       <View style={[
         styles.container,
@@ -258,7 +201,19 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
-  if (noDataForYear) {
+  if (state.kind === 'error') {
+    return (
+      <View style={[styles.container, { gap: 8 }]}>
+        <Text style={[styles.header, { color: t.c.text }]}>Couldn’t load this team</Text>
+        <Text style={{ color: t.c.textMuted }}>Check your connection, then try again.</Text>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt((n) => n + 1)} style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+          <Text style={{ color: t.c.accentText, fontWeight: '600' }}>Try again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (state.kind === 'missing') {
     return (
       <View style={[
         styles.container,
@@ -287,6 +242,17 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       </View>
     );
   }
+
+  const { teamInfo, matches, eventData, upcomingEvents, matchTypeAverages, wins, highestScore, averageOPR } = state;
+  const allEvents: { event: EventInfo; kind: 'upcoming' | 'completed' }[] = [
+    ...upcomingEvents.map((event) => ({ event, kind: 'upcoming' as const })),
+    ...eventData.map((event) => ({ event, kind: 'completed' as const })),
+  ];
+  const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
+  const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
+  const seasonRanks = [...knownSeasons].sort((a, b) => b.opr - a.opr);
+  const seasonRank = seasonRanks.findIndex(({ year }) => year === seasonYear) + 1;
+  const seasonStanding = seasonRank > 0 ? { ordinal: seasonRank, total: seasonRanks.length } : null;
 
   const seasonName = GAME_NAMES[seasonYear]?.replace(/^\d+\s*-\s*/, '') ?? `${seasonYear} season`;
   const ordinalLabel = (n: number) => {
@@ -319,7 +285,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
                   selectedValue={seasonYear}
                   onValueChange={(itemValue: SupportedYear) => {
                     const route = routeFromSeason(itemValue as SupportedYear);
-                    const queryString = teamnumber ? `?teamnumber=${teamnumber}` : '';
+                    const queryString = teamParam ? `?teamnumber=${encodeURIComponent(teamParam)}` : '';
                     router.push(`/dashboards/${route}${queryString}` as any);
                   }}
                   style={[styles.picker, { outline: 'none', borderWidth: 0, backgroundColor: 'transparent', opacity: 0, position: 'absolute', height: '100%', width: '100%', zIndex: 10 } as any]}
@@ -341,8 +307,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <OprBreakdownCard teamInfo={teamInfo} averageOPR={averageOPR} />
 
       <CollapsibleSection title="Trend" storageKey="team-trend">
-        {containerWidth > 0 && teamInfo && matches && averages && wins ? (
-          <UserGraphSection matches={matches} averages={averages} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
+        {containerWidth > 0 && matches.length > 0 ? (
+          <UserGraphSection matches={matches} averages={matches} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
         ) : null}
       </CollapsibleSection>
 
@@ -351,7 +317,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           <PerformanceOverview
             teamInfo={teamInfo}
             matches={matches}
-            wins={wins ?? 0}
+            wins={wins}
             year={seasonYear}
             screenWidth={containerWidth}
             averageOPR={averageOPR}
@@ -534,19 +500,41 @@ function EventRow({
 }
 
 type AvgOPR = { autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR: number } | null;
+type DashboardState = { kind: 'no-team' } | { kind: 'missing' } | { kind: 'error' } | {
+  kind: 'ready';
+  teamInfo: TeamInfo;
+  matches: AllianceInfo[];
+  eventData: EventInfo[];
+  upcomingEvents: EventInfo[];
+  matchTypeAverages: MatchTypeAverages | null;
+  wins: number;
+  highestScore: number;
+  averageOPR: AvgOPR;
+};
+type DashboardResult = { requestKey: string; attempt: number; state: DashboardState };
+
+function isMissingTeam(error: unknown) {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, details } = error as { code?: unknown; details?: unknown };
+  return code === 'PGRST116' && typeof details === 'string' && /\b0 rows?\b/i.test(details);
+}
+
+function metric(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
 /** "Season OPR" card — big overall number + a tight per-phase breakdown row underneath. */
-function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null; averageOPR: AvgOPR }) {
+function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averageOPR: AvgOPR }) {
   const t = useTheme();
 
-  const overall = teamInfo?.overallOPR ?? 0;
-  const shown = useCountUp(overall, { decimals: 1 });
-  const overallDiff = averageOPR ? overall - averageOPR.overallOPR : undefined;
+  const overall = metric(teamInfo.overallOPR);
+  const overallAverage = metric(averageOPR?.overallOPR);
+  const overallDiff = overall == null || overallAverage == null ? null : overall - overallAverage;
 
   const phases = [
-    { key: 'auto' as const, label: 'Auto', val: teamInfo?.autoOPR ?? 0, avg: averageOPR?.autoOPR },
-    { key: 'tele' as const, label: 'TeleOp', val: teamInfo?.teleOPR ?? 0, avg: averageOPR?.teleOPR },
-    { key: 'end' as const, label: 'Endgame', val: teamInfo?.endgameOPR ?? 0, avg: averageOPR?.endgameOPR },
+    { key: 'auto' as const, label: 'Auto', val: metric(teamInfo.autoOPR), avg: metric(averageOPR?.autoOPR) },
+    { key: 'tele' as const, label: 'TeleOp', val: metric(teamInfo.teleOPR), avg: metric(averageOPR?.teleOPR) },
+    { key: 'end' as const, label: 'Endgame', val: metric(teamInfo.endgameOPR), avg: metric(averageOPR?.endgameOPR) },
   ];
 
   return (
@@ -555,7 +543,7 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null;
         <Text style={[styles.oprLabel, { color: t.c.textMuted }]}>Season OPR</Text>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
           <Text style={[styles.oprBig, { color: t.c.text }]}>
-            {shown.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+            {overall?.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) ?? '—'}
           </Text>
           {overallDiff != null && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingBottom: 6 }}>
@@ -570,12 +558,12 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null;
 
       <View style={[styles.oprPhases, { borderTopColor: t.c.hairline }]}>
         {phases.map((p, i) => {
-          const d = p.avg != null ? p.val - p.avg : undefined;
+          const d = p.avg != null && p.val != null ? p.val - p.avg : null;
           return (
             <View key={p.key} style={[styles.oprPhase, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.c.hairline, paddingLeft: 14 }]}>
               <Text style={[styles.oprPhaseLabel, { color: t.c.textMuted }]}>{p.label}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 3 }}>
-                <Text style={[styles.oprPhaseVal, { color: t.c.text }]}>{p.val.toFixed(1)}</Text>
+                <Text style={[styles.oprPhaseVal, { color: t.c.text }]}>{p.val?.toFixed(1) ?? '—'}</Text>
                 {d != null && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
                     <Feather name={d >= 0 ? 'arrow-up-right' : 'arrow-down-right'} size={10} color={d >= 0 ? t.c.success : t.c.danger} />

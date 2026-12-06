@@ -17,6 +17,10 @@ import {
   TableShell,
 } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
+import {
+  readShortlist, saveShortlist, shortlistKey, SHORTLIST_LIMIT, SHORTLIST_NOTE_LIMIT,
+  type ShortlistEntry, type ShortlistStorage,
+} from '@/components/scouting/shortlist';
 import { PageHeader, SectionHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
@@ -45,6 +49,8 @@ type TeamRow = {
 };
 
 type Loaded = {
+  season: SupportedYear;
+  code: string;
   eventName: string;
   qualCount: number;
   teams: TeamRow[];
@@ -53,6 +59,15 @@ type Loaded = {
 };
 
 const AUTO_REFRESH_MS = 60_000;
+const NO_PICKS: ShortlistEntry[] = [];
+
+function getShortlistStorage(): ShortlistStorage | null {
+  try {
+    return Platform.OS === 'web' && typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 type TeamInfoLite = {
   teamNumber: number;
@@ -237,6 +252,12 @@ export default function ScoutSheetTemplate() {
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
+  const [editingPick, setEditingPick] = useState<number | null>(null);
+  const [sessionOnly, setSessionOnly] = useState(false);
+  const requestRef = useRef(0);
+  const loadedScope = useRef('');
+  const sessionShortlists = useRef(new Map<string, ShortlistEntry[]>());
   const [sortKey, setSortKey] = useState<SortKey>('fit');
   const [sortAsc, setSortAsc] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
@@ -293,6 +314,36 @@ export default function ScoutSheetTemplate() {
       .slice(0, 8);
   }, [yourTeam, allTeams]);
 
+  const boardKey = data ? shortlistKey(data.season, data.code) : '';
+  const savedPicks = shortlist.key === boardKey ? shortlist.entries : NO_PICKS;
+  const savedNumbers = useMemo(() => new Set(savedPicks.map((entry) => entry.teamNumber)), [savedPicks]);
+
+  useEffect(() => {
+    const storage = getShortlistStorage();
+    const sessionEntries = sessionShortlists.current.get(boardKey);
+    setShortlist({ key: boardKey, entries: sessionEntries ?? (boardKey ? readShortlist(storage, boardKey) : NO_PICKS) });
+    setEditingPick(null);
+    setSessionOnly(!storage || sessionEntries != null);
+  }, [boardKey]);
+
+  const changeShortlist = (entries: ShortlistEntry[]) => {
+    if (!boardKey || shortlist.key !== boardKey) return;
+    setShortlist({ key: boardKey, entries });
+    const persisted = saveShortlist(getShortlistStorage(), boardKey, entries);
+    if (persisted) sessionShortlists.current.delete(boardKey);
+    else sessionShortlists.current.set(boardKey, entries);
+    setSessionOnly(!persisted);
+  };
+
+  const toggleShortlist = (teamNumber: number) => {
+    if (savedNumbers.has(teamNumber)) {
+      changeShortlist(savedPicks.filter((p) => p.teamNumber !== teamNumber));
+      if (editingPick === teamNumber) setEditingPick(null);
+    } else if (savedPicks.length < SHORTLIST_LIMIT) {
+      changeShortlist([...savedPicks, { teamNumber, note: '' }]);
+    }
+  };
+
   const run = useCallback(
     async (overrideCode?: string) => {
       const code = (overrideCode ?? eventCode).trim().toUpperCase();
@@ -300,10 +351,16 @@ export default function ScoutSheetTemplate() {
         setError('Enter an event by code, name or city to build the board.');
         return;
       }
+      const request = ++requestRef.current;
       setLoading(true);
       setError(null);
+      if (loadedScope.current !== shortlistKey(year, code)) {
+        setData(null);
+        setPicked(new Set());
+      }
       try {
         const ev = await getEventData(code, year);
+        if (request !== requestRef.current) return;
         const rows = ev?.matches?.length ? buildRows(ev.matches) : [];
         if (rows.length === 0) {
           setData(null);
@@ -315,7 +372,10 @@ export default function ScoutSheetTemplate() {
             pens.push(m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0);
           });
           const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
+          loadedScope.current = shortlistKey(year, code);
           setData({
+            season: year,
+            code,
             eventName: ev.name || code,
             qualCount: quals.length,
             teams: rows.sort((a, b) => b.opr - a.opr),
@@ -323,11 +383,12 @@ export default function ScoutSheetTemplate() {
           });
         }
       } catch (err) {
+        if (request !== requestRef.current) return;
         console.error('scoutsheet:', err);
         setData(null);
         setError('Could not load that event. Double-check the code and try again.');
       } finally {
-        setLoading(false);
+        if (request === requestRef.current) setLoading(false);
       }
     },
     [eventCode, year],
@@ -337,7 +398,7 @@ export default function ScoutSheetTemplate() {
   useEffect(() => {
     if (timerRef.current) clearInterval(timerRef.current);
     if (autoRefresh && data) {
-      timerRef.current = setInterval(run, AUTO_REFRESH_MS);
+      timerRef.current = setInterval(() => run(data.code), AUTO_REFRESH_MS);
     }
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -505,6 +566,69 @@ export default function ScoutSheetTemplate() {
   const teamKeys = useComboKeys(teamSug.length, teamSugOpen, () => setTeamSugOpen(false));
 
   const pickedList = [...picked];
+  const clearBoardForYear = (nextYear: SupportedYear) => {
+    if (year === nextYear) return;
+    requestRef.current += 1;
+    loadedScope.current = '';
+    setYear(nextYear);
+    setData(null);
+    setLoading(false);
+    setError(null);
+    setPicked(new Set());
+    setEventCode('');
+    setEventQuery('');
+    setSugOpen(false);
+    setEvents([]);
+    setAllTeams([]);
+  };
+
+  const shortlistPanel = data ? (
+    <View style={styles.shortlistPanel}>
+      <SectionHeader title="Alliance shortlist" count={savedPicks.length || undefined} />
+      <View style={[styles.shortlistBox, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
+        <Text style={[styles.shortlistHint, { color: t.c.textMuted }]}>
+          {Platform.OS === 'web' && !sessionOnly ? 'Saved only in this browser for this event.' : 'Saved for this session only.'}
+          {savedPicks.length === 0 && ' Use the bookmark next to a team to save it here.'}
+          {savedPicks.length >= SHORTLIST_LIMIT && ` Limit: ${SHORTLIST_LIMIT} teams.`}
+        </Text>
+        {savedPicks.map(({ teamNumber, note }) => (
+          <View key={teamNumber} style={[styles.shortlistEntry, { borderColor: t.c.hairline }]}>
+            <View style={styles.shortlistItem}>
+              <Text style={[styles.shortlistTeam, { color: t.c.text }]} numberOfLines={1}>
+                {teamNumber} · {teamByNum.get(teamNumber)?.teamName ?? `Team ${teamNumber}`}
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Edit note for team ${teamNumber}`}
+                accessibilityState={{ expanded: editingPick === teamNumber }}
+                onPress={() => setEditingPick(editingPick === teamNumber ? null : teamNumber)}
+                style={styles.shortlistAction}>
+                <Feather name="edit-2" color={t.c.accentText} size={14} />
+                <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Note</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove team ${teamNumber} from shortlist`}
+                onPress={() => toggleShortlist(teamNumber)} style={styles.shortlistAction}>
+                <Feather name="x" color={t.c.textMuted} size={16} />
+              </Pressable>
+            </View>
+            {editingPick === teamNumber ? (
+              <TextInput
+                accessibilityLabel={`Scouting note for team ${teamNumber}`}
+                maxLength={SHORTLIST_NOTE_LIMIT}
+                multiline
+                placeholder="E.g. consistent auto, ask about park"
+                placeholderTextColor={t.c.textFaint}
+                value={note}
+                onChangeText={(nextNote) => changeShortlist(savedPicks.map((p) =>
+                  p.teamNumber === teamNumber ? { ...p, note: nextNote } : p))}
+                style={[styles.shortlistInput, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.field }]}
+              />
+            ) : note.trim() ? (
+              <Text style={[styles.shortlistNote, { color: t.c.textMuted }]}>{note}</Text>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    </View>
+  ) : null;
 
   /* ---- simulator panel (shared between one- and two-column layouts) ---- */
   const simulatorPanel = (
@@ -897,7 +1021,7 @@ export default function ScoutSheetTemplate() {
         {/* left — the board */}
         <View style={styles.mainCol}>
           <View style={styles.yearRow}>
-            <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={setYear} />
+            <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={clearBoardForYear} />
           </View>
           {!!error && <Text style={[styles.note, { color: t.c.danger }]}>{error}</Text>}
           {!data ? (
@@ -916,7 +1040,7 @@ export default function ScoutSheetTemplate() {
                 items={[
                   { icon: 'users', label: 'Teams in field', value: data.teams.length },
                   { icon: 'grid', label: 'Qual matches', value: data.qualCount },
-                  { icon: 'check-square', label: 'Shortlist', value: ranked.length },
+                  { icon: 'check-square', label: 'Shortlisted', value: savedPicks.length },
                   ...(you
                     ? [
                         { icon: 'target' as const, label: `Team ${you.teamNumber} OPR`, value: you.opr, decimals: 1 },
@@ -930,6 +1054,7 @@ export default function ScoutSheetTemplate() {
                 ]}
               />
 
+              {shortlistPanel}
               <SectionHeader title="Recommended partners" count={ranked.length || undefined} />
               <TableShell>
                 <TableHead>
@@ -954,7 +1079,7 @@ export default function ScoutSheetTemplate() {
                     dir={sortAsc ? 'asc' : 'desc'}
                     onPress={() => toggleSort('fit')}
                   />
-                  <HeadCell label="" width={44} align="right" />
+                  <HeadCell label="" width={80} align="right" />
                 </TableHead>
 
                 {ranked.length === 0 ? (
@@ -999,14 +1124,27 @@ export default function ScoutSheetTemplate() {
                       <Cell width={44} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
                         {fit}
                       </Cell>
-                      <CellView width={44} align="right">
-                        <Pressable
-                          onPress={() => togglePicked(row.teamNumber)}
-                          hitSlop={8}
-                          style={[styles.hideBtn, webTransition(), { borderColor: t.c.border }]}
-                        >
-                          <Feather name="eye-off" size={12} color={t.c.textFaint} />
-                        </Pressable>
+                      <CellView width={80} align="right">
+                        <View style={styles.rowActions}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${savedNumbers.has(row.teamNumber) ? 'Remove' : 'Save'} team ${row.teamNumber} ${savedNumbers.has(row.teamNumber) ? 'from' : 'to'} shortlist`}
+                            accessibilityState={{ selected: savedNumbers.has(row.teamNumber) }}
+                            disabled={!boardKey || shortlist.key !== boardKey || (savedPicks.length >= SHORTLIST_LIMIT && !savedNumbers.has(row.teamNumber))}
+                            onPress={(e) => { e.stopPropagation(); toggleShortlist(row.teamNumber); }}
+                            style={[styles.teamAction, webTransition(), savedNumbers.has(row.teamNumber) && { backgroundColor: t.c.border }]}
+                          >
+                            <Feather name="bookmark" size={16} color={savedNumbers.has(row.teamNumber) ? t.c.accentText : t.c.textMuted} />
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Hide team ${row.teamNumber}`}
+                            onPress={(e) => { e.stopPropagation(); togglePicked(row.teamNumber); }}
+                            style={[styles.teamAction, webTransition()]}
+                          >
+                            <Feather name="eye-off" size={16} color={t.c.textMuted} />
+                          </Pressable>
+                        </View>
                       </CellView>
                     </TableRow>
                   ))
@@ -1014,8 +1152,7 @@ export default function ScoutSheetTemplate() {
               </TableShell>
 
               <Text style={[styles.tableHint, { color: t.c.textFaint }]}>
-                Tap a row to drop that team into the match simulator. The eye-off button hides a team you can&apos;t
-                pick — it moves to Hidden teams, where one tap restores it.
+                Tap a row to send a team to the simulator, bookmark to shortlist, or hide teams that are no longer available.
               </Text>
 
               <Pressable onPress={() => setAutoRefresh((v) => !v)} style={styles.autoRow}>
@@ -1225,6 +1362,18 @@ const styles = StyleSheet.create({
   yearRow: { marginTop: 0, marginBottom: 6 },
   note: { fontSize: 12, marginBottom: 8, marginTop: 4 },
 
+  shortlistPanel: { marginBottom: 12 },
+  shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  shortlistHint: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 17 },
+  shortlistEntry: { borderTopWidth: 1, paddingHorizontal: 12 },
+  shortlistItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  shortlistTeam: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' },
+  shortlistAction: { minHeight: 40, minWidth: 40, paddingHorizontal: 8, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center' },
+  shortlistActionText: { fontSize: 12, fontWeight: '600' },
+  shortlistInput: { padding: 8, marginBottom: 10, borderWidth: 1, borderRadius: 7, minHeight: 52, fontSize: 13 },
+  shortlistNote: { marginBottom: 10, fontSize: 12, lineHeight: 17 },
+  rowActions: { flexDirection: 'row' },
+  teamAction: { height: 40, width: 39, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   split: { marginTop: 8 },
   splitRow: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
   mainCol: { flex: 1, minWidth: 0 },
@@ -1243,7 +1392,6 @@ const styles = StyleSheet.create({
   teamName: { fontSize: 11.5, flexShrink: 1 },
   reason: { fontSize: 10.5, fontWeight: '600' },
   formDot: { width: 6, height: 6, borderRadius: 3 },
-  hideBtn: { padding: 5, borderRadius: 6, borderWidth: 1 },
   tableHint: { fontSize: 11, lineHeight: 16, marginTop: 8 },
   autoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}) },
 

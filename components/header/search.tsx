@@ -1,14 +1,13 @@
 // SearchDropdown.tsx — global team / event search used in the header.
 import { filterTeams } from '@/api/algorithms/filter';
-import { getEventsBasic } from '@/api/basic-event-service';
-import { getAllTeams } from '@/api/dashboardInfo';
 import { routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
+import { matchingEvents, useSearchIndex } from '@/components/shared/useSearchIndex';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   Platform,
@@ -38,7 +37,6 @@ type Props = {
   style?: any;
 };
 
-const DEBOUNCE_MS = 140;
 const RECENTS_KEY = 'ares:recent-search';
 const MAX_RECENTS = 6;
 const isWeb = Platform.OS === 'web';
@@ -106,83 +104,41 @@ const SearchDropdown: React.FC<Props> = ({
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [results, setResults] = useState<Item[]>([]);
   const [recents, setRecents] = useState<Item[]>([]);
-  const [teamsData, setTeamsData] = useState<any[] | null>(null);
-  const [eventsData, setEventsData] = useState<any[] | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
+  const { teams, events, loading: isLoading, hasError, retry } = useSearchIndex(year);
   const inputRef = useRef<TextInput>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setRecents(readRecents()), []);
+  useEffect(() => () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+  }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoading(true);
-    (async () => {
-      const [teams, events] = await Promise.all([
-        getAllTeams(year).catch(() => []),
-        getEventsBasic(year, true).catch(() => []),
-      ]);
-      if (cancelled) return;
-      setTeamsData(teams ?? []);
-      setEventsData(events ?? []);
-      setIsLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [year]);
-
-  const runSearch = useCallback(
-    (q: string) => {
-      const trimmed = q.trim();
-      if (!trimmed) {
-        setResults([]);
-        return;
-      }
-      const lq = trimmed.toLowerCase();
-
-      const teamItems: Item[] = filterTeams(teamsData ?? [], trimmed)
-        .slice(0, Math.ceil(maxResults * 0.6))
-        .map((team: any) => ({
-          id: `team-${team.teamNumber}`,
-          type: 'team',
-          title: `Team ${team.teamNumber}`,
-          description: [team.teamName, team.location].filter(Boolean).join(' • ') || undefined,
-          teamNumber: team.teamNumber,
-        }));
-
-      const eventItems: Item[] = (eventsData ?? [])
-        .filter(
-          (ev: any) =>
-            ev.name?.toLowerCase().includes(lq) ||
-            ev.eventCode?.toLowerCase().includes(lq) ||
-            ev.location?.toLowerCase().includes(lq),
-        )
-        .slice(0, Math.floor(maxResults * 0.4))
-        .map((ev: any) => ({
-          id: `event-${ev.eventCode}`,
-          type: 'event',
-          title: ev.name || ev.eventCode,
-          description: ev.location || undefined,
-          eventCode: ev.eventCode,
-        }));
-
-      setResults([...teamItems, ...eventItems]);
-      setSelectedIndex(0);
-    },
-    [teamsData, eventsData, maxResults],
-  );
-
-  useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => runSearch(query), DEBOUNCE_MS);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [query, runSearch]);
+  // Calculate the visible and keyboard-selectable rows from the current query
+  // in the same render; a timer would briefly expose the previous query's rows.
+  const trimmedQuery = query.trim();
+  const results = useMemo<Item[]>(() => {
+    if (!trimmedQuery) return [];
+    const teamItems: Item[] = filterTeams(teams, trimmedQuery)
+      .slice(0, Math.ceil(maxResults * 0.6))
+      .map((team) => ({
+        id: `team-${team.teamNumber}`,
+        type: 'team',
+        title: `Team ${team.teamNumber}`,
+        description: [team.teamName, team.location].filter(Boolean).join(' • ') || undefined,
+        teamNumber: team.teamNumber,
+      }));
+    const eventItems: Item[] = matchingEvents(events, trimmedQuery)
+      .slice(0, Math.floor(maxResults * 0.4))
+      .map((event) => ({
+        id: `event-${event.eventCode}`,
+        type: 'event',
+        title: event.name || event.eventCode,
+        description: event.location || undefined,
+        eventCode: event.eventCode,
+      }));
+    return [...teamItems, ...eventItems];
+  }, [trimmedQuery, teams, events, maxResults]);
 
   const handleSelect = useCallback(
     (item: Item) => {
@@ -194,7 +150,7 @@ const SearchDropdown: React.FC<Props> = ({
         router.push(`/dashboards/${getRoutePath(year)}?teamnumber=${item.teamNumber}` as any);
         onSelectTeam?.(item.teamNumber);
       } else if (item.type === 'event' && item.eventCode) {
-        router.push(`/analytics/events/${item.eventCode}` as any);
+        router.push(`/analytics/events/${encodeURIComponent(item.eventCode)}?year=${year}` as any);
       }
       setOpen(false);
       setQuery('');
@@ -226,7 +182,7 @@ const SearchDropdown: React.FC<Props> = ({
     if (key === 'ArrowDown') {
       e.preventDefault?.();
       setOpen(true);
-      setSelectedIndex((p) => Math.min(p + 1, rows.length - 1));
+      setSelectedIndex((p) => Math.min(p + 1, Math.max(0, rows.length - 1)));
     } else if (key === 'ArrowUp') {
       e.preventDefault?.();
       setSelectedIndex((p) => Math.max(p - 1, 0));
@@ -303,15 +259,17 @@ const SearchDropdown: React.FC<Props> = ({
           value={query}
           onChangeText={(v) => {
             setQuery(v);
+            setSelectedIndex(0);
             setOpen(true);
           }}
           onFocus={() => {
+            if (blurTimer.current) clearTimeout(blurTimer.current);
             setFocused(true);
             setOpen(true);
           }}
           onBlur={() => {
             setFocused(false);
-            setTimeout(() => setOpen(false), 120);
+            blurTimer.current = setTimeout(() => setOpen(false), 120);
           }}
           onKeyPress={onInputKey}
           onSubmitEditing={() => {
@@ -320,14 +278,15 @@ const SearchDropdown: React.FC<Props> = ({
           }}
           blurOnSubmit={false}
           returnKeyType="go"
-          placeholder={isLoading ? 'Loading…' : placeholder}
+          accessibilityLabel={placeholder}
+          placeholder={placeholder}
           placeholderTextColor={t.c.textMuted}
           style={[styles.input, { color: t.c.text }]}
           autoCorrect={false}
           autoCapitalize="none"
         />
         {query.length > 0 ? (
-          <Pressable onPress={() => { setQuery(''); inputRef.current?.focus(); }} hitSlop={8}>
+          <Pressable onPress={() => { setQuery(''); setSelectedIndex(0); inputRef.current?.focus(); }} hitSlop={8}>
             <Feather name="x" size={13} color={t.c.textMuted} />
           </Pressable>
         ) : (
@@ -345,8 +304,8 @@ const SearchDropdown: React.FC<Props> = ({
             { backgroundColor: t.c.raised, borderColor: t.c.border, zIndex: zIndex + 10 },
           ]}
         >
-          {isLoading ? (
-            <View style={{ paddingVertical: 8 }}>
+          {!showingRecents && isLoading && rows.length === 0 ? (
+            <View accessibilityRole="progressbar" accessibilityLabel="Loading teams and events" style={{ paddingVertical: 8 }}>
               {[0, 1, 2].map((i) => (
                 <View key={i} style={styles.row}>
                   <View style={[styles.rowIcon, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]} />
@@ -402,9 +361,16 @@ const SearchDropdown: React.FC<Props> = ({
                 return renderRow(item, idx);
               }}
             />
+          ) : hasError ? (
+            <View style={styles.hintBox}>
+              <Text accessibilityLiveRegion="polite" style={[styles.hintTitle, { color: t.c.textMuted }]}>Search data couldn’t load</Text>
+              <Pressable accessibilityRole="button" onPress={retry}>
+                <Text style={[styles.hintText, { color: t.c.accentText }]}>Try again</Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={styles.hintBox}>
-              <Text style={[styles.hintTitle, { color: t.c.textMuted }]}>No matches for “{query.trim()}”</Text>
+              <Text accessibilityLiveRegion="polite" style={[styles.hintTitle, { color: t.c.textMuted }]}>No matches for “{trimmedQuery}”</Text>
               <Text style={[styles.hintText, { color: t.c.textFaint }]}>Check the spelling or try a team number.</Text>
             </View>
           )}

@@ -1,9 +1,8 @@
 import { filterTeams } from '@/api/algorithms/filter';
-import { getEventsBasic } from '@/api/basic-event-service';
-import { getAllTeams } from '@/api/dashboardInfo';
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
+import { matchingEvents, useSearchIndex } from '@/components/shared/useSearchIndex';
 import { useDarkMode } from '@/context/DarkModeContext';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -47,8 +46,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
 
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const [teams, setTeams] = useState<any[]>([]);
-  const [events, setEvents] = useState<any[]>([]);
+  const { teams, events, loading, hasError, retry } = useSearchIndex(year, open);
 
   const theme = {
     overlay: 'rgba(15, 23, 42, 0.45)',
@@ -98,24 +96,6 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
     [go, isDarkMode, setIsDarkMode, onClose],
   );
 
-  // Lazy-load searchable data the first time the palette opens.
-  useEffect(() => {
-    if (!open || teams.length > 0) return;
-    let cancelled = false;
-    (async () => {
-      const [t, e] = await Promise.all([
-        getAllTeams(year).catch(() => []),
-        getEventsBasic(year, true).catch(() => []),
-      ]);
-      if (cancelled) return;
-      setTeams(t ?? []);
-      setEvents(e ?? []);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [open, year, teams.length]);
-
   // Reset transient state whenever it opens; lock background scroll on web.
   useEffect(() => {
     if (!open) return;
@@ -141,26 +121,20 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
       .filter((c) => !q || c.title.toLowerCase().includes(q) || c.keywords?.includes(q))
       .map((command) => ({ kind: 'command', command }));
 
-    if (q.length < 1) return cmdRows;
+    if (!q) return cmdRows;
 
     const teamRows: Row[] = filterTeams(teams, q)
       .slice(0, 6)
-      .map((tm: any) => ({
+      .flatMap((tm): Row[] => tm.teamNumber == null ? [] : [{
         kind: 'team',
         teamNumber: tm.teamNumber,
         title: `Team ${tm.teamNumber}`,
         subtitle: [tm.teamName, tm.location].filter(Boolean).join(' • ') || undefined,
-      }));
+      }]);
 
-    const eventRows: Row[] = events
-      .filter(
-        (ev: any) =>
-          ev.name?.toLowerCase().includes(q) ||
-          ev.eventCode?.toLowerCase().includes(q) ||
-          ev.location?.toLowerCase().includes(q),
-      )
+    const eventRows: Row[] = matchingEvents(events, q)
       .slice(0, 5)
-      .map((ev: any) => ({
+      .map((ev) => ({
         kind: 'event',
         eventCode: ev.eventCode,
         title: ev.name || ev.eventCode,
@@ -178,7 +152,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
     (row: Row) => {
       if (row.kind === 'command') row.command.run();
       else if (row.kind === 'team') go(`/dashboards/${routeFromSeason(year)}?teamnumber=${row.teamNumber}`);
-      else go(`/analytics/events/${row.eventCode}`);
+      else go(`/analytics/events/${encodeURIComponent(row.eventCode)}?year=${year}`);
     },
     [go, year],
   );
@@ -191,7 +165,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
         onClose();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
-        setActive((a) => Math.min(a + 1, rows.length - 1));
+        setActive((a) => Math.min(a + 1, Math.max(0, rows.length - 1)));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setActive((a) => Math.max(a - 1, 0));
@@ -220,12 +194,12 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
           <TextInput
             ref={inputRef}
             value={query}
-            onChangeText={setQuery}
+            onChangeText={(value) => { setQuery(value); setActive(0); }}
             onKeyPress={(e: any) => {
               const key: string = e?.nativeEvent?.key;
               if (key === 'ArrowDown') {
                 e.preventDefault?.();
-                setActive((a) => Math.min(a + 1, rows.length - 1));
+                setActive((a) => Math.min(a + 1, Math.max(0, rows.length - 1)));
               } else if (key === 'ArrowUp') {
                 e.preventDefault?.();
                 setActive((a) => Math.max(a - 1, 0));
@@ -255,7 +229,14 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
 
         {rows.length === 0 ? (
           <View style={styles.empty}>
-            <Text style={{ color: theme.sub, fontSize: 14 }}>No matches</Text>
+            <Text accessibilityLiveRegion="polite" style={{ color: theme.sub, fontSize: 14 }}>
+              {loading ? 'Loading teams and events…' : hasError ? 'Search data couldn’t load' : 'No matches'}
+            </Text>
+            {!loading && hasError && (
+              <Pressable accessibilityRole="button" onPress={retry}>
+                <Text style={{ color: theme.accent, marginTop: 8 }}>Try again</Text>
+              </Pressable>
+            )}
           </View>
         ) : (
           <FlatList

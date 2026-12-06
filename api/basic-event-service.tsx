@@ -77,12 +77,14 @@ import { BasicEventInfo, EventInfo, SupportedYear } from "./utils/types";
  */
 export async function getEventsBasic(
   season: SupportedYear,
-  includeCompleted = false
+  includeCompleted = false,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
 ): Promise<BasicEventInfo[]> {
   try {
     const apiClient = new ApiClient();
     const eventsRes = await apiClient.fetchEvents(season);
 
+    if (!Array.isArray(eventsRes?.events) && throwOnError) throw new Error("Unexpected events response");
     if (!eventsRes.events?.length) {
       console.log("No events found for season");
       return [];
@@ -125,6 +127,7 @@ export async function getEventsBasic(
     return basicEvents;
   } catch (error) {
     console.error("Error fetching basic events:", error);
+    if (throwOnError) throw error;
     return [];
   }
 }
