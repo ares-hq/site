@@ -19,13 +19,14 @@ const seasonLabel = (year:number) => `${year}–${String(year+1).slice(2)}`;
 const HEIGHT = 84;
 const CHART_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
-function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMetric;width:number;years?:boolean}) {
+function Sparkline({rows,metric,width,years,viewedSeason}:{rows:HistoryRow[];metric:HistoryMetric;width:number;years?:boolean;viewedSeason:number}) {
   const t=useTheme();
   const p=historyPlot(rows,metric,width,HEIGHT);
   const gradientId=`season-fill-${useId().replace(/[^a-z0-9_-]/gi,'')}`;
   const [activeYear,setActiveYear]=useState<number|null>(null);
   const active=p.observedPoints.find(point=>point.year===activeYear);
   const title=metric === 'opr' ? 'OPR' : 'Season rank';
+  const gold=t.isDark?'#FBBF24':'#B87908';
   const tipWidth=Math.min(width,116);
   const tipLeft= active ? Math.max(0,Math.min(width-tipWidth,active.x+12<=width-tipWidth ? active.x+12 : active.x-tipWidth-12)) : 0;
   const step=Math.max(1,Math.ceil(rows.length/Math.max(2,Math.floor(width/41))));
@@ -54,7 +55,12 @@ function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMe
         {active && <Line x1={active.x} x2={active.x} y1={p.top} y2={p.bottom} stroke={t.c.borderStrong} strokeDasharray="3 3" />}
         {p.lines.map((points,i)=><Polyline key={i} points={points} fill="none" stroke={t.c.accent} strokeWidth={1.75} />)}
         {p.bridges.map((points,i)=><Polyline key={i} points={points} fill="none" stroke={t.c.accent} strokeOpacity={0.72} strokeWidth={1.75} strokeDasharray="4 3" />)}
-        {p.observedPoints.map(({year,x,y})=><Circle key={year} cx={x} cy={y} r={active?.year===year?4.5:3} fill={t.c.accent} />)}
+        {p.observedPoints.map(({year,x,y})=>{
+          const viewed=year===viewedSeason;
+          return <Circle key={year} cx={x} cy={y}
+            r={active?.year===year?(viewed?5.5:4.5):viewed?4.4:3}
+            fill={viewed?gold:t.c.accent} />;
+        })}
       </>}
       {years && p.data.map(({year,x},i)=>(i%step === 0 || (i === rows.length-1 && i%step > step/2)) &&
         <SvgText key={year} x={x} y={HEIGHT+8} textAnchor="middle" fill={t.c.textMuted} fontSize={10} fontFamily={CHART_FONT}>{String(year)}</SvgText>)}
@@ -65,7 +71,7 @@ function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMe
       const right=next ? (point.x+next.x)/2 : Math.min(width,Math.max(width-p.right+8,point.x+18));
       const value=`${title} ${format(point.value,metric)}`;
       const clear=()=>setActiveYear(current=>current===point.year?null:current);
-      return <Pressable key={point.year} accessibilityRole="button" accessibilityLabel={`${seasonLabel(point.year)}, ${value}`}
+      return <Pressable key={point.year} accessibilityRole="button" accessibilityLabel={`${seasonLabel(point.year)}, ${value}${point.year===viewedSeason?', viewed season':''}`}
         onHoverIn={()=>setActiveYear(point.year)} onHoverOut={clear} onFocus={()=>setActiveYear(point.year)} onBlur={clear}
         onPress={()=>setActiveYear(point.year)}
         style={[styles.pointHit,{left:`${left/width*100}%`,width:`${(right-left)/width*100}%`,top:p.top-4,height:p.bottom-p.top+8}]} />;
@@ -73,15 +79,15 @@ function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMe
     {active && <View aria-hidden pointerEvents="none" testID="season-history-hover"
       style={[styles.hoverTip,{left:tipLeft,width:tipWidth,top:Math.max(0,Math.min(HEIGHT-40,active.y-15)),
         borderColor:t.c.border,backgroundColor:t.c.raised}]}>
-      <Text style={[t.font.caption,{color:t.c.text,fontWeight:'600'}]}>{seasonLabel(active.year)}</Text>
+      <Text style={[t.font.caption,{color:t.c.text,fontWeight:'600'}]}>{seasonLabel(active.year)}{active.year===viewedSeason?' · Viewed':''}</Text>
       <Text style={[t.font.micro,{color:t.c.textMuted}]}>{title} {format(active.value,metric)}</Text>
     </View>}
     </View>
   </View>;
 }
 
-export function TeamHistoryChart({seasons,played,loading=false}:{
-  seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean;
+export function TeamHistoryChart({seasons,played,loading=false,viewedSeason}:{
+  seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean; viewedSeason:number;
 }) {
   const t=useTheme();
   const [phase,setPhase]=useState<TeamHistoryPhase>('overall');
@@ -111,8 +117,8 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
           const current=Math.floor(nativeEvent.layout.width);
           if(current>80) setWidth(current);
         }}>
-          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
-          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="rank" width={plotWidth} years /></View>
+          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="opr" viewedSeason={viewedSeason} width={plotWidth} years={wide} /></View>
+          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="rank" viewedSeason={viewedSeason} width={plotWidth} years /></View>
         </View>
       </>}
     </Card>

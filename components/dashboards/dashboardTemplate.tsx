@@ -336,7 +336,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         </View>
         <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
         <CollapsibleSection title="Trend" storageKey="team-trend">
-          <TeamHistoryChart key={team.teamNumber} seasons={historicalData} played={{ [seasonYear]: false }} loading={!teamHistory} />
+          <TeamHistoryChart key={team.teamNumber} viewedSeason={seasonYear} seasons={historicalData} played={{ [seasonYear]: false }} loading={!teamHistory} />
         </CollapsibleSection>
       </View>
     );
@@ -399,7 +399,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         {containerWidth > 0 && matches.length > 0 ? (
           <UserGraphSection matches={matches} averages={matches} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
         ) : null}
-        <TeamHistoryChart key={teamInfo.teamNumber} seasons={playedHistory} played={{ [seasonYear]: true }} loading={!teamHistory} />
+        <TeamHistoryChart key={teamInfo.teamNumber} viewedSeason={seasonYear} seasons={playedHistory} played={{ [seasonYear]: true }} loading={!teamHistory} />
       </CollapsibleSection>
 
       <CollapsibleSection title="Performance Overview" storageKey="team-overview">
