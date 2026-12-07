@@ -92,6 +92,7 @@ export function CollapsibleSection({
   defaultCollapsed = false,
   storageKey,
   action,
+  hideActionWhenCollapsed = false,
   children,
 }: {
   title: string;
@@ -99,6 +100,7 @@ export function CollapsibleSection({
   defaultCollapsed?: boolean;
   storageKey?: string;
   action?: React.ReactNode;
+  hideActionWhenCollapsed?: boolean;
   children: React.ReactNode;
 }) {
   const [collapsed, setCollapsed] = useState<boolean>(() => {
@@ -132,7 +134,7 @@ export function CollapsibleSection({
         collapsible
         collapsed={collapsed}
         onToggle={() => setCollapsed((c) => !c)}
-        action={action}
+        action={collapsed && hideActionWhenCollapsed ? undefined : action}
       />
       {!collapsed && children}
     </View>

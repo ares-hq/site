@@ -60,7 +60,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const [history, setHistory] = useState<{
     teamParam: string | undefined;
     seasons: { year: SupportedYear; opr: number | null }[];
-    data: Map<SupportedYear, TeamInfo | null>;
+    data?: Map<SupportedYear, TeamInfo | null>;
   } | null>(null);
   const [result, setResult] = useState<DashboardResult | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -91,6 +91,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         });
         setHistory({ teamParam, seasons, data: historicalData });
       } catch (err) {
+        if (!cancelled) setHistory({ teamParam, seasons: [] });
         console.error('Error fetching available years:', err);
       }
     };
@@ -282,10 +283,12 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
+  const teamHistory = history?.teamParam === teamParam ? history : null;
+  const knownSeasons = teamHistory?.seasons ?? [];
+  const historicalData = teamHistory?.data;
+
   if (state.kind === 'registered') {
     const { team, events } = state;
-    const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
-    const historicalData = history?.teamParam === teamParam ? history?.data : undefined;
     const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
     return (
       <View style={{ flex: 1 }} onLayout={handleLayout}>
@@ -332,7 +335,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           })}
         </View>
         <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
-        {historicalData && <TeamHistoryChart key={team.teamNumber} seasons={historicalData} played={{ [seasonYear]: false }} />}
+        <TeamHistoryChart key={team.teamNumber} seasons={historicalData} played={{ [seasonYear]: false }} loading={!teamHistory} />
       </View>
     );
   }
@@ -342,9 +345,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     ...upcomingEvents.map((event) => ({ event, kind: 'upcoming' as const })),
     ...eventData.map((event) => ({ event, kind: 'completed' as const })),
   ];
-  const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
   const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
-  const historicalData = history?.teamParam === teamParam ? history?.data : undefined;
+  const playedHistory = new Map(historicalData).set(seasonYear, teamInfo);
   const seasonRanks = knownSeasons.filter((s): s is { year: SupportedYear; opr: number } => s.opr !== null)
     .sort((a, b) => b.opr - a.opr);
   const seasonRank = seasonRanks.findIndex(({ year }) => year === seasonYear) + 1;
@@ -397,8 +399,6 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         ) : null}
       </CollapsibleSection>
 
-      {historicalData && <TeamHistoryChart key={teamInfo.teamNumber} seasons={historicalData} />}
-
       <CollapsibleSection title="Performance Overview" storageKey="team-overview">
         {teamInfo && (
           <PerformanceOverview
@@ -450,6 +450,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           ))
         )}
       </View>
+      <TeamHistoryChart key={teamInfo.teamNumber} seasons={playedHistory} played={{ [seasonYear]: true }} loading={!teamHistory} />
     </View>
   );
 };

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '@/components/shared/theme';
-import { Card, SectionHeader } from '@/components/shared/ui';
+import { Card, CollapsibleSection } from '@/components/shared/ui';
 import { Cell, HeadCell, TableHead, TableRow, TableShell } from '@/components/shared/Table';
 import { TrendTabs } from '@/components/shared/TrendTabs';
 import { Feather } from '@expo/vector-icons';
@@ -46,25 +46,29 @@ function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMe
   </View>;
 }
 
-export function TeamHistoryChart({seasons,played}:{seasons:TeamHistorySeasons;played?:TeamHistoryPlayed}) {
+export function TeamHistoryChart({seasons,played,loading=false}:{
+  seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean;
+}) {
   const t=useTheme();
   const [phase,setPhase]=useState<TeamHistoryPhase>('overall');
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [width,setWidth]=useState(320);
-  const rows=useMemo(()=>seasonHistory(seasons,phase,played),[seasons,phase,played]);
-  if (!rows.length) return null;
+  const rows=useMemo(()=>seasons ? seasonHistory(seasons,phase,played) : [],[seasons,phase,played]);
   const activeLabel=PHASES.find(({id})=>id===phase)?.label ?? 'Overall';
   const wide = width >= 540;
   const plotWidth = wide ? Math.floor((width - 24) / 2) : width;
-  return <View>
-    <SectionHeader title="Season history" action={
+  return <CollapsibleSection title="Season history" storageKey="team-season-history" hideActionWhenCollapsed action={rows.length > 0 ? (
       <Pressable accessibilityRole="button" accessibilityLabel={`Show ${activeLabel} season values`}
         aria-haspopup="dialog" onPress={()=>setDetailsOpen(true)} style={styles.valuesToggle}>
         <Text style={[t.font.caption,{color:t.c.textMuted}]}>Values</Text>
         <Feather name="chevron-right" size={13} color={t.c.textMuted} />
       </Pressable>
-    } />
-    <Card>
+    ) : undefined}>
+    {rows.length === 0 ? <Card>
+      <Text accessibilityLiveRegion="polite" style={[t.font.small,{color:t.c.textMuted}]}>
+        {loading ? 'Loading season history…' : 'No season stats available for this team.'}
+      </Text>
+    </Card> : <Card>
       <TrendTabs options={PHASES} active={phase} onChange={setPhase} label="History scoring phase" />
       <View style={[styles.plots, wide && styles.plotsWide]} onLayout={({nativeEvent})=>{
         const current=Math.floor(nativeEvent.layout.width);
@@ -73,8 +77,8 @@ export function TeamHistoryChart({seasons,played}:{seasons:TeamHistorySeasons;pl
         <View style={wide && styles.metric}><Sparkline rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
         <View style={wide && styles.metric}><Sparkline rows={rows} metric="rank" width={plotWidth} years /></View>
       </View>
-    </Card>
-    {detailsOpen && <Modal transparent visible onRequestClose={()=>setDetailsOpen(false)} accessibilityLabel={`${activeLabel} season values`}>
+    </Card>}
+    {detailsOpen && rows.length > 0 && <Modal transparent visible onRequestClose={()=>setDetailsOpen(false)} accessibilityLabel={`${activeLabel} season values`}>
       <View style={styles.modalOverlay}>
         <Pressable accessible={false} focusable={false} onPress={()=>setDetailsOpen(false)}
           style={[StyleSheet.absoluteFill,{backgroundColor:t.c.overlay}]} />
@@ -103,7 +107,7 @@ export function TeamHistoryChart({seasons,played}:{seasons:TeamHistorySeasons;pl
       </View>
     </Modal>}
 
-  </View>;
+  </CollapsibleSection>;
 }
 
 export default TeamHistoryChart;
