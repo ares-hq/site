@@ -29,7 +29,7 @@ const PHASE_LABELS: Record<Phase, string> = {
 const EMPTY: never[] = [];
 const pieceName = (value: string) => value.toLowerCase().replaceAll('_', ' ').replace(/^none$/, 'empty');
 
-function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; match: MatchField }) {
+function MatchFieldBody({ seasonYear, match, showFieldDetails }: { seasonYear: SupportedYear; match: MatchField; showFieldDetails: boolean }) {
   const t = useTheme();
   const [selected, setSelected] = useState<Phase | null>(null);
   const rawScore = match.rawScore;
@@ -95,7 +95,7 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
           title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
       </View>
       {description && <Text accessibilityLiveRegion="polite" style={[styles.matchStatus, t.font.caption, { color: t.c.textMuted }]}>{description}</Text>}
-      {(grid || flowers || classifier) && <View style={styles.footer}>
+      {showFieldDetails && (grid || flowers || classifier) && <View style={styles.footer}>
           <details style={{ color: t.c.textMuted, fontSize: 12 }}>
             <summary style={{ cursor: 'pointer' }}>Field-specific details</summary>
             <p>Recorded scoring only. The field does not show robot positions or movement.</p>
@@ -116,14 +116,14 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
   );
 }
 
-export default function FieldPreview({ seasonYear, match, eventCode }: {
-  seasonYear: SupportedYear; match?: MatchField; eventCode?: string;
+export default function FieldPreview({ seasonYear, match, eventCode, showFieldDetails = true }: {
+  seasonYear: SupportedYear; match?: MatchField; eventCode?: string; showFieldDetails?: boolean;
 }) {
   if (Platform.OS !== 'web' || !FIELD_NAMES[seasonYear]) return null;
   if (!match) return <EventFieldBanner seasonYear={seasonYear} eventCode={eventCode} />;
   return (
     <CollapsibleSection title="3D scoring view" defaultCollapsed>
-      <MatchFieldBody seasonYear={seasonYear} match={match} />
+      <MatchFieldBody seasonYear={seasonYear} match={match} showFieldDetails={showFieldDetails} />
     </CollapsibleSection>
   );
 }

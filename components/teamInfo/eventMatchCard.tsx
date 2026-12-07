@@ -87,6 +87,7 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
               match={m}
               seasonYear={seasonYear}
               eventCode={eventData.eventCode}
+              showFieldDetails={false}
               highlightTeam={hl}
               first={i === 0}
               last={i === shown.length - 1}

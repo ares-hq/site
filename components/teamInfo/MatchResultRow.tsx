@@ -15,6 +15,7 @@ const BLUE = { light: '#2563EB', dark: '#60A5FA' };
 type Props = {
   match: MatchInfo;
   seasonYear: SupportedYear;
+  showFieldDetails?: boolean;
   eventCode?: string;
   /** team number ringed inside the alliance pills (controlled by the parent) */
   highlightTeam?: number;
@@ -26,7 +27,7 @@ type Props = {
   onTeam?: (n: number) => void;
 };
 
-export default function MatchResultRow({ match, seasonYear, eventCode, highlightTeam, first, last, defaultOpen, onTeam }: Props) {
+export default function MatchResultRow({ match, seasonYear, eventCode, showFieldDetails, highlightTeam, first, last, defaultOpen, onTeam }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const stack = width < 640;
@@ -179,7 +180,7 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
             <MatchScoreBreakdown match={match} seasonYear={seasonYear} matchScoreDetails={details} loadingScores={loadingDetails} />
           )}
           {level !== 'practice' && (
-            <FieldPreview key={detailsKey} seasonYear={seasonYear} match={{ label: String(match.matchNumber), rawScore: details, loading: loadingDetails }} />
+            <FieldPreview key={detailsKey} seasonYear={seasonYear} showFieldDetails={showFieldDetails} match={{ label: String(match.matchNumber), rawScore: details, loading: loadingDetails }} />
           )}
         </View>
       )}
