@@ -2,10 +2,12 @@ import { webTransition } from '@/components/shared/motion'
 import { useTheme } from '@/components/shared/theme'
 import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
-import { useState } from 'react'
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useState } from 'react'
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg'
 import HomeRankings from './home-rankings'
+import { HomeActionLink } from './home-action-link'
+import { HomeField } from './home-field'
 import HomeTeamPreview from './home-team-preview'
 
 const workflows = [
@@ -37,8 +39,42 @@ function WorkflowLink({ item, columns }: { item: (typeof workflows)[number]; col
 /** A lightweight original backdrop. No animation, imagery requests, or data. */
 function FieldLines() {
   const { isDark } = useTheme()
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const scene = document.getElementById('ares-home-stage');
+    const layer = document.getElementById('ares-field-motion');
+    if (!scene || !layer) return;
+    const animate = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    let frame = 0;
+    const reset = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      layer.style.transform = '';
+    };
+    const move = (event: PointerEvent) => {
+      if (!animate.matches || event.pointerType !== 'mouse') return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const bounds = scene.getBoundingClientRect();
+        const axis = (position: number, size: number) => Math.max(-1, Math.min(1, 2 * position / Math.max(1, size) - 1));
+        const x = axis(event.clientX - bounds.left, bounds.width);
+        const y = axis(event.clientY - bounds.top, bounds.height);
+        layer.style.transform = `translate3d(${Math.round(x * 13)}px, ${Math.round(y * 8)}px, 0) rotate(${(x * 0.7).toFixed(2)}deg)`;
+      });
+    };
+    scene.addEventListener('pointermove', move, { passive: true });
+    scene.addEventListener('pointerleave', reset);
+    animate.addEventListener('change', reset);
+    return () => {
+      scene.removeEventListener('pointermove', move);
+      scene.removeEventListener('pointerleave', reset);
+      animate.removeEventListener('change', reset);
+      reset();
+    };
+  }, []);
   return (
     <View aria-hidden accessible={false} pointerEvents="none" style={styles.art}>
+      <View nativeID="ares-field-motion" style={styles.artLayer}>
       <Svg width="100%" height="100%" viewBox="0 0 1060 445" preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="ares-field-light" x1="0%" y1="95%" x2="100%" y2="0%">
@@ -52,6 +88,7 @@ function FieldLines() {
         <Path d="M486 445 871 0m-277 445L979 0M491 373h569M550 305h510M609 237h451M668 169h392M727 101h333"
           fill="none" stroke={isDark ? '#d6e5ff' : '#f8fcff'} strokeWidth={1} strokeOpacity={0.5} />
       </Svg>
+      </View>
     </View>
   )
 }
@@ -86,7 +123,7 @@ export default function LandingPage() {
   return (
     <View nativeID="ares-home" style={[styles.page, { backgroundColor: c.bg }]}>
       <View onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
-        <View style={[styles.stage, wide && styles.stageWide, { paddingHorizontal: padding }]}>
+        <View nativeID="ares-home-stage" style={[styles.stage, wide && styles.stageWide, { paddingHorizontal: padding }]}>
           {wide && <FieldLines />}
           <View style={[styles.hero, wide && styles.heroWide]}>
             <View style={[styles.intro, wide ? styles.introWide : styles.introStack]}>
@@ -132,14 +169,15 @@ export default function LandingPage() {
               <Text style={[styles.aboutBody, { color: c.textMuted }]}>
                 Event results come from First. Ares calculates the scoring estimates and field overlays. The overlays show reported scoring areas, not robot paths.
               </Text>
-              <Link href="https://ftc-events.firstinspires.org/" style={[styles.aboutLink, { color: c.accentText }]}>Official First results</Link>
+              <HomeActionLink href="https://ftc-events.firstinspires.org/" label="Official First results" external />
               <View style={[styles.platforms, { borderColor: c.border }]}>
                 <Text accessibilityRole="header" aria-level={3} style={[styles.platformTitle, { color: c.text }]}>Other ways to use Ares</Text>
-                <Link href="/platforms/app" style={[styles.aboutLink, { color: c.accentText }]}>Mobile app</Link>
-                <Link href="/platforms/discord" style={[styles.aboutLink, { color: c.accentText }]}>Discord bot</Link>
+                <HomeActionLink href="/platforms/app" label="Mobile app" />
+                <HomeActionLink href="/platforms/discord" label="Discord bot" />
               </View>
             </View>
           </View>
+          <HomeField wide={wide} />
         </View>
       </View>
     </View>
@@ -152,6 +190,7 @@ const styles = StyleSheet.create({
   stage: { position: 'relative', marginTop: 16, paddingTop: 14, paddingBottom: 10 },
   stageWide: { minHeight: 420, marginTop: 12, paddingVertical: 49, justifyContent: 'center' },
   art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden', borderBottomRightRadius: 13 },
+  artLayer: { position: 'absolute', top: -10, bottom: -10, left: -18, right: -18 },
   hero: { gap: 23 },
   heroWide: { flexDirection: 'row', alignItems: 'center', gap: 34 },
   intro: { minWidth: 0, gap: 13 },
@@ -183,7 +222,6 @@ const styles = StyleSheet.create({
   aboutWide: { flex: 1, minWidth: 0, marginTop: 32 },
   aboutTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
   aboutBody: { fontSize: 14, lineHeight: 22, maxWidth: 460 },
-  aboutLink: { alignSelf: 'flex-start', fontSize: 14, lineHeight: 20, fontWeight: '600', textDecorationLine: 'underline', paddingVertical: 6 },
   platforms: { paddingTop: 14, marginTop: 8, borderTopWidth: 1, alignItems: 'flex-start' },
   platformTitle: { fontSize: 14, lineHeight: 21, fontWeight: '700', marginBottom: 4 },
 })

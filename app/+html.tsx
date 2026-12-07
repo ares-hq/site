@@ -74,9 +74,8 @@ input:focus, textarea:focus { outline: none; }
 html[data-keyboard-nav] input:focus-visible, html[data-keyboard-nav] textarea:focus-visible {
   box-shadow: inset 0 -1px currentColor;
 }
-#ares-home a[href]:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (prefers-reduced-motion: no-preference) {
+  #ares-field-motion { transition: transform 180ms ease-out; }
 }
 @media (forced-colors: active) {
   a[href]:focus-visible, button:focus-visible, input:focus-visible,

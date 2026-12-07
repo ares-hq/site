@@ -4,7 +4,7 @@ import { DEFAULT_SEASON, routeFromSeason, SUPPORTED_YEARS } from '@/api/utils/se
 import type { SupportedYear } from '@/api/utils/types'
 import { Feather } from '@expo/vector-icons'
 import { Picker } from '@react-native-picker/picker'
-import { Link } from 'expo-router'
+import { HomeActionLink } from './home-action-link'
 import { useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
@@ -243,11 +243,10 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
             </Pressable>
           ) : null}
           {team !== null && (state.kind === 'ready' || state.kind === 'unscored') && (
-            <Link href={{ pathname: `/dashboards/${routeFromSeason(year)}` as `/dashboards/${string}`, params: { teamnumber: String(team) } }} asChild>
-              <Pressable accessibilityRole="link" style={styles.action}>
-                <Text style={[styles.actionText, { color: colors.accent }]}>Team dashboard</Text>
-              </Pressable>
-            </Link>
+            <HomeActionLink label="Team dashboard" href={{
+              pathname: `/dashboards/${routeFromSeason(year)}` as `/dashboards/${string}`,
+              params: { teamnumber: String(team) },
+            }} />
           )}
         </View>
       </View>
@@ -275,5 +274,5 @@ const styles = StyleSheet.create({
   opr: { fontSize: 14, lineHeight: 18, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', columnGap: 14, minHeight: 44 },
   action: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
-  actionText: { fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' },
+  actionText: { fontSize: 13, fontWeight: '600', textDecorationLine: 'none' },
 })

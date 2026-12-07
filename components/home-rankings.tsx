@@ -1,7 +1,9 @@
 import { supabase } from '@/api/dashboardInfo'
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons'
 import { Skeleton } from '@/components/shared/Skeleton'
+import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
+import { HomeActionLink } from './home-action-link'
 import { useEffect, useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 
@@ -91,11 +93,7 @@ export default function HomeRankings({ colors }: { colors: Colors }) {
         <Text accessibilityRole="header" aria-level={2} style={[styles.title, { color: colors.text }]}>
           Top 10 teams
         </Text>
-        <Link href="/analytics/teams/tranks" asChild>
-          <Pressable accessibilityRole="link" style={styles.action}>
-            <Text style={[styles.link, { color: colors.accent }]}>All team rankings</Text>
-          </Pressable>
-        </Link>
+        <HomeActionLink href="/analytics/teams/tranks" label="All team rankings" />
       </View>
       <Text style={[styles.description, { color: colors.muted }]}>
         {seasonLabel} season · OPR estimates scoring contribution.
@@ -143,6 +141,7 @@ export default function HomeRankings({ colors }: { colors: Colors }) {
                     <Pressable accessibilityRole="link" accessibilityLabel={[String(team.teamNumber), name].filter(Boolean).join(' ')} style={styles.teamLink}>
                       <Text style={[styles.link, styles.teamNumber, { color: colors.accent }]}>{team.teamNumber}</Text>
                       {!!name && <Text numberOfLines={2} style={[styles.teamName, { color: colors.text }]}>{name}</Text>}
+                      <Feather name="chevron-right" size={13} color={colors.accent} aria-hidden />
                     </Pressable>
                   </Link>
                 </View>
@@ -173,7 +172,7 @@ const styles = StyleSheet.create({
   opr: { minWidth: 46, textAlign: 'right' },
   number: { fontVariant: ['tabular-nums'], fontSize: 14 },
   teamLink: { minHeight: 44, paddingVertical: 5, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  link: { fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
+  link: { fontSize: 14, fontWeight: '600', textDecorationLine: 'none' },
   teamNumber: { fontVariant: ['tabular-nums'] },
   teamName: { fontSize: 14, flexShrink: 1 },
 })
