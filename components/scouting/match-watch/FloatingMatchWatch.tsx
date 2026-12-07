@@ -191,7 +191,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       <div style={{ flexShrink: 0, padding: '7px 7px 0' }}>
         <Suspense fallback={<span role="status" style={{ fontSize: 12 }}>Loading official video…</span>}>
           <OfficialStreamPlayer videoId={video.videoId} replay={video.replay} startSeconds={video.offset} matchLabel={video.matchLabel}
-            compact maxPlayerHeight={playerHeight} />
+            compact showExternalLink={false} maxPlayerHeight={playerHeight} />
         </Suspense>
       </div>
       <div style={{

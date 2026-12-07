@@ -56,9 +56,9 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false, playbackOffsetRef, onPopOut }: {
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false, playbackOffsetRef, onPopOut, showExternalLink = true }: {
   videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; seekRevision?: number; matchLabel?: string;
-  onReturn?: () => void; returnLabel?: string; compact?: boolean; playbackOffsetRef?: RefObject<(() => number | null) | null>; onPopOut?: () => void;
+  onReturn?: () => void; returnLabel?: string; compact?: boolean; playbackOffsetRef?: RefObject<(() => number | null) | null>; onPopOut?: () => void; showExternalLink?: boolean;
 }) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
@@ -220,13 +220,15 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       {onReturn && <Text accessibilityRole="button" onPress={onReturn} style={[styles.link, { color: t.c.accentText }]}>{returnLabel}</Text>}
     </View>
   );
+  const showCaption = !compact || !!matchLabel;
+  const showActions = showExternalLink || !!onReturn || !!onPopOut;
   return (
     <View style={styles.stream}>
       <div ref={host} style={{ width: '100%', minHeight: 200, maxHeight: maxPlayerHeight, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
-      <View style={styles.caption}>
-        {(!compact || matchLabel) && <Text style={[styles.note, { color: t.c.textMuted }]}>{matchLabel ?? (replay ? 'Event broadcast' : 'Official FIRST broadcast')}</Text>}
-        <View style={styles.controls}>
-          <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 7 }}>Open on YouTube</a>
+      {(showCaption || showActions) && <View style={styles.caption}>
+        {showCaption && <Text style={[styles.note, { color: t.c.textMuted }]}>{matchLabel ?? (replay ? 'Event broadcast' : 'Official FIRST broadcast')}</Text>}
+        {showActions && <View style={styles.controls}>
+          {showExternalLink && <a href={direct} rel="noopener noreferrer" target="_blank" style={{ color: t.c.accentText, fontSize: 13, fontWeight: 600, paddingBlock: 7 }}>Open on YouTube</a>}
           {onReturn && <button type="button" onClick={onReturn} style={{
             border: 0, background: 'transparent', color: t.c.accentText,
             textDecoration: 'underline', fontSize: 13, fontWeight: 700, paddingBlock: 7, paddingInline: 2,
@@ -235,9 +237,11 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
             border: 0, background: 'transparent', color: t.c.accentText,
             fontSize: 13, fontWeight: 700, paddingBlock: 7, paddingInline: 3, display: 'inline-flex', alignItems: 'center', gap: 5,
           }}><Feather name="external-link" size={14} color={t.c.accentText} aria-hidden />Pop out</button>}
-        </View>
-      </View>
-      {stalled && !blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>The video hasn’t started. Try playing in the video, or open it on YouTube.</Text>}
+        </View>}
+      </View>}
+      {stalled && !blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>
+        {showExternalLink ? 'The video hasn’t started. Try playing in the video, or open it on YouTube.' : 'The video hasn’t started. Press play in the video.'}
+      </Text>}
       {blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Press play in the video to start.</Text>}
     </View>
   );
