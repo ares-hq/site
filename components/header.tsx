@@ -74,7 +74,7 @@ const styles = StyleSheet.create({
   wrapper: {
     borderBottomWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 5,
     zIndex: 100000, // Ensure header is above main content
     position: 'relative',
   },

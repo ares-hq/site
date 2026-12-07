@@ -63,6 +63,12 @@ const baseStyles = `
 html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body { overscroll-behavior-y: none; }
 button, input, select, textarea { font-family: inherit; }
+/* Keyboard focus stays visible without tinting the entire control. */
+a[href]:focus-visible, button:focus-visible, input:focus-visible,
+ select:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
 ::selection { background: rgba(59, 130, 246, 0.25); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

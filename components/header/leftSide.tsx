@@ -1,13 +1,8 @@
-import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-
-import { supabase } from '@/api/dashboardInfo';
-import { useDarkMode } from '@/context/DarkModeContext';
-import { webTransition } from '@/components/shared/motion';
-import { usePathname } from 'expo-router';
+import { useTheme } from '@/components/shared/theme';
+import { Link, usePathname } from 'expo-router';
+import { useState } from 'react';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Sidebar from '../../assets/icons/sidebar-simple.svg';
-import StarFill from '../../assets/icons/star-fill.svg';
-import Star from '../../assets/icons/star.svg';
 
 type LeftSideProps = {
   toggleSidebar: () => void;
@@ -16,135 +11,60 @@ type LeftSideProps = {
   showRoute: boolean;
 };
 
-const disallowedPages = ['index', 'tac', 'privacy', 'systemstatus'];
+const dashboards = ['CANOPY', 'AGE', 'DIVE', 'ENERGIZE', 'INSHOW', 'RISE', 'GAMECHANGERS', 'FORWARD'];
+const analytics = ['Teams', 'Auto', 'TeleOp', 'Endgame', 'Matches', 'Qualifiers', 'Finals', 'Premier', 'All Events', 'Championship'];
 
-const HoverIcon = ({
-  children,
-  onPress,
-  label,
-  expanded,
-}: {
-  children: React.ReactNode;
-  onPress?: () => void;
-  label?: string;
-  expanded?: boolean;
-}) => {
-  const [hovered, setHovered] = useState(false);
-  const { isDarkMode } = useDarkMode();
-
-  return (
-    <Pressable
-      accessibilityRole={label ? 'button' : undefined}
-      accessibilityLabel={label}
-      accessibilityState={expanded === undefined ? undefined : { expanded }}
-      aria-expanded={expanded}
-      onHoverIn={() => setHovered(true)}
-      onHoverOut={() => setHovered(false)}
-      onPress={onPress}
-      style={[
-        styles.iconWrapper,
-        webTransition('background-color, transform'),
-        hovered && {
-          backgroundColor: isDarkMode
-            ? 'rgba(255, 255, 255, 0.08)'
-            : 'rgba(0, 0, 0, 0.05)',
-          transform: [{ scale: 1.08 }],
-        },
-      ]}
-    >
-      {children}
-    </Pressable>
-  );
-};
-
-const LeftSide = ({ toggleSidebar, sidebarVisible, pageTitle, showRoute }: LeftSideProps) => {
-  const { isDarkMode } = useDarkMode();
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-  const [userId, setUserId] = useState<string | null>(null);
-  const [isFavorite, setIsFavorite] = useState(false);
-  const pathname = usePathname();
-
-  const normalizedTitle = pageTitle.toLowerCase();
-  const isFavoritable = !disallowedPages.includes(pathname);
-
-  useEffect(() => {
-    const fetchUser = async () => {
-      const { data } = await supabase.auth.getUser();
-      const user = data?.user;
-      if (user) {
-        setUserId(user.id);
-        setIsLoggedIn(true);
-      }
-    };
-    fetchUser();
-  }, []);
-
-  let routeLabel: string | null = null;
-  if (pageTitle === 'AGE' || pageTitle === 'DIVE' || pageTitle === 'ENERGIZE' || pageTitle === 'INSHOW' || pageTitle === 'RISE' || pageTitle === 'GAMECHANGERS' || pageTitle === 'FORWARD' || pageTitle === 'INSHOW') {
-    routeLabel = 'Dashboards';
-  } else if (pageTitle === 'Discord' || pageTitle === 'App') {
-    routeLabel = 'Platforms';
-  } else if (pageTitle === 'ScoutSheet') {
-    routeLabel = 'Scouting';
-  } else if (
-    ['Teams', 'Auto', 'TeleOp', 'Endgame', 'Matches', 'Qualifiers', 'Finals', 'Premier', 'All Events', 'Championship'].includes(pageTitle)
-  ) {
-    routeLabel = 'Analytics';
-  }
+export default function LeftSide({ toggleSidebar, sidebarVisible, pageTitle, showRoute }: LeftSideProps) {
+  const { c } = useTheme();
+  const [hovered, setHovered] = useState('');
+  const [logoUnavailable, setLogoUnavailable] = useState(false);
+  const path = usePathname();
+  const home = path === '/' || path === '/index';
+  const section = dashboards.includes(pageTitle) ? 'Dashboards'
+    : analytics.includes(pageTitle) ? 'Analytics'
+    : ['Discord', 'App'].includes(pageTitle) ? 'Platforms'
+    : pageTitle === 'ScoutSheet' ? 'Scouting' : null;
 
   return (
     <View style={[styles.container, !showRoute && styles.compact]}>
-      <View style={styles.icons}>
-        <HoverIcon onPress={toggleSidebar} label="Toggle sidebar" expanded={sidebarVisible}>
-          <Sidebar width={15} height={15} fill={isDarkMode ? '#fff' : '#000'} />
-        </HoverIcon>
-      </View>
-
-      {showRoute && pageTitle !== '' && (
-        <>
-          <Text style={[styles.faded, { color: isDarkMode ? 'rgba(255, 255, 255, 0.4)' : 'rgba(0, 0, 0, 0.4)' }]}>
-            {routeLabel}
-          </Text>
-          <Text style={[styles.separator, { color: isDarkMode ? 'rgba(255, 255, 255, 0.2)' : 'rgba(0, 0, 0, 0.2)' }]}>
-            /
-          </Text>
-          <Text style={[styles.active, { color: isDarkMode ? '#fff' : '#000' }]}>
-            {pageTitle}
-          </Text>
-        </>
+      <Pressable accessibilityRole="button" accessibilityLabel="Toggle sidebar" accessibilityState={{ expanded: sidebarVisible }}
+        onPress={toggleSidebar} onHoverIn={() => setHovered('menu')} onHoverOut={() => setHovered('')}
+        style={[styles.menu, hovered === 'menu' && { backgroundColor: c.rowHover }]}>
+        <Sidebar width={18} height={18} fill={c.textMuted} />
+      </Pressable>
+      <Link href="/" asChild>
+        <Pressable accessibilityRole="link" accessibilityLabel="ARES home" aria-current={home ? 'page' : undefined}
+          onPress={(event) => {
+            const { metaKey, ctrlKey, shiftKey, altKey } = event as unknown as Partial<MouseEvent>;
+            if (home && !metaKey && !ctrlKey && !shiftKey && !altKey) event.preventDefault();
+          }}
+          onHoverIn={() => setHovered('home')} onHoverOut={() => setHovered('')}
+          style={StyleSheet.flatten([styles.brand, !showRoute && styles.brandCompact, hovered === 'home' && { backgroundColor: c.rowHover }])}>
+          {!logoUnavailable && <Image accessible={false} aria-hidden
+            source={require('@/assets/images/ARES-Logo-Blue.png')} onError={() => setLogoUnavailable(true)}
+            resizeMode="contain" style={styles.brandMark} />}
+          <Text style={[styles.wordmark, { color: c.text }]}>ARES</Text>
+        </Pressable>
+      </Link>
+      {showRoute && !home && !!pageTitle && (
+        <View style={[styles.crumb, { borderColor: c.border }]}>
+          {section && <><Text style={{ color: c.textMuted, fontSize: 13 }}>{section}</Text>
+            <Text aria-hidden style={{ color: c.textMuted, fontSize: 13 }}>/</Text></>}
+          <Text numberOfLines={1} style={[styles.current, { color: c.text }]}>{pageTitle}</Text>
+        </View>
       )}
     </View>
   );
-};
+}
 
 const styles = StyleSheet.create({
-  container: {
-    gap: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginRight: 22,
-  },
-  compact: { marginRight: 4 },
-  icons: {
-    gap: 9,
-    paddingRight: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  iconWrapper: {
-    padding: 4.4,
-    borderRadius: 7,
-  },
-  faded: {
-    fontSize: 13,
-  },
-  separator: {
-    marginHorizontal: 5,
-    fontSize: 13,
-  },
-  active: {
-    fontSize: 13,
-  },
+  container: { gap: 7, flexDirection: 'row', alignItems: 'center', marginRight: 14, minWidth: 0 },
+  compact: { marginRight: 4, gap: 3 },
+  menu: { width: 44, height: 44, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  brand: { minHeight: 44, paddingHorizontal: 8, gap: 7, borderRadius: 7, flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
+  brandCompact: { paddingHorizontal: 5, gap: 5 },
+  brandMark: { height: 22, width: 22, borderRadius: 4 },
+  wordmark: { fontSize: 14, fontWeight: '700', letterSpacing: 0.6 },
+  crumb: { flexShrink: 1, minWidth: 0, borderLeftWidth: 1, marginLeft: 5, paddingLeft: 14, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  current: { fontSize: 13, fontWeight: '600', flexShrink: 1 },
 });
-
-export default LeftSide;

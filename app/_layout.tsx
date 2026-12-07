@@ -223,7 +223,7 @@ function InnerLayout() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[styles.scrollContent, { backgroundColor: theme.backgroundColor }]}
         >
-          <View style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
+          <View role="main" style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
             <View style={styles.pageInner}>
               <Slot />
             </View>

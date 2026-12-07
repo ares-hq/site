@@ -89,16 +89,16 @@ export default function HomeRankings({ colors }: { colors: Colors }) {
     <View ref={section} style={[styles.section, { borderColor: colors.border }]}>
       <View style={styles.top}>
         <Text accessibilityRole="header" aria-level={2} style={[styles.title, { color: colors.text }]}>
-          Top 10 team rankings
+          Top 10 teams
         </Text>
         <Link href="/analytics/teams/tranks" asChild>
           <Pressable accessibilityRole="link" style={styles.action}>
-            <Text style={[styles.link, { color: colors.accent }]}>Full rankings</Text>
+            <Text style={[styles.link, { color: colors.accent }]}>All team rankings</Text>
           </Pressable>
         </Link>
       </View>
       <Text style={[styles.description, { color: colors.muted }]}>
-        {seasonLabel} season. OPR (Offensive Power Rating) estimates a team’s scoring contribution.
+        {seasonLabel} season · OPR estimates scoring contribution.
       </Text>
       {load.kind === 'pending' && (
         <View accessibilityRole="progressbar" accessibilityLabel="Loading team rankings" accessibilityState={{ busy: true }} style={styles.table}>

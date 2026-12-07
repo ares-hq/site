@@ -142,7 +142,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
 
   return (
     <View ref={section} style={styles.lookup}>
-      <Text style={[styles.lookupTitle, { color: colors.text }]}>Quick team lookup</Text>
+      <Text accessibilityRole="header" aria-level={2} style={[styles.lookupTitle, { color: colors.text }]}>Quick team lookup</Text>
       <View style={[styles.lookupField, { borderColor: colors.border }]}>
         <Feather name="search" size={16} color={colors.muted} />
         <TextInput
@@ -152,7 +152,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
           maxLength={8}
           onChangeText={setTeamText}
           onSubmitEditing={() => { if (typedTeam !== null) setQueuedTeam(typedTeam) }}
-          placeholder="Enter an FTC team number"
+          placeholder="Team number, e.g. 14584"
           placeholderTextColor={colors.muted}
           returnKeyType="search"
           style={[styles.lookupInput, { color: colors.text }]}
@@ -167,7 +167,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
               {typedTeam === null ? 'Team preview' : `Team ${typedTeam}`}
             </Text>
             <Text numberOfLines={1} style={[styles.message, { color: colors.muted }]}>
-              {name || 'Season OPR and ranks'}
+              {name || 'Season stats'}
             </Text>
           </View>
           <Picker
@@ -186,7 +186,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
         <View style={styles.statsSlot}>
           {typedTeam === null ? (
             <Text aria-live="polite" style={[styles.message, { color: colors.muted }]}>
-              {teamText.trim() ? 'Enter a valid FTC team number.' : 'Enter a team number to see its stats here.'}
+              {teamText.trim() ? 'Enter a valid FTC team number.' : 'OPR and ranks appear as you type.'}
             </Text>
           ) : state.kind === 'pending' ? (
             <Text aria-live="polite" style={[styles.message, { color: colors.muted }]}>Looking up team…</Text>
@@ -199,16 +199,19 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
           ) : state.kind === 'ready' && (
             <View role="table" aria-label={`Team ${team} OPR and rankings`} style={styles.grid}>
               <View role="row" style={styles.row}>
+                <Text role="columnheader" accessibilityLabel="Metric" style={styles.metric} />
                 {state.phases.map((phase) => (
                   <Text key={phase.label} role="columnheader" style={[styles.cell, styles.phase, { color: colors.muted }]}>{phase.label}</Text>
                 ))}
               </View>
-              <View role="row" aria-label="OPR" style={styles.row}>
+              <View role="row" style={styles.row}>
+                <Text role="rowheader" style={[styles.metric, { color: colors.muted }]}>OPR</Text>
                 {state.phases.map((phase) => (
                   <Text key={phase.label} role="cell" style={[styles.cell, styles.opr, { color: colors.text }]}>{phase.opr === null ? '—' : phase.opr.toFixed(1)}</Text>
                 ))}
               </View>
-              <View role="row" aria-label="Rank" style={styles.row}>
+              <View role="row" style={styles.row}>
+                <Text role="rowheader" style={[styles.metric, { color: colors.muted }]}>Rank</Text>
                 {state.phases.map((phase) => (
                   <Text key={phase.label} role="cell" style={[styles.cell, styles.phase, { color: colors.muted }]}>
                     {phase.rank !== null && phase.rank > 0 ? `#${phase.rank}` : '—'}
@@ -225,7 +228,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
               <Text style={[styles.actionText, { color: colors.accent }]}>Retry</Text>
             </Pressable>
           ) : null}
-          {team !== null && state.kind !== 'pending' && (
+          {team !== null && (state.kind === 'ready' || state.kind === 'unscored') && (
             <Link href={{ pathname: `/dashboards/${routeFromSeason(year)}` as `/dashboards/${string}`, params: { teamnumber: String(team) } }} asChild>
               <Pressable accessibilityRole="link" style={styles.action}>
                 <Text style={[styles.actionText, { color: colors.accent }]}>Team dashboard</Text>
@@ -239,20 +242,21 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
 }
 
 const styles = StyleSheet.create({
-  lookup: { width: '100%', maxWidth: 380, marginTop: 20, gap: 6 },
-  lookupTitle: { fontSize: 14, fontWeight: '600' },
+  lookup: { width: '100%', gap: 7 },
+  lookupTitle: { fontSize: 16, lineHeight: 22, fontWeight: '700' },
   lookupField: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10 },
-  lookupInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 14 },
+  lookupInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 16 },
   preview: { borderTopWidth: 1, marginTop: 7, paddingTop: 6 },
   previewHead: { flexDirection: 'row', alignItems: 'center', columnGap: 8, height: 46 },
   meta: { flex: 1, minWidth: 0 },
   heading: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
   message: { fontSize: 12, lineHeight: 17 },
-  season: { width: 92, height: 32, borderWidth: 1, borderRadius: 6, fontSize: 12 },
+  season: { width: 92, height: 36, borderWidth: 1, borderRadius: 6, fontSize: 12 },
   statsSlot: { minHeight: 57, justifyContent: 'center' },
   grid: { paddingTop: 2 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 17, columnGap: 4 },
-  cell: { flex: 1, textAlign: 'left', fontVariant: ['tabular-nums'] },
+  metric: { width: 33, fontSize: 11, lineHeight: 16, fontWeight: '600' },
+  cell: { flex: 1, textAlign: 'right', fontVariant: ['tabular-nums'] },
   phase: { fontSize: 11, lineHeight: 15 },
   opr: { fontSize: 14, lineHeight: 18, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', columnGap: 14, minHeight: 44 },

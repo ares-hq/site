@@ -1,138 +1,87 @@
+import { useTheme } from '@/components/shared/theme'
 import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
 import { useState } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
 import HomeRankings from './home-rankings'
 import HomeTeamPreview from './home-team-preview'
-import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 
 const work = [
-  {
-    label: 'Find an event',
-    detail: 'Find schedules, scores, and event rankings.',
-    icon: 'calendar',
-    href: '/analytics/events/allevents',
-  },
-  {
-    label: 'Team rankings',
-    detail: 'Compare teams by scoring contribution.',
-    icon: 'bar-chart-2',
-    href: '/analytics/teams/tranks',
-  },
-  {
-    label: 'ScoutSheet',
-    detail: 'Take pit notes and shortlist alliance partners.',
-    icon: 'clipboard',
-    href: '/scouting/ScoutSheet',
-  },
+  { label: 'Find an event', detail: 'Schedules, scores, and event rankings', icon: 'calendar', href: '/analytics/events/allevents' },
+  { label: 'ScoutSheet', detail: 'Pit notes and alliance shortlists', icon: 'clipboard', href: '/scouting/ScoutSheet' },
+  { label: 'Match Watch', detail: 'Live broadcasts and replays', icon: 'play-circle', href: '/scouting/MatchWatch' },
 ] as const
 
-const platforms = [
-  { label: 'Join TestFlight', href: 'https://testflight.apple.com/join/FYFDhmcA' },
-  { label: 'Add to Discord', href: 'https://discord.com/oauth2/authorize?client_id=1327489137238081566' },
-] as const
+function WorkflowLink({ item, first }: { item: (typeof work)[number]; first: boolean }) {
+  const { c } = useTheme()
+  const [hover, setHover] = useState(false)
+  return (
+    <Link href={item.href} asChild>
+      <Pressable accessibilityRole="link" accessibilityLabel={item.label} accessibilityHint={item.detail}
+        onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
+        style={StyleSheet.flatten([styles.workflow, !first && { borderTopWidth: 1, borderColor: c.border },
+          hover && { backgroundColor: c.rowHover }])}>
+        <View aria-hidden style={styles.workflowIcon}><Feather name={item.icon} size={19} color={c.accentText} /></View>
+        <View style={styles.workflowText}>
+          <Text style={[styles.workflowTitle, { color: c.accentText }]}>{item.label}</Text>
+          <Text style={[styles.workflowDetail, { color: c.textMuted }]}>{item.detail}</Text>
+        </View>
+        <Feather name="arrow-up-right" size={15} color={c.textMuted} aria-hidden />
+      </Pressable>
+    </Link>
+  )
+}
 
-export default function LandingPage({ darkMode = false }: { darkMode?: boolean }) {
-  const { width } = useWindowDimensions()
-  const [logoUnavailable, setLogoUnavailable] = useState(false)
-  const stacked = width < 900
-  const narrow = width < 480
-  const compact = width < 360
-  const colors = darkMode
-    ? { background: '#2A2A2A', text: '#F3F4F6', muted: '#A2A8B2', border: '#414141', accent: '#60A5FA' }
-    : { background: '#FFFFFF', text: '#0F1729', muted: '#5B6472', border: '#E2E5EA', accent: '#2563EB' }
+export default function LandingPage() {
+  const { c } = useTheme()
+  const [available, setAvailable] = useState(0)
+  const wide = available >= 840
+  const padding = available >= 840 ? 36 : available >= 540 ? 26 : 16
+  const colors = { background: c.bg, text: c.text, muted: c.textMuted, border: c.border, accent: c.accentText }
 
   return (
-    <View style={[styles.page, { backgroundColor: colors.background }]}>
-      <View style={[
-        styles.content,
-        { paddingHorizontal: narrow ? 24 : 40, paddingTop: narrow ? 36 : stacked ? 48 : 78 },
-      ]}>
-        <View style={[styles.overview, stacked && styles.stacked]}>
-          <View style={[styles.intro, !stacked && styles.desktopIntro]}>
-            <View style={styles.brand}>
-              {!logoUnavailable && (
-                <Image
-                  accessibilityLabel="ARES logo"
-                  source={require('@/assets/images/ARES-Logo-Blue.png')}
-                  style={styles.logo}
-                  resizeMode="contain"
-                  onError={() => setLogoUnavailable(true)}
-                />
-              )}
-              <Text style={[styles.brandWord, { color: colors.text }]}>ARES</Text>
+    <View style={[styles.page, { backgroundColor: c.bg }]}>
+      <View onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
+        <View style={{ paddingHorizontal: padding }}>
+          <View style={[styles.intro, { marginTop: wide ? 38 : 24 }]}>
+            <View style={styles.kicker}>
+              <View aria-hidden style={[styles.mark, { backgroundColor: c.accentText }]} />
+              <Text style={[styles.eyebrow, { color: c.textMuted }]}>FIRST Tech Challenge analytics</Text>
             </View>
-            <Text
-              accessibilityRole="header"
-              aria-level={1}
-              style={[
-                styles.title,
-                { color: colors.text, fontSize: compact ? 32 : narrow ? 36 : 48, lineHeight: compact ? 38 : narrow ? 42 : 54 },
-              ]}
-            >
+            <Text accessibilityRole="header" aria-level={1} style={[styles.title, { color: c.text, fontSize: wide ? 49 : 36, lineHeight: wide ? 55 : 41 }]}>
               FTC teams and events
             </Text>
-            <Text style={[styles.introText, { color: colors.muted }]}>
-              Check team performance, find events, and build your alliance shortlist.
+            <Text style={[styles.introText, { color: c.textMuted }]}>
+              Check a team’s stats, find a tournament, or plan your next alliance.
             </Text>
-            <HomeTeamPreview colors={colors} />
           </View>
 
-          <View style={styles.workflows}>
-            <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: colors.text }]}>
-              Explore ARES
-            </Text>
-            {work.map((item) => (
-              <Link key={item.href} href={item.href} asChild>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel={item.label}
-                  accessibilityHint={item.detail}
-                  style={StyleSheet.flatten([styles.workflow, { borderColor: colors.border }])}
-                >
-                  <Feather name={item.icon} size={20} color={colors.accent} />
-                  <View style={styles.workflowText}>
-                    <Text style={[styles.workflowTitle, { color: colors.accent }]}>{item.label}</Text>
-                    <Text style={[styles.workflowDetail, { color: colors.muted }]}>{item.detail}</Text>
-                  </View>
-                  <Feather name="chevron-right" size={18} color={colors.muted} />
-                </Pressable>
-              </Link>
-            ))}
-          </View>
-        </View>
-
-        <View style={[styles.platforms, { borderColor: colors.border }]}>
-          <Text style={[styles.platformLabel, { color: colors.muted }]}>Also available on</Text>
-          {platforms.map((item) => (
-            <Link key={item.href} href={item.href} asChild>
-              <Pressable accessibilityRole="link" accessibilityLabel={item.label} style={styles.platformLink}>
-                <Text style={[styles.platformLinkText, { color: colors.accent }]}>{item.label}</Text>
-                <Feather name="external-link" size={13} color={colors.accent} />
-              </Pressable>
-            </Link>
-          ))}
-        </View>
-
-        <HomeRankings colors={colors} />
-
-        <View style={[styles.about, { borderColor: colors.border }]}>
-          <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: colors.text }]}>About ARES</Text>
-          <Text style={[styles.aboutBody, { color: colors.muted }]}>
-            ARES is a scouting tool for FIRST Tech Challenge. Start with a team or event, then use match results and ScoutSheet to plan what to watch and who to talk to in the pits.
-          </Text>
-          <View style={[styles.aboutColumns, stacked && styles.aboutStacked]}>
-            <View style={styles.aboutItem}>
-              <Text accessibilityRole="header" aria-level={3} style={[styles.aboutHeading, { color: colors.text }]}>What’s official</Text>
-              <Text style={[styles.aboutBody, { color: colors.muted }]}>
-                Event listings, registrations, and posted scores come from FIRST. Video is shown when FIRST lists a supported broadcast or clip.
-              </Text>
-              <Link href="https://ftc-events.firstinspires.org/" style={[styles.aboutLink, { color: colors.accent }]}>FIRST event results</Link>
+          <View style={[styles.workbench, wide && styles.workbenchWide, { borderColor: c.border }]}>
+            <View style={[styles.team, wide && styles.teamWide, { backgroundColor: c.bg }]}>
+              <HomeTeamPreview colors={colors} />
             </View>
-            <View style={styles.aboutItem}>
-              <Text accessibilityRole="header" aria-level={3} style={[styles.aboutHeading, { color: colors.text }]}>What ARES adds</Text>
-              <Text style={[styles.aboutBody, { color: colors.muted }]}>
-                Scoring estimates help compare teams. Field overlays show reported scoring areas, not robot paths. ScoutSheet keeps your shortlist and notes in this browser.
+            <View style={[styles.event, wide ? styles.eventWide : styles.eventNarrow, { borderColor: c.border, backgroundColor: c.bgSubtle }]}>
+              <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: c.text }]}>At the event</Text>
+              {work.map((item, i) => <WorkflowLink key={item.href} item={item} first={i === 0} />)}
+            </View>
+          </View>
+
+          <View style={[styles.lower, wide && styles.lowerWide]}>
+            <View style={wide ? styles.rankingsWide : styles.stackSection}>
+              <HomeRankings colors={colors} />
+            </View>
+
+            <View style={[styles.about, wide && styles.aboutWide, { borderColor: c.border }]}>
+              <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: c.text }]}>About ARES</Text>
+              <Text style={[styles.aboutBody, { color: c.textMuted }]}>
+                ARES pairs official FIRST event results with scoring estimates and scouting tools. Field overlays show reported scoring areas, not robot paths.
               </Text>
+              <Link href="https://ftc-events.firstinspires.org/" style={[styles.aboutLink, { color: c.accentText }]}>Official FIRST results</Link>
+              <View style={[styles.platforms, { borderColor: c.border }]}>
+                <Text accessibilityRole="header" aria-level={3} style={[styles.sectionTitle, { color: c.text }]}>Other ways to use ARES</Text>
+                <Link href="/platforms/app" style={[styles.aboutLink, { color: c.accentText }]}>Mobile app</Link>
+                <Link href="/platforms/discord" style={[styles.aboutLink, { color: c.accentText }]}>Discord bot</Link>
+              </View>
             </View>
           </View>
         </View>
@@ -143,32 +92,34 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
 
 const styles = StyleSheet.create({
   page: { flex: 1 },
-  content: { width: '100%', maxWidth: 1120, alignSelf: 'center', paddingBottom: 36 },
-  overview: { flexDirection: 'row', alignItems: 'flex-start', columnGap: 64 },
-  stacked: { flexDirection: 'column', rowGap: 28 },
-  intro: { width: '100%', maxWidth: 530 },
-  desktopIntro: { flex: 1, width: undefined },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 18 },
-  logo: { width: 36, height: 36, borderRadius: 9 },
-  brandWord: { fontSize: 18, fontWeight: '700', letterSpacing: 0.8 },
-  title: { fontWeight: '700', letterSpacing: -0.7 },
-  introText: { fontSize: 17, lineHeight: 26, marginTop: 14, maxWidth: 400 },
-  workflows: { flex: 1, minWidth: 0, width: '100%', maxWidth: 530 },
-  sectionTitle: { fontSize: 17, fontWeight: '700', marginBottom: 13 },
-  workflow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 77, paddingVertical: 13, borderTopWidth: 1 },
-  workflowText: { flex: 1 },
-  workflowTitle: { fontSize: 17, fontWeight: '600', lineHeight: 23, textDecorationLine: 'underline' },
-  workflowDetail: { fontSize: 14, lineHeight: 20, marginTop: 3 },
-  platforms: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 18, borderTopWidth: 1, marginTop: 30, paddingTop: 8 },
-  platformLabel: { fontSize: 13, lineHeight: 20 },
-  platformLink: { flexDirection: 'row', minHeight: 44, alignItems: 'center', gap: 6 },
-  platformLinkText: { fontSize: 14, fontWeight: '600', textDecorationLine: 'underline' },
-  about: { marginTop: 40, paddingTop: 24, paddingBottom: 18, borderTopWidth: 1, gap: 10 },
-  aboutTitle: { fontSize: 23, fontWeight: '700' },
-  aboutBody: { maxWidth: 650, fontSize: 14, lineHeight: 22 },
-  aboutColumns: { flexDirection: 'row', columnGap: 42, marginTop: 10 },
-  aboutStacked: { flexDirection: 'column', rowGap: 16 },
-  aboutItem: { flex: 1, minWidth: 0, gap: 4 },
-  aboutHeading: { fontSize: 15, fontWeight: '700' },
-  aboutLink: { fontSize: 13, fontWeight: '600', textDecorationLine: 'underline', paddingVertical: 5, alignSelf: 'flex-start' },
+  measure: { width: '100%', maxWidth: 1152, alignSelf: 'center', paddingBottom: 46 },
+  intro: { marginBottom: 24, gap: 9 },
+  kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mark: { width: 12, height: 3, borderRadius: 2 },
+  eyebrow: { fontSize: 13, fontWeight: '600' },
+  title: { fontWeight: '700', letterSpacing: -1.1 },
+  introText: { fontSize: 15, lineHeight: 23, maxWidth: 460 },
+  workbench: { borderWidth: 1, borderRadius: 10, overflow: 'hidden' },
+  workbenchWide: { flexDirection: 'row', alignItems: 'stretch' },
+  team: { minWidth: 0, paddingVertical: 15, paddingHorizontal: 15 },
+  teamWide: { flex: 1.42, paddingHorizontal: 23, paddingVertical: 20 },
+  event: { minWidth: 0, paddingVertical: 12, paddingHorizontal: 14 },
+  eventWide: { flex: 1, borderLeftWidth: 1, paddingHorizontal: 18, paddingVertical: 17 },
+  eventNarrow: { borderTopWidth: 1 },
+  sectionTitle: { fontSize: 14, lineHeight: 21, fontWeight: '700', marginBottom: 4 },
+  workflow: { flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 51, paddingVertical: 6, paddingHorizontal: 5 },
+  workflowIcon: { width: 22, alignItems: 'center', justifyContent: 'center' },
+  workflowText: { flex: 1, minWidth: 0 },
+  workflowTitle: { fontSize: 14, fontWeight: '700', lineHeight: 20, textDecorationLine: 'underline' },
+  workflowDetail: { fontSize: 12, lineHeight: 16 },
+  lower: { gap: 25 },
+  lowerWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 40 },
+  rankingsWide: { flex: 1.6, minWidth: 0 },
+  stackSection: { width: '100%' },
+  about: { paddingTop: 17, borderTopWidth: 1, gap: 8 },
+  aboutWide: { flex: 1, minWidth: 0, marginTop: 32 },
+  aboutTitle: { fontSize: 21, lineHeight: 28, fontWeight: '700' },
+  aboutBody: { fontSize: 14, lineHeight: 22 },
+  aboutLink: { alignSelf: 'flex-start', fontSize: 14, lineHeight: 20, fontWeight: '600', textDecorationLine: 'underline', paddingVertical: 6 },
+  platforms: { paddingTop: 14, marginTop: 8, borderTopWidth: 1, alignItems: 'flex-start' },
 })
