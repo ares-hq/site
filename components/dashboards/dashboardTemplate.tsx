@@ -1,7 +1,9 @@
+import TeamHistoryChart from '@/components/graphs/TeamHistoryChart';
+import TeamPublicProfile from './TeamPublicProfile';
 import { attachHourlyAverages, getAverageByMatchType, getAveragePlace, getAwards } from '@/api/algorithms/averageMatchScores';
 import { getUpcomingEventsOnly } from '@/api/basic-event-service';
 import { getAverageOPRs, getCurrentUserTeam, getTeamHistoricalData, getTeamInfo, getTeamMatches, getWins } from '@/api/dashboardInfo';
-import { getOfficialTeam, getUpcomingRegisteredEvents, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
+import { getOfficialTeam, getUpcomingRegisteredEvents, publicTeamProfileFields, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
 import { getFirstAPI } from '@/api/event-service';
 import { AllianceInfo, EventInfo, MatchTypeAverages, SupportedYear, TeamInfo } from '@/api/utils/types';
 import { routeFromSeason } from '@/api/utils/seasons';
@@ -57,7 +59,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const [containerWidth, setContainerWidth] = useState(0);
   const [history, setHistory] = useState<{
     teamParam: string | undefined;
-    seasons: { year: SupportedYear; opr: number }[];
+    seasons: { year: SupportedYear; opr: number | null }[];
+    data: Map<SupportedYear, TeamInfo | null>;
   } | null>(null);
   const [result, setResult] = useState<DashboardResult | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -78,11 +81,15 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         if (!Number.isSafeInteger(teamNumber) || teamNumber <= 0 || cancelled) return;
         const historicalData = await getTeamHistoricalData(teamNumber);
         if (cancelled) return;
-        const seasons: { year: SupportedYear; opr: number }[] = [];
+        const seasons: { year: SupportedYear; opr: number | null }[] = [];
         historicalData.forEach((data, year) => {
-          if (data !== null) seasons.push({ year, opr: data.overallOPR ?? 0 });
+          if (data !== null) {
+            const opr = typeof data.overallOPR === 'number' && Number.isFinite(data.overallOPR) && (data.overallRank ?? 0) > 0
+              ? data.overallOPR : null;
+            seasons.push({ year, opr });
+          }
         });
-        setHistory({ teamParam, seasons });
+        setHistory({ teamParam, seasons, data: historicalData });
       } catch (err) {
         console.error('Error fetching available years:', err);
       }
@@ -112,11 +119,12 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
 
         const loadRegistration = async (known: TeamInfo | null) => {
           const [identity, registrations] = await Promise.allSettled([
-            known ? Promise.resolve({ teamNumber, teamName: known.teamName ?? '', location: known.location ?? '' }) : getOfficialTeam(seasonYear, teamNumber),
+            getOfficialTeam(seasonYear, teamNumber),
             getUpcomingRegisteredEvents(seasonYear, teamNumber),
           ]);
           if (cancelled) return;
-          const officialTeam = identity.status === 'fulfilled' ? identity.value : null;
+          const officialTeam = (identity.status === 'fulfilled' ? identity.value : null) ??
+            (known ? { teamNumber, teamName: known.teamName ?? '', location: known.location ?? '' } : null);
           const events = registrations.status === 'fulfilled' ? registrations.value : null;
           if (officialTeam || events?.length) {
             finish({ kind: 'registered', team: officialTeam ?? { teamNumber, teamName: '', location: '' }, events });
@@ -277,15 +285,20 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   if (state.kind === 'registered') {
     const { team, events } = state;
     const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
+    const historicalData = history?.teamParam === teamParam ? history?.data : undefined;
+    const profileShown = publicTeamProfileFields(team, seasonYear, historicalData).length > 0;
+    const sideBySide = containerWidth >= 740 && profileShown;
     return (
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1 }} onLayout={handleLayout}>
         <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
           subtitle={[GAME_NAMES[seasonYear], team.location && team.location !== 'N/A' ? team.location : null].filter(Boolean).join(' · ')} />
         <Text style={[t.font.small, { color: t.c.textMuted, marginBottom: 16 }]}>
           No scored matches recorded for this season. Rankings and performance metrics are not available yet.
         </Text>
-        <SectionHeader title="Upcoming registrations" count={events?.length} />
-        <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+        <View style={[styles.registeredColumns, sideBySide && styles.registeredColumnsWide]}>
+          <View style={[styles.registeredEvents, sideBySide && { flex: 1.45 }]}>
+          <SectionHeader title="Upcoming registrations" count={events?.length} />
+          <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
           {events === null ? (
             <View style={{ padding: 14, gap: 8 }}>
               <Text style={[t.font.small, { color: t.c.textMuted }]}>Couldn’t check FIRST registrations.</Text>
@@ -310,7 +323,13 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
               </Pressable>
             );
           })}
+          </View>
+          </View>
+          {profileShown && <View style={sideBySide ? styles.registeredProfileWide : undefined}>
+            <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
+          </View>}
         </View>
+        {historicalData && <TeamHistoryChart key={team.teamNumber} seasons={historicalData} played={{ [seasonYear]: false }} />}
         {knownSeasons.length > 0 && <View style={{ marginTop: 14 }}>
           {knownSeasons.filter(({ year }) => year !== seasonYear).sort((a, b) => b.year - a.year).map(({ year }) => (
             <Pressable key={year} accessibilityRole="link" onPress={() => router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${team.teamNumber}` as any)}
@@ -330,7 +349,9 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   ];
   const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
   const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
-  const seasonRanks = [...knownSeasons].sort((a, b) => b.opr - a.opr);
+  const historicalData = history?.teamParam === teamParam ? history?.data : undefined;
+  const seasonRanks = knownSeasons.filter((s): s is { year: SupportedYear; opr: number } => s.opr !== null)
+    .sort((a, b) => b.opr - a.opr);
   const seasonRank = seasonRanks.findIndex(({ year }) => year === seasonYear) + 1;
   const seasonStanding = seasonRank > 0 ? { ordinal: seasonRank, total: seasonRanks.length } : null;
 
@@ -380,6 +401,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           <UserGraphSection matches={matches} averages={matches} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
         ) : null}
       </CollapsibleSection>
+
+      {historicalData && <TeamHistoryChart key={teamInfo.teamNumber} seasons={historicalData} />}
 
       <CollapsibleSection title="Performance Overview" storageKey="team-overview">
         {teamInfo && (
@@ -659,6 +682,10 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averag
 }
 
 const styles = StyleSheet.create({
+  registeredColumns: { gap: 8 },
+  registeredColumnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 18 },
+  registeredEvents: { minWidth: 0 },
+  registeredProfileWide: { minWidth: 0, flex: 1 },
   container: {
     flex: 1,
     paddingHorizontal: 4,
