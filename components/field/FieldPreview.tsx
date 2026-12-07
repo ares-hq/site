@@ -74,9 +74,9 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
     : !overlay ? 'No mapped scoring data was posted.' : null;
   return (
     <Card padded={false} style={{ overflow: 'hidden' }}>
-      {(phases.length > 1 || description) && <View style={[styles.toolbar, { borderBottomColor: t.c.border }]}>
+      <View style={styles.matchViewport}>
         {phases.length > 1 && (
-          <View style={styles.phases} accessibilityLabel="Scoring phase">
+          <View pointerEvents="box-none" style={styles.matchPhaseControls} accessibilityLabel="Scoring phase">
             {phases.map((item) => (
               <Pressable key={item} accessibilityRole="button" aria-pressed={phase === item}
                 onPress={() => setSelected(item)} style={[styles.phase, {
@@ -88,10 +88,10 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
             ))}
           </View>
         )}
-        {description && <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>{description}</Text>}
-      </View>}
-      <FieldFrame seasonYear={seasonYear} context="match"
-        title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
+        <FieldFrame seasonYear={seasonYear} context="match"
+          title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
+      </View>
+      {description && <Text accessibilityLiveRegion="polite" style={[styles.matchStatus, t.font.caption, { color: t.c.textMuted }]}>{description}</Text>}
       {!match.loading && <FieldScoreLedger rawScore={rawScore} season={seasonYear} />}
       {overlay && <View style={styles.footer}>
           <details style={{ color: t.c.textMuted, fontSize: 12 }}>
@@ -161,8 +161,12 @@ const styles = StyleSheet.create({
   bannerAction: { minHeight: 56, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
   bannerCopy: { flex: 1, minWidth: 0, gap: 3 },
   bannerLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  toolbar: { paddingVertical: 5, paddingHorizontal: 8, gap: 4, borderBottomWidth: 1 },
-  phases: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  phase: { minHeight: 36, paddingHorizontal: 9, borderRadius: 6, borderWidth: 1, justifyContent: 'center' },
+  matchViewport: { position: 'relative' },
+  matchPhaseControls: {
+    position: 'absolute', zIndex: 1, top: 8, left: 8, right: 8,
+    flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'flex-start',
+  },
+  phase: { minHeight: 36, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, justifyContent: 'center' },
+  matchStatus: { paddingHorizontal: 8, paddingVertical: 4 },
   footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
 });

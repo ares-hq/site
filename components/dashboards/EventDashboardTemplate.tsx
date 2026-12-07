@@ -1,7 +1,8 @@
+import EventSummary from '@/components/dashboards/EventSummary';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs } from '@/api/dashboardInfo';
-import { verifyEventSeasons, type EventSeasonStatus } from '@/api/event-season-availability';
+import { indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } from '@/api/event-season-availability';
 import { getEventDashboardData, type EventDashboardData } from '@/api/event-service';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
@@ -69,11 +70,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
   const activeEventCode = safeWatchCode(eventCode);
+  const seasonEventCode = normalizeCatalogEventCode(eventCode);
   const [seasonAttempt, setSeasonAttempt] = useState(0);
-  const [seasonChecks, setSeasonChecks] = useState<{
-    scope: string; done: boolean; statuses: Partial<Record<SupportedYear, EventSeasonStatus>>;
-  } | null>(null);
-  const pickerScope = `${activeEventCode ?? ''}:${seasonYear}`;
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
 
   const [retry, setRetry] = useState(0);
   const eventScope = `${seasonYear}:${eventCode ?? ''}:${retry}`;
@@ -83,34 +83,18 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const resultStatus = eventData?.kind === 'event' ? eventData.results : 'unavailable';
   const currentSeasonStatus = eventData?.kind === 'event' ? 'present'
     : eventData?.kind === 'not-found' ? 'absent' : 'unavailable';
-  const eventSettled = eventData !== null;
+  const hasEventCode = Boolean(seasonEventCode);
   useEffect(() => {
-    if (!activeEventCode || !eventSettled) return;
-    const controller = new AbortController();
-    const years = AVAILABLE_SEASONS.filter((year) => year !== seasonYear || currentSeasonStatus === 'unavailable');
-    const timer = setTimeout(() => {
-      setSeasonChecks((previous) => ({
-        scope: pickerScope, done: false,
-        statuses: previous?.scope === pickerScope ? previous.statuses : {},
-      }));
-      void verifyEventSeasons(activeEventCode, years, {
-        signal: controller.signal,
-        gapMs: 125,
-        onStatus: (year, status) => {
-          setSeasonChecks((previous) => ({
-            scope: pickerScope, done: false,
-            statuses: { ...(previous?.scope === pickerScope ? previous.statuses : {}), [year]: status },
-          }));
-        },
-      }).then((statuses) => {
-        if (!controller.signal.aborted) setSeasonChecks({ scope: pickerScope, statuses, done: true });
-      });
-    }, 650);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
-    };
-  }, [activeEventCode, currentSeasonStatus, eventSettled, pickerScope, seasonAttempt, seasonYear]);
+    if (!hasEventCode) return;
+    let mounted = true;
+    setCatalogFailed(false);
+    void loadEventSeasonCatalog().then((index) => {
+      if (mounted) setCatalog(index);
+    }, () => {
+      if (mounted) setCatalogFailed(true);
+    });
+    return () => { mounted = false; };
+  }, [hasEventCode, seasonAttempt]);
   const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
   const loading = eventData === null;
   const seasonAvg = average?.year === seasonYear ? average.value : null;
@@ -236,38 +220,39 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     return rows;
   }, [metrics.rows, sortKey]);
 
-  const checks = seasonChecks?.scope === pickerScope ? seasonChecks : null;
+  const indexed = catalog && seasonEventCode ? indexedEventSeasons(catalog, seasonEventCode, AVAILABLE_SEASONS) : null;
   const verified = AVAILABLE_SEASONS.filter((season) =>
     season === seasonYear && currentSeasonStatus !== 'unavailable'
       ? currentSeasonStatus === 'present'
-      : checks?.statuses[season] === 'present');
-  const checking = checks?.done !== true;
-  const partialSeasons = !checking && Object.values(checks?.statuses ?? {}).includes('unavailable');
+      : indexed?.verified.includes(season));
+  const checking = !catalog && !catalogFailed;
   const currentVerified = verified.includes(seasonYear);
-  const placeholder = checking ? 'Checking seasons…'
-    : partialSeasons ? 'Verified seasons' : verified.length ? 'Choose season' : 'No verified seasons';
-  const seasonTrigger = activeEventCode ? (
+  const catalogNote = indexed?.incomplete ? 'Season catalog is incomplete'
+    : indexed?.stale ? 'Season catalog may be out of date' : null;
+  const placeholder = checking ? 'Loading seasons…'
+    : catalogFailed ? 'Season list unavailable' : verified.length ? 'Choose season' : 'No indexed seasons';
+  const seasonTrigger = seasonEventCode ? (
     <Picker
       accessibilityLabel="Event season"
-      enabled={checking || verified.length > 0 || partialSeasons}
+      enabled={checking || verified.length > 0 || catalogFailed || Boolean(catalogNote)}
       selectedValue={currentVerified ? String(seasonYear) : 'status'}
       dropdownIconColor={t.c.textMuted}
       onValueChange={(value) => {
         if (value === 'retry') {
-          setSeasonChecks((previous) => previous?.scope === pickerScope ? { ...previous, done: false } : previous);
           setSeasonAttempt((n) => n + 1);
           return;
         }
         const season = verified.find((year) => String(year) === value);
         if (season === undefined || season === seasonYear) return;
-        router.push({ pathname: '/analytics/events/[eventCode]', params: { eventCode: activeEventCode, year: String(season) } });
+        router.push({ pathname: '/analytics/events/[eventCode]', params: { eventCode: seasonEventCode, year: String(season) } });
       }}
       style={[styles.seasonPicker, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}
     >
       {!currentVerified && <Picker.Item value="status" label={placeholder} enabled={false} />}
       {verified.map((season) => <Picker.Item key={season} value={String(season)} label={GAME_NAMES[season]} />)}
-      {checking && currentVerified && <Picker.Item value="pending" label="Checking seasons…" enabled={false} />}
-      {partialSeasons && <Picker.Item value="retry" label="Retry unverified seasons" />}
+      {checking && currentVerified && <Picker.Item value="pending" label="Loading seasons…" enabled={false} />}
+      {catalogFailed && <Picker.Item value="retry" label="Retry season list" />}
+      {catalogNote && <Picker.Item value="catalog-note" label={catalogNote} enabled={false} />}
     </Picker>
   ) : null;
   const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
@@ -354,51 +339,22 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       />
 
       {resultStatus === 'posted' ? (
-        <View style={styles.statRow}>
-          <StatCard title="Teams" value={metrics.teamCount} icon="users" />
-          <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
-          <StatCard title="Playoff Matches" value={metrics.playoffCount} icon="award" />
-          <StatCard title="Avg Qual Score" value={metrics.qualCount ? metrics.avgQual : null} decimals={1} icon="bar-chart-2" />
-          <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
-        </View>
+        <EventSummary teamCount={metrics.teamCount} qualCount={metrics.qualCount} playoffCount={metrics.playoffCount}
+          avgQual={metrics.qualCount ? metrics.avgQual : null} topScore={metrics.topScore} />
       ) : (
-        <View style={styles.sectionActions}>
-          <Text style={[t.font.small, { color: t.c.textMuted, alignSelf: 'center' }]}>
-            {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
-            {eventInfo.teamCount > 0 ? ` ${eventInfo.teamCount} teams on the roster.` : ''}
-          </Text>
-          {activeEventCode && <EventAction label="Open ScoutSheet" icon="clipboard"
-            href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />}
-        </View>
+        <Text style={[t.font.small, { color: t.c.textMuted }]}>
+          {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
+          {eventInfo.teamCount > 0 ? ` ${eventInfo.teamCount} teams on the roster.` : ''}
+        </Text>
       )}
+      {activeEventCode && <View style={styles.sectionActions}>
+        <EventAction label="ScoutSheet" icon="clipboard"
+          href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />
+      </View>}
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
-      {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
-        <View style={styles.statRow}>
-          <OprCard title="Auto" value={metrics.phaseAvg.auto} avg={seasonAvg?.autoOPR} accent={t.isDark ? '#A78BFA' : '#7C3AED'} icon="zap" />
-          <OprCard title="TeleOp" value={metrics.phaseAvg.tele} avg={seasonAvg?.teleOPR} accent={t.isDark ? '#FBBF24' : '#D97706'} icon="radio" />
-          <OprCard title="Endgame" value={metrics.phaseAvg.endgame} avg={seasonAvg?.endgameOPR} accent={t.isDark ? '#2DD4BF' : '#0D9488'} icon="flag" />
-          <OprCard title="Overall" value={metrics.phaseAvg.overall} avg={seasonAvg?.overallOPR} accent={t.c.accent} icon="activity" />
-        </View>
-      </CollapsibleSection>}
-
-      {metrics.rows.length > 0 && (
-        <CollapsibleSection title="Score trends" storageKey="event-trends">
-          <EventTrends matches={eventInfo.matches} />
-        </CollapsibleSection>
-      )}
-
       <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
-        {activeEventCode && (
-          <View style={styles.sectionActions}>
-            <EventAction
-              label="ScoutSheet"
-              icon="clipboard"
-              href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
-            />
-          </View>
-        )}
         <TableShell
           footer={
             sortedRows.length > 0 ? (
@@ -491,6 +447,21 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             ? 'No qualification or playoff scores have been posted yet.'
             : 'Couldn’t check the score feed. Try Match Watch.'} /></TableShell>}
       </CollapsibleSection>
+
+      {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
+        <View style={styles.statRow}>
+          <OprCard title="Auto" value={metrics.phaseAvg.auto} avg={seasonAvg?.autoOPR} accent={t.isDark ? '#A78BFA' : '#7C3AED'} icon="zap" />
+          <OprCard title="TeleOp" value={metrics.phaseAvg.tele} avg={seasonAvg?.teleOPR} accent={t.isDark ? '#FBBF24' : '#D97706'} icon="radio" />
+          <OprCard title="Endgame" value={metrics.phaseAvg.endgame} avg={seasonAvg?.endgameOPR} accent={t.isDark ? '#2DD4BF' : '#0D9488'} icon="flag" />
+          <OprCard title="Overall" value={metrics.phaseAvg.overall} avg={seasonAvg?.overallOPR} accent={t.c.accent} icon="activity" />
+        </View>
+      </CollapsibleSection>}
+
+      {metrics.rows.length > 0 && (
+        <CollapsibleSection title="Score trends" storageKey="event-trends">
+          <EventTrends matches={eventInfo.matches} />
+        </CollapsibleSection>
+      )}
     </View>
   );
 };

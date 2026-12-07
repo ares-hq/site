@@ -1,5 +1,5 @@
 import { useTheme } from '@/components/shared/theme';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 
 type Player = {
@@ -76,6 +76,15 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
   const current = useRef<Player | null>(null);
   const [state, setState] = useState<Playback>('loading');
   const [blocked, setBlocked] = useState(false);
+  const [stalled, setStalled] = useState(false);
+  const playTimer = useRef<number | undefined>(undefined);
+  const useNativeControls = useRef<(() => void) | null>(null);
+  const stopPlayTimer = useCallback(() => { window.clearTimeout(playTimer.current); playTimer.current = undefined; }, []);
+  const startPlayTimer = useCallback(() => {
+    stopPlayTimer();
+    setStalled(false);
+    playTimer.current = window.setTimeout(() => setStalled(true), 8500);
+  }, [stopPlayTimer]);
   const [focus, setFocus] = useState(false);
   const [timeline, setTimeline] = useState({ current: 0, duration: 0 });
   const draft = useRef<number | null>(null);
@@ -113,6 +122,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       observer?.disconnect();
       current.current.setVolume(100);
       current.current.unMute();
+      startPlayTimer();
       current.current.playVideo();
     };
     if (typeof IntersectionObserver !== 'undefined') {
@@ -127,6 +137,8 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     const fallback = () => {
       if (disposed || fellBack) return;
       fellBack = true;
+      stopPlayTimer();
+      setStalled(false);
       current.current = null;
       autoplayTried = true;
       observer?.disconnect();
@@ -137,6 +149,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       iframe.src = source.href;
       setState('fallback');
     };
+    useNativeControls.current = fallback;
     void loadApi().then((youtube) => {
       if (disposed) return;
       handshake = window.setTimeout(fallback, 6500);
@@ -152,13 +165,21 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           if (disposed || !current.current) return;
           if (data === 1) {
             autoplayTried = true;
+            stopPlayTimer();
+            setStalled(false);
             setBlocked(false);
             setState('playing');
-          } else if (data === 3) setState('buffering');
-          else if (data === 0 || data === 2 || data === 5 || data === -1) setState('ready');
+          } else if (data === 3) {
+            if (playTimer.current === undefined) startPlayTimer();
+            setState('buffering');
+          } else if (data === 0 || data === 2) {
+            stopPlayTimer();
+            setStalled(false);
+            setState('ready');
+          } else if (data === 5 || data === -1) setState('ready');
         },
         onAutoplayBlocked: () => {
-          if (!disposed && current.current) { setBlocked(true); setState('ready'); }
+          if (!disposed && current.current) { stopPlayTimer(); setStalled(false); setBlocked(true); setState('ready'); }
         },
         onError: () => {
           if (!disposed) { window.clearTimeout(handshake); fallback(); }
@@ -168,13 +189,15 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
 
     return () => {
       disposed = true;
+      stopPlayTimer();
+      useNativeControls.current = null;
       current.current = null;
       window.clearTimeout(handshake);
       observer?.disconnect();
       document.removeEventListener('visibilitychange', attemptAutoplay);
       try { player?.destroy(); } finally { iframe.remove(); }
     };
-  }, [videoId, replay, startSeconds, matchLabel]);
+  }, [videoId, replay, startSeconds, matchLabel, startPlayTimer, stopPlayTimer]);
 
   useEffect(() => {
     if (state === 'loading' || state === 'fallback') return;
@@ -265,6 +288,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           else {
             current.current?.setVolume(100);
             current.current?.unMute();
+            startPlayTimer();
             current.current?.playVideo();
           }
         }}>
@@ -279,6 +303,16 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
         textDecoration: 'underline', fontSize: 13, fontWeight: 700, paddingInline: 6,
       }}>{onReturn ? returnLabel : 'Back to live feed'}</button>}
       </View>
+      {stalled && !blocked && (
+        <View style={styles.caption}>
+          <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>The video hasn’t started. You can open it on YouTube instead.</Text>
+          <button type="button" onClick={() => useNativeControls.current?.()} style={{
+            border: 0, background: 'transparent', color: t.c.accentText,
+            minHeight: 30, paddingInline: 5, fontSize: 12, textDecoration: 'underline',
+          }}>Use YouTube controls</button>
+        </View>
+      )}
+      {state === 'fallback' && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Using YouTube’s player. If the video is unavailable here, open it on YouTube.</Text>}
       {blocked && state === 'ready' && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Autoplay was blocked. Choose Play with sound to start.</Text>}
     </View>
   );

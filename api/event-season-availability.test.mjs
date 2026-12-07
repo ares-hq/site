@@ -4,62 +4,60 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 const code = await readFile(new URL('./event-season-availability.ts', import.meta.url), 'utf8');
-const { eventSeasonStatus, verifyEventSeasons } = await import(
+const { parseEventSeasonCatalog, indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } = await import(
   `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
   }).outputText).toString('base64')}`
 );
+const raw = JSON.parse(await readFile(new URL('../public/event-season-catalog.json', import.meta.url), 'utf8'));
+const catalog = parseEventSeasonCatalog(raw);
+const supported = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019];
+const generatedAt = Date.parse(raw.generatedAt);
 
-test('requires exact event code and does not mistake malformed data for absence', () => {
-  assert.equal(eventSeasonStatus({ events: [{ code: 'cnsHq2' }] }, 'CNSHQ2'), 'present');
-  assert.equal(eventSeasonStatus({ events: [{ code: 'CNSHQ20' }, { code: 'SHMHUA' }] }, 'CNSHQ2'), 'absent');
-  assert.equal(eventSeasonStatus({ events: [] }, 'CNSHQ2'), 'absent');
-  assert.equal(eventSeasonStatus({ events: [{ name: 'Shanghai' }] }, 'CNSHQ2'), 'unavailable');
-  assert.equal(eventSeasonStatus({ message: 'rate limited' }, 'CNSHQ2'), 'unavailable');
+test('public snapshot covers each supported year with no truncated listings or corrupted masks', () => {
+  assert.ok(catalog);
+  assert.equal(catalog.years.length, supported.length);
+  assert.ok(Object.keys(catalog.codes).length > 7000);
+  for (const [bit, year] of catalog.years.entries()) {
+    assert.equal(Object.values(catalog.codes).filter((mask) => mask & (1 << bit)).length, catalog.totals[year]);
+  }
+  assert.ok(Object.values(catalog.codes).every((mask) => Number.isSafeInteger(mask) && mask > 0 && mask <= 255));
 });
 
-test('uses bounded exact metadata calls; caches results but allows manual failure retries', async (t) => {
-  let inFlight = 0, peak = 0;
-  const calls = [];
-  t.mock.method(globalThis, 'fetch', async (raw) => {
-    const url = new URL(raw);
-    assert.equal(url.searchParams.get('eventCode'), 'CNSHQ2');
-    assert.match(url.pathname, /^\/functions\/v1\/first\/\d{4}\/events$/);
-    const year = Number(url.pathname.split('/').at(-2));
-    calls.push(year);
-    inFlight++;
-    peak = Math.max(peak, inFlight);
-    await new Promise((done) => setTimeout(done, 5));
-    inFlight--;
-    if (year === 2023) return { ok: false, status: 503 };
-    return { ok: true, json: async () => ({ events: year === 2025 ? [{ code: 'CNSHQ2' }] : [] }) };
+test('exact Waterloo editions, no prefixes, normalize case and retain real legacy codes', () => {
+  assert.deepEqual(indexedEventSeasons(catalog, ' caonwaq ', supported, generatedAt), {
+    verified: [2026, 2025, 2024], incomplete: false, stale: false,
   });
-  const years = [2019, 2020, 2021, 2022, 2023, 2024, 2025, 2025];
-  const progress = [];
-  assert.deepEqual(await verifyEventSeasons('cnshq2', years, { onStatus: (year) => progress.push(year) }), {
-    2019: 'absent', 2020: 'absent', 2021: 'absent', 2022: 'absent',
-    2023: 'unavailable', 2024: 'absent', 2025: 'present',
-  });
-  assert.equal(calls.length, 7);
-  assert.equal(peak, 1);
-  assert.deepEqual(progress, years.slice(0, -1));
-  await verifyEventSeasons('CNSHQ2', years);
-  assert.equal(calls.length, 8);
-  assert.equal(calls.at(-1), 2023);
-  assert.deepEqual(await verifyEventSeasons('../not-an-event', years), {});
-  assert.equal(calls.length, 8);
+  assert.deepEqual(indexedEventSeasons(catalog, 'CAONWA', supported, generatedAt).verified, []);
+  assert.deepEqual(indexedEventSeasons(catalog, '2019INLT!', supported, generatedAt).verified, [2019]);
+  assert.deepEqual(indexedEventSeasons(catalog, '63708118226.9929', supported, generatedAt).verified, [2019]);
+  assert.equal(normalizeCatalogEventCode('a/../../b'), null);
 });
 
-test('leaving the event stops the remaining background lookups', async (t) => {
-  const controller = new AbortController();
-  let calls = 0;
-  t.mock.method(globalThis, 'fetch', async () => {
-    calls++;
-    return { ok: true, json: async () => ({ events: [] }) };
+test('partial and stale snapshots never infer a match in missing years', () => {
+  const { '2025': removed, ...totals } = raw.totals;
+  const partial = parseEventSeasonCatalog({ ...raw, totals });
+  assert.deepEqual(indexedEventSeasons(partial, 'CAONWAQ', supported, generatedAt + 20 * 86400_000), {
+    verified: [2026, 2024], incomplete: true, stale: true,
   });
-  assert.deepEqual(await verifyEventSeasons('CAONWAQ', [2026, 2025, 2024], {
-    signal: controller.signal,
-    onStatus: () => controller.abort(),
-  }), { 2026: 'absent' });
-  assert.equal(calls, 1);
+  assert.equal(parseEventSeasonCatalog({ ...raw, years: [2025, 2025] }), null);
+  assert.equal(parseEventSeasonCatalog('<!doctype html>'), null);
+});
+
+test('one same-origin asset request per page, sharing pending reads and recovering from failure', async (t) => {
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    assert.equal(url, '/event-season-catalog.json');
+    assert.ok(signal instanceof AbortSignal);
+    requests++;
+    return { ok: requests > 1, json: async () => raw };
+  });
+  const failure = loadEventSeasonCatalog();
+  assert.equal(failure, loadEventSeasonCatalog());
+  await assert.rejects(failure);
+  const success = loadEventSeasonCatalog();
+  assert.equal(success, loadEventSeasonCatalog());
+  assert.ok(await success);
+  assert.equal(loadEventSeasonCatalog(), success);
+  assert.equal(requests, 2);
 });

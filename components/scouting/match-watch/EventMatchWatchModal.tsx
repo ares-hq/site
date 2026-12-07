@@ -115,6 +115,9 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose }: {
           onReturn={selected ? () => setSelected(null) : undefined}
           returnLabel={result.stream ? replay ? 'Back to broadcast' : 'Back to live feed' : 'Close video'} />
       </View>}
+      {!videoId && !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
+        FIRST hasn’t listed a supported event stream. Match videos appear where available.
+      </Text>}
       <ScrollView accessibilityLabel="Match results" focusable style={[styles.scoreScroll, wide && !!videoId && styles.scoresWide]}
         contentContainerStyle={styles.scoreBody} keyboardShouldPersistTaps="handled">
         {replay
