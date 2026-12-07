@@ -1,13 +1,13 @@
 import type { EventRegistration } from '@/api/event-registration-roster';
 import { routeFromSeason } from '@/api/utils/seasons';
 import type { SupportedYear } from '@/api/utils/types';
-import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableShell } from '@/components/shared/Table';
+import { TableEmpty, TableShell } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
 import { Link } from 'expo-router';
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 const PAGE_SIZE = 30;
 
@@ -16,6 +16,8 @@ export default function EventRegistrationRoster({ roster, season }: {
   season: SupportedYear;
 }) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const showLocationColumn = width >= 800;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const { status, teams, total } = roster;
   const partialNote = total !== null && total > teams.length
@@ -26,25 +28,30 @@ export default function EventRegistrationRoster({ roster, season }: {
     <CollapsibleSection title="Registered teams" count={total ?? (teams.length || undefined)} storageKey="event-registration">
       <TableShell>
         {teams.length > 0 ? (
-          <>
-            <TableHead><HeadCell label="#" width={56} /><HeadCell label="Team" /></TableHead>
+          <View role="table" aria-label="FIRST registered team roster">
+            <View role="row" style={[styles.row, styles.headerRow]}>
+              <Text role="columnheader" style={[styles.numberColumn, t.font.caption, { color: t.c.textMuted }]}>Team #</Text>
+              <Text role="columnheader" style={[styles.nameColumn, t.font.caption, { color: t.c.textMuted }]}>Team</Text>
+              {showLocationColumn && <Text role="columnheader" style={[styles.locationColumn, t.font.caption, { color: t.c.textMuted }]}>Location</Text>}
+            </View>
             {teams.slice(0, limit).map((team) => (
-              <Link key={team.number}
-                href={`/dashboards/${routeFromSeason(season)}?teamnumber=${team.number}` as any} asChild>
-                <Pressable accessibilityRole="link" accessibilityLabel={`Team ${team.number}, ${team.name}`}
-                  style={({ pressed }) => [styles.row, {
-                    backgroundColor: pressed ? t.c.surfaceHover : 'transparent', borderBottomColor: t.c.hairline,
-                  }]}>
-                  <Cell width={56} numeric tone="accent">{team.number}</Cell>
-                  <CellView flex={1}>
-                    <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{team.name}</Text>
-                    {team.location && <Text style={[t.font.small, { color: t.c.textMuted }]}>{team.location}</Text>}
-                  </CellView>
-                  <Feather name="chevron-right" size={14} color={t.c.textFaint} />
-                </Pressable>
-              </Link>
+              <View key={team.number} role="row" style={[styles.row, { borderTopColor: t.c.hairline, borderTopWidth: StyleSheet.hairlineWidth }]}>
+                <Text role="cell" style={[styles.numberColumn, styles.teamNumber, { color: t.c.textMuted }]}>{team.number}</Text>
+                <View role="cell" style={styles.nameColumn}>
+                  <Link href={{ pathname: `/dashboards/${routeFromSeason(season)}` as `/dashboards/${string}`, params: { teamnumber: String(team.number) } }}
+                    accessibilityLabel={`Team ${team.number}, ${team.name}`}
+                    style={[t.font.bodyStrong, styles.teamLink, { color: t.c.accentText }]}>
+                    {team.name}
+                    <Text aria-hidden>{' '}</Text>
+                    <Feather name="chevron-right" size={12} color={t.c.textFaint} aria-hidden />
+                  </Link>
+                  {!showLocationColumn && !!team.location && <Text numberOfLines={2} style={[t.font.caption, { color: t.c.textMuted }]}>{team.location}</Text>}
+                </View>
+                {showLocationColumn && <Text role="cell" numberOfLines={2}
+                  style={[styles.locationColumn, t.font.small, { color: t.c.textMuted }]}>{team.location || '—'}</Text>}
+              </View>
             ))}
-          </>
+          </View>
         ) : (
           <TableEmpty icon="users" text={status === 'empty'
             ? 'No registered teams have been published by FIRST for this event yet.'
@@ -66,9 +73,12 @@ export default function EventRegistrationRoster({ roster, season }: {
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 8,
-    paddingVertical: 4, borderBottomWidth: StyleSheet.hairlineWidth,
-  },
+  row: { flexDirection: 'row', alignItems: 'center', columnGap: 10, minHeight: 44, paddingHorizontal: 6, paddingVertical: 6 },
+  headerRow: { minHeight: 32 },
+  numberColumn: { width: 60, flexShrink: 0 },
+  nameColumn: { flex: 1, minWidth: 0 },
+  locationColumn: { flex: 0.55, minWidth: 0 },
+  teamNumber: { fontSize: 13, fontVariant: ['tabular-nums'] },
+  teamLink: { textDecorationLine: 'underline', minHeight: 24, lineHeight: 22, alignSelf: 'flex-start' },
   note: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 6 },
 });

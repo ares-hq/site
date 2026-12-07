@@ -1,10 +1,9 @@
-import { exactTeamNumber } from '@/api/official-team'
-import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons'
 import { Feather } from '@expo/vector-icons'
-import { Link, useRouter } from 'expo-router'
+import { Link } from 'expo-router'
 import { useState } from 'react'
 import HomeRankings from './home-rankings'
-import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import HomeTeamPreview from './home-team-preview'
+import { Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 
 const work = [
   {
@@ -34,18 +33,6 @@ const platforms = [
 
 export default function LandingPage({ darkMode = false }: { darkMode?: boolean }) {
   const { width } = useWindowDimensions()
-  const router = useRouter()
-  const [teamNumber, setTeamNumber] = useState('')
-  const [lookupError, setLookupError] = useState(false)
-  const openTeam = () => {
-    const number = exactTeamNumber(teamNumber)
-    if (number === null) {
-      setLookupError(true)
-      return
-    }
-    setLookupError(false)
-    router.push({ pathname: `/dashboards/${routeFromSeason(DEFAULT_SEASON)}` as any, params: { teamnumber: String(number) } })
-  }
   const [logoUnavailable, setLogoUnavailable] = useState(false)
   const stacked = width < 900
   const narrow = width < 480
@@ -87,30 +74,7 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
             <Text style={[styles.introText, { color: colors.muted }]}>
               Follow matches, compare teams, and plan your alliance picks.
             </Text>
-            <View style={styles.lookup}>
-              <Text style={[styles.lookupTitle, { color: colors.text }]}>Look up a team</Text>
-              <View style={[styles.lookupField, { borderColor: colors.border }]}>
-                <Feather name="search" size={16} color={colors.muted} />
-                <TextInput
-                  accessibilityLabel="Team number"
-                  autoComplete="off"
-                  keyboardType="number-pad"
-                  maxLength={8}
-                  onChangeText={(value) => { setTeamNumber(value); setLookupError(false) }}
-                  onSubmitEditing={openTeam}
-                  placeholder="FTC team number"
-                  placeholderTextColor={colors.muted}
-                  returnKeyType="go"
-                  style={[styles.lookupInput, { color: colors.text }]}
-                  value={teamNumber}
-                />
-                <Pressable accessibilityRole="button" accessibilityLabel="Open team" onPress={openTeam} style={styles.lookupAction}>
-                  <Text style={[styles.lookupActionText, { color: colors.accent }]}>Open</Text>
-                  <Feather name="arrow-right" size={14} color={colors.accent} />
-                </Pressable>
-              </View>
-              {lookupError && <Text accessibilityLiveRegion="polite" style={[styles.lookupError, { color: colors.muted }]}>Enter a valid FTC team number.</Text>}
-            </View>
+            <HomeTeamPreview colors={colors} />
           </View>
 
           <View style={styles.workflows}>
@@ -189,13 +153,6 @@ const styles = StyleSheet.create({
   brandWord: { fontSize: 18, fontWeight: '700', letterSpacing: 0.8 },
   title: { fontWeight: '700', letterSpacing: -0.7 },
   introText: { fontSize: 17, lineHeight: 26, marginTop: 14, maxWidth: 400 },
-  lookup: { maxWidth: 340, marginTop: 22, gap: 6 },
-  lookupTitle: { fontSize: 14, fontWeight: '600' },
-  lookupField: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderWidth: 1, borderRadius: 8, paddingLeft: 10 },
-  lookupInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 14 },
-  lookupAction: { minHeight: 44, paddingHorizontal: 8, flexDirection: 'row', alignItems: 'center', gap: 4 },
-  lookupActionText: { fontSize: 13, fontWeight: '600', textDecorationLine: 'underline' },
-  lookupError: { fontSize: 12 },
   workflows: { flex: 1, minWidth: 0, width: '100%', maxWidth: 530 },
   sectionTitle: { fontSize: 17, fontWeight: '700', marginBottom: 13 },
   workflow: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 77, paddingVertical: 13, borderTopWidth: 1 },

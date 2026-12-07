@@ -84,6 +84,11 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .match-evidence { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border); }
 .match-evidence p, .match-evidence li { color: var(--muted); font-size: 12px; line-height: 1.45; }
 .match-evidence summary { margin-top: 4px; color: var(--ink); font-size: 12px; font-weight: 600; cursor: pointer; }
+.marker-key-toggle { display: flex; align-items: center; gap: 5px; list-style: none; min-height: 28px; }
+.marker-key-toggle::-webkit-details-marker { display: none; }
+.marker-key-chevron { flex: 0 0 auto; color: var(--muted); transform: rotate(-90deg); }
+details[open] > .marker-key-toggle .marker-key-chevron { transform: none; }
+.marker-key-toggle:focus-visible { outline: 2px solid var(--muted); outline-offset: 2px; border-radius: 3px; }
 .match-evidence ul { padding-left: 16px; margin: 5px 0 0; list-style: none; }
 .overlay-switch { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-size: 12px; }
 .overlay-switch input { accent-color: var(--focus); }

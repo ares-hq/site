@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.10';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.11';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -181,14 +181,24 @@ let overlayRequest = 0;
 let overlayMarkers = [];
 let overlayModulePromise;
 
+function addFieldMarkerAnnotation(text) {
+  if (!annotationList) return;
+  const item = document.createElement('li');
+  item.textContent = text;
+  annotationList.appendChild(item);
+}
+
 function clearMatchEvidence() {
   overlayFaces.length = 0;
   overlayMarkers = [];
   delete canvas.dataset.overlay;
-  if (matchEvidence) matchEvidence.hidden = true;
+  if (matchEvidence) matchEvidence.hidden = !matchContext;
   if (heatEvidence) heatEvidence.hidden = true;
-  if (annotationDetails) annotationDetails.hidden = true;
-  if (annotationList) annotationList.replaceChildren();
+  if (annotationDetails) annotationDetails.hidden = !matchContext;
+  if (annotationList) {
+    annotationList.replaceChildren();
+    if (matchContext) addFieldMarkerAnnotation('No field markers for this phase.');
+  }
   announceHeight();
 }
 
@@ -262,13 +272,7 @@ async function applyMatchEvidence(data) {
       overlayToggle.checked = true;
       if (rendered.positioned?.size || (!embed && (evidence.flowers.length || evidence.classifier))) {
         annotationDetails.hidden = false;
-        annotationDetails.open = false;
-        annotationDetails.querySelector('summary').textContent = 'Field marker key';
-        const addAnnotation = (text) => {
-          const item = document.createElement('li');
-          item.textContent = text;
-          annotationList.appendChild(item);
-        };
+        annotationList.replaceChildren();
         for (const entry of evidence.areas) {
           const marker = rendered.positioned.get(entry.fieldArea);
           if (!marker) continue;
@@ -277,19 +281,19 @@ async function applyMatchEvidence(data) {
             entry.blue === null ? null : 'Blue ' + entry.blue,
           ].filter(Boolean).join(' / ');
           const suffix = entry.unit === 'points' ? ' pts' : '';
-          addAnnotation(marker.label + '. ' + entry.label + ' (' + entry.phase + '): ' + values + suffix);
+          addFieldMarkerAnnotation(marker.label + '. ' + entry.label + ' (' + entry.phase + '): ' + values + suffix);
         }
         for (const flower of embed ? [] : evidence.flowers) {
           const pieces = [['POLLEN','pollen'],['RED_NECTAR','red nectar'],['BLUE_NECTAR','blue nectar']]
             .map(([token,label]) => [flower.pieces.filter(piece => piece === token).length,label])
             .filter(([quantity]) => quantity > 0)
             .map(([quantity,label]) => quantity + ' ' + label).join(', ');
-          addAnnotation(flower.label + ': ' + (pieces || '0 pieces recorded'));
+          addFieldMarkerAnnotation(flower.label + ': ' + (pieces || '0 pieces recorded'));
         }
         if (!embed && evidence.classifier) {
           const classifierNames = {NONE:'Empty',PURPLE:'Purple',GREEN:'Green'};
           for (const [side,colors] of [['Red',evidence.classifier.red],['Blue',evidence.classifier.blue]]) {
-            if (colors) addAnnotation(side + ' classifier: ' + colors.map(color => classifierNames[color]).join(', '));
+            if (colors) addFieldMarkerAnnotation(side + ' classifier: ' + colors.map(color => classifierNames[color]).join(', '));
           }
         }
       }

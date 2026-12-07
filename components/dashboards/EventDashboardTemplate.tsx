@@ -332,6 +332,11 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 <Text style={[styles.statusText, { color: status.color }, { textDecorationLine: 'underline' }]}>{status.label}</Text>
                 {status.label === 'Live' && <Feather name="chevron-right" size={10} color={status.color} />}
               </Pressable>
+            ) : phase === 'upcoming' ? (
+              <View style={styles.statusInline}>
+                <Feather name="calendar" size={13} color={t.c.textMuted} aria-hidden />
+                <Text style={[styles.statusText, { color: t.c.textMuted }]}>Upcoming</Text>
+              </View>
             ) : (
               <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
                 <View style={[styles.statusDot, { backgroundColor: status.color }]} />
@@ -346,7 +351,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       {resultStatus === 'posted' ? (
         <EventSummary teamCount={metrics.teamCount} qualCount={metrics.qualCount} playoffCount={metrics.playoffCount}
           avgQual={metrics.qualCount ? metrics.avgQual : null} topScore={metrics.topScore} />
-      ) : (
+      ) : phase !== 'upcoming' && (
         <Text style={[t.font.small, { color: t.c.textMuted }]}>
           {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
         </Text>
@@ -554,6 +559,7 @@ const styles = StyleSheet.create({
   actionLink: { minHeight: 44, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
   actionFocused: { textDecorationLine: 'underline' },
   actionPressed: { opacity: 0.7 },
+  statusInline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },

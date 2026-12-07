@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex">
   <title>FTC field viewer · ARES</title>
-  <link rel="stylesheet" href="./field.css?v=20261206.10">
-  <script type="module" src="./field.js?v=20261206.10"></script>
+  <link rel="stylesheet" href="./field.css?v=20261206.11">
+  <script type="module" src="./field.js?v=20261206.11"></script>
 </head>
 <body>
   <main class="viewer">
@@ -55,7 +55,13 @@
         <label id="overlay-switch" class="overlay-switch" hidden><input id="show-match-data" type="checkbox" checked> Show scoring evidence</label>
         <p id="match-evidence-summary" role="status"></p>
         <details id="match-annotations" hidden>
-          <summary>Key to the field markers</summary>
+          <summary class="marker-key-toggle">
+            <svg class="marker-key-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+            Field marker key
+          </summary>
           <ul id="match-markers"></ul>
         </details>
       </section>
