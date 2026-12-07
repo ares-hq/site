@@ -83,20 +83,26 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const { year, typeFilter, page, query, sortKey, sortAsc } = view;
   const changeView = (patch: Partial<typeof view>) => setView((previous) => ({ ...previous, ...patch }));
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
-  const [leaders, setLeaders] = useState<AlliancePerformance[]>([]);
-  const [stats, setStats] = useState<SeasonMatchStats | null>(null);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [pageLoading, setPageLoading] = useState(true);
+  const [leaderResult, setLeaderResult] = useState<{ scope: string; key: string; rows: AlliancePerformance[] } | null>(null);
+  const [statsResult, setStatsResult] = useState<{ scope: string; value: SeasonMatchStats } | null>(null);
 
   const [focused, setFocused] = useState(false);
-  const [teamRows, setTeamRows] = useState<AlliancePerformance[] | null>(null);
-  const [teamLoading, setTeamLoading] = useState(false);
-  const [allTeams, setAllTeams] = useState<TeamInfo[]>([]);
+  const [teamResults, setTeamResults] = useState<{ key: string; rows: AlliancePerformance[] } | null>(null);
+  const [teamIndex, setTeamIndex] = useState<{ year: SupportedYear; teams: TeamInfo[] } | null>(null);
 
   const matchType = typeFilter === 'all' ? undefined : typeFilter;
 
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
+  const scope = `${year}:${typeFilter}`;
+  const leaderKey = `${scope}:${page}:${sortKey}:${sortAsc}`;
+  const pageLoading = leaderResult?.key !== leaderKey;
+  const leaders = leaderResult?.scope === scope ? leaderResult.rows : [];
+  const statsLoading = statsResult?.scope !== scope;
+  const stats = statsResult?.scope === scope ? statsResult.value : null;
+  const searchKey = `${scope}:${q}`;
+  const allTeams = teamIndex?.year === year ? teamIndex.teams : null;
+  const teamRows = teamResults?.key === searchKey ? teamResults.rows : null;
 
   const sortBy = (k: SortKey) => {
     changeView({ sortKey: k, sortAsc: sortKey === k ? !sortAsc : false, page: 0 });
@@ -110,23 +116,18 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   useEffect(() => {
     if (!viewReady) return;
     let cancelled = false;
-    setStatsLoading(true);
-    getSeasonMatchStats(year, { matchType }).then((s) => {
-      if (!cancelled) {
-        setStats(s);
-        setStatsLoading(false);
-      }
+    getSeasonMatchStats(year, { matchType }).then((value) => {
+      if (!cancelled) setStatsResult({ scope, value });
     });
     return () => {
       cancelled = true;
     };
-  }, [year, matchType, viewReady]);
+  }, [year, matchType, viewReady, scope]);
 
   // One server-ordered page of performances — never pulls the whole season.
   useEffect(() => {
     if (!viewReady || searching) return;
     let cancelled = false;
-    setPageLoading(true);
     getSeasonMatchLeaders(year, {
       matchType,
       offset: page * PER_PAGE,
@@ -134,21 +135,18 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
       orderBy: sortKey,
       asc: sortAsc,
     }).then((rows) => {
-      if (!cancelled) {
-        setLeaders(rows);
-        setPageLoading(false);
-      }
+      if (!cancelled) setLeaderResult({ scope, key: leaderKey, rows });
     });
     return () => {
       cancelled = true;
     };
-  }, [year, matchType, sortKey, sortAsc, page, searching, viewReady]);
+  }, [year, matchType, sortKey, sortAsc, page, searching, viewReady, scope, leaderKey]);
 
   useEffect(() => {
     if (!viewReady) return;
     let cancelled = false;
     getAllTeams(year).then((list) => {
-      if (!cancelled) setAllTeams(list ?? []);
+      if (!cancelled) setTeamIndex({ year, teams: list ?? [] });
     });
     return () => {
       cancelled = true;
@@ -157,7 +155,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
 
   // Smart search: any team whose number OR name *contains* the query.
   const matchedTeams = useMemo(() => {
-    if (!searching) return [];
+    if (!searching || !allTeams) return [];
     return allTeams
       .filter((tm) => String(tm.teamNumber ?? '').includes(q) || (tm.teamName ?? '').toLowerCase().includes(q))
       .sort((a, b) => (a.overallRank ?? 9999) - (b.overallRank ?? 9999))
@@ -167,12 +165,8 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const matchedNums = useMemo(() => new Set(matchedTeams.map((tm) => tm.teamNumber as number)), [matchedTeams]);
 
   useEffect(() => {
-    if (!searching || matchedTeams.length === 0) {
-      setTeamRows(searching ? [] : null);
-      return;
-    }
+    if (!searching || !allTeams || matchedTeams.length === 0) return;
     let cancelled = false;
-    setTeamLoading(true);
     Promise.all(matchedTeams.slice(0, 8).map((tm) => getTeamSeasonPerformances(year, tm.teamNumber as number))).then(
       (chunks) => {
         if (cancelled) return;
@@ -187,14 +181,13 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           }
         }
         merged.sort((a, b) => b.score - a.score);
-        setTeamRows(merged);
-        setTeamLoading(false);
+        setTeamResults({ key: searchKey, rows: merged });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [searching, matchedTeams, matchedNums, year, matchType]);
+  }, [searching, allTeams, matchedTeams, year, matchType, searchKey]);
 
   const openTeam = (n?: number) => {
     if (n) router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${n}` as any);
@@ -219,7 +212,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     return arr;
   }, [searching, teamRows, sortKey, sortAsc]);
 
-  const busy = searching ? teamLoading : pageLoading;
+  const busy = !viewReady || (searching ? !allTeams || (matchedTeams.length > 0 && !teamRows) : pageLoading);
   const totalCount = searching ? searchRows.length : stats?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PER_PAGE));
   const shownPage = Math.min(page, totalPages - 1);
@@ -353,7 +346,10 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         </TableHead>
 
         {showSkeleton ? (
-          <TableSkeleton rows={10} />
+          <TableSkeleton label={searching ? 'Searching matches' : 'Loading match rankings'} columns={[
+            { flex: 0.5 }, { flex: 0.8 }, { flex: 2.6, secondary: true },
+            { flex: 1, align: 'right' }, { flex: 1.15, align: 'right' },
+          ]} />
         ) : pageRows.length === 0 ? (
           <TableEmpty
             icon={searching ? 'user-x' : 'inbox'}

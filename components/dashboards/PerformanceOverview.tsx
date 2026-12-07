@@ -1,3 +1,4 @@
+import { displayPenaltyOpr } from './penalty-display';
 import { getTeamCount } from '@/api/dashboardInfo';
 import { AllianceInfo, SupportedYear, TeamInfo } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
@@ -49,7 +50,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
   const played = matches.length;
   const losses = Math.max(0, played - wins);
   const winPct = played > 0 ? Math.round((wins / played) * 100) : null;
-  const penaltyValue = teamInfo.penalties ? Number(String(teamInfo.penalties).replace(/[^0-9.-]+/g, '')) : null;
+  const penaltyValue = displayPenaltyOpr(teamInfo.penalties);
   const place = teamInfo.averagePlace;
   const placeTag =
     place == null ? null
@@ -77,7 +78,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
     { label: 'Record', value: wins, render: <RecordText wins={wins} losses={losses} c={c} /> },
     { label: 'Win rate', value: winPct, suffix: '%' },
     { label: 'Avg place', value: place ?? 0, render: <PlaceText place={place} tag={placeTag} c={c} /> },
-    { label: 'Penalty OPR', value: penaltyValue != null && Number.isFinite(penaltyValue) ? penaltyValue : null, decimals: 1 },
+    { label: 'Penalty OPR', value: penaltyValue, decimals: 1 },
   ];
 
   return (

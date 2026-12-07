@@ -7,7 +7,7 @@ import { ErrorState } from '@/components/shared/ErrorState';
 import { MetaRow } from '@/components/shared/MetaRow';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -44,11 +44,15 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   // State variables
   const [selectedYear, setSelectedYear, viewReady] = useTabViewState<SupportedYear>(`team-year:${dataType}`, DEFAULT_SEASON,
     (raw, fallback) => SUPPORTED_YEARS.find((year) => year === raw) ?? fallback);
-  const [teams, setTeams] = useState<TeamInfo[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const request = useRef(0);
+  const [result, setResult] = useState<{ year: SupportedYear; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
+  const [refreshYear, setRefreshYear] = useState<SupportedYear | null>(null);
+  const current = result?.year === selectedYear ? result : null;
+  const teams = current?.teams ?? [];
+  const lastUpdated = current?.updated;
+  const loading = !viewReady || !current;
+  const refreshing = refreshYear === selectedYear;
+  const error = current?.error;
 
   const availableYears = SUPPORTED_YEARS;
 
@@ -57,27 +61,15 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   };
 
   const fetchTeams = useCallback(async (year: SupportedYear, isRefresh = false) => {
+    const token = ++request.current;
+    setRefreshYear(isRefresh ? year : null);
     try {
-      if (!isRefresh) {
-        setLoading(true);
-      } else {
-        setRefreshing(true);
-      }
-      setError(null);
-
-      const teamsData = await getAllTeams(year);
-      if (teamsData) {
-        setTeams(teamsData);
-        setLastUpdated(new Date());
-      } else {
-        setError('Failed to fetch teams data');
-      }
-    } catch (err) {
-      console.error('Error fetching teams:', err);
-      setError('Failed to fetch teams data');
+      const teams = await getAllTeams(year, 0, { throwOnError: true });
+      if (token === request.current) setResult({ year, teams: teams ?? [], updated: new Date(), error: null });
+    } catch {
+      if (token === request.current) setResult({ year, teams: [], updated: null, error: 'Failed to fetch teams data' });
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (token === request.current) setRefreshYear(null);
     }
   }, []);
 
@@ -91,7 +83,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 
   // Initial fetch
   useEffect(() => {
-    if (viewReady) fetchTeams(selectedYear);
+    if (viewReady) void fetchTeams(selectedYear);
+    return () => { request.current += 1; };
   }, [selectedYear, fetchTeams, viewReady]);
 
   // Update browser tab title with season and ranking type

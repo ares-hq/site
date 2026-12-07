@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.8';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.9';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -336,7 +336,9 @@ async function applyHeatEvidence(data) {
     finally { faceSink = faces; }
     canvas.dataset.overlay = drawn.mode;
     overlayToggle.checked = true;
-    heatEvidence.hidden = false;
+    // The event panel owns the legend/status; adding it below its embedded
+    // canvas changes the frame height every time phases are toggled.
+    heatEvidence.hidden = embed;
     heatLegend.replaceChildren(...drawn.phases.map(({tone,status}) => {
       const label = document.createElement('li');
       label.style.setProperty('--heat-color','rgb(' + tone.rgb.join(',') + ')');
@@ -361,7 +363,7 @@ async function applyHeatEvidence(data) {
     if (request !== overlayRequest) return;
     clearMatchEvidence();
     canvas.dataset.overlay = 'unavailable';
-    heatEvidence.hidden = false;
+    heatEvidence.hidden = embed;
     heatLegend.hidden = true;
     heatSummary.textContent = 'Scoring activity unavailable; the field layout is still available.';
     console.error('Unable to display field scoring activity:',error);

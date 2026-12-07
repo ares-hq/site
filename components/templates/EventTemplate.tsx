@@ -390,9 +390,10 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                         {error ? (
                             <ErrorState error={error} onRetry={() => void fetchEvents(selectedYear, true)} />
                         ) : showLoading ? (
-                            <View accessibilityState={{ busy: true }} aria-busy={true} accessibilityLabel="Loading events">
-                                <TableSkeleton rows={8} />
-                            </View>
+                            <TableSkeleton label="Loading events" columns={[
+                                { flex: 2.6, secondary: true }, { flex: 1 },
+                                { flex: 1.6, align: 'right' }, { flex: 0.9, align: 'right' },
+                            ]} />
                         ) : paginatedEvents.length === 0 ? (
                             <TableEmpty icon="calendar" text={seasonEvents.length === 0 ? 'No events are listed for this season' : 'No events match your filters'} />
                         ) : (

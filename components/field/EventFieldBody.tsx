@@ -2,7 +2,7 @@ import { ApiClient } from '@/api/utils/api-client';
 import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Card, TextButton } from '@/components/shared/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { FieldFrame } from './FieldFrame';
 import { fieldScoreAverages } from './fieldScoreLedger';
@@ -46,13 +46,13 @@ function Choice({ label, selected, onPress, color }: { label: string; selected: 
   return <Pressable accessibilityRole="button" accessibilityLabel={label} aria-pressed={selected}
     onPress={onPress} style={({ pressed }) => [styles.choice, { opacity: pressed ? 0.68 : 1 }]}>
     <View style={[styles.choiceFace, {
-      backgroundColor: selected ? t.c.accentSoft : 'transparent',
-      borderColor: selected ? t.c.border : 'transparent',
+      backgroundColor: selected ? t.c.accentSoft : t.c.surface,
+      borderColor: selected ? t.c.accent : t.c.border,
     }]}>
       {color && <View style={[styles.swatch, { backgroundColor: color }]} />}
       <Text style={[t.font.caption, {
         color: selected ? t.c.accentText : t.c.text,
-        fontWeight: selected ? '700' : '500',
+        fontWeight: '600',
       }]}>{label}</Text>
     </View>
   </Pressable>;
@@ -63,6 +63,9 @@ export default function EventFieldBody({ seasonYear, eventCode, fieldName }: {
 }) {
   const t = useTheme();
   const [active, setActive] = useState<HeatPhase[]>([]);
+  const [infoOpen, setInfoOpen] = useState(false);
+  const infoId = useId();
+  const infoButton = useRef<HTMLButtonElement>(null);
   const [wantedUnit, setUnit] = useState<HeatUnit | null>(null);
   const [attempt, retry] = useState(0);
   const [loaded, setLoaded] = useState<{ key:string; bundle:EventActivityBundle } | null>(null);
@@ -95,32 +98,50 @@ export default function EventFieldBody({ seasonYear, eventCode, fieldName }: {
     if (!active.length) setFailedKey(null);
     setActive((prev)=>prev.includes(phase) ? prev.filter((id)=>id !== phase) : [...prev,phase]);
   };
+  const statuses = !activity ? '' : projected.phases.map((layer,i)=>
+    `${ordered[i].name}: ${!layer.hasValues ? 'not reported in this unit'
+      : !layer.hasActivity ? 'recorded zero' : `${layer.heat.sampleCount}/${activity.postedMatches} qualifications with phase detail`}`).join(' · ');
+  const shortStatus = !enabled ? 'Heat map off' : failed ? 'Scores unavailable' : !activity ? 'Loading…'
+    : projected.hasActivity ? 'Heat map on' : projected.phases.some((layer)=>layer.hasValues) ? 'Recorded zero' : 'No mapped data';
 
   return <Card padded={false} style={{ overflow:'hidden' }}>
     {eventCode && <View style={[styles.toolbar,{borderBottomColor:t.c.border}]}>
-      <View style={styles.row} accessibilityLabel="Scoring heat map phases">
+      <View style={styles.phaseRow} accessibilityLabel="Scoring heat map phases">
         {PHASES.map((option)=><Choice key={option.id} label={option.name} color={option.color}
           selected={active.includes(option.id)} onPress={()=>setPhase(option.id)} />)}
+      </View>
+      <Text aria-hidden numberOfLines={1} style={[styles.status,t.font.caption,{color:t.c.textMuted}]}>{shortStatus}</Text>
+      <div role="status" style={{ position:'absolute', width:1, height:1, overflow:'hidden', clipPath:'inset(50%)' }}>
+        {shortStatus}{statuses ? `. ${statuses}` : ''}
+      </div>
+      <button ref={infoButton} type="button" aria-expanded={infoOpen} aria-controls={infoOpen ? infoId : undefined}
+        onKeyDown={(ev)=>{ if (ev.key === 'Escape' && infoOpen) { ev.preventDefault(); setInfoOpen(false); } }}
+        onClick={()=>setInfoOpen((previous)=>!previous)} style={{
+          padding:'0 4px', minHeight:44, margin:0, border:0, background:'transparent',
+          color:t.c.accentText, font:'inherit', fontSize:12, cursor:'pointer', whiteSpace:'nowrap',
+        }}>Legend</button>
+    </View>}
+    <View style={styles.viewport}>
+      {eventCode && infoOpen && <div id={infoId} role="region" aria-label="Heat map legend"
+        onKeyDown={(ev)=>{ if (ev.key === 'Escape') { ev.preventDefault(); setInfoOpen(false); infoButton.current?.focus(); } }}
+        style={{
+          position:'absolute', top:6, right:6, width:'min(340px, calc(100% - 12px))', maxHeight:'min(230px, calc(100% - 52px))',
+          overflow:'auto', overscrollBehavior:'contain', boxSizing:'border-box', zIndex:2,
+          padding:10, borderRadius:7, border:`1px solid ${t.c.border}`, background:t.c.raised, color:t.c.text, fontSize:12,
+        }}>
+        <p style={{margin:'0 0 6px'}}>{shortStatus}{statuses ? `. ${statuses}.` : ''}</p>
+        {!enabled && <p>Turn on Auto, TeleOp, or Endgame to show reported scoring by area.</p>}
+        {enabled && failed && <TextButton label="Try again" icon="rotate-cw" onPress={()=>{ setFailedKey(null); retry((n)=>n+1); }} />}
         {enabled && units.length > 1 && <View style={styles.row} accessibilityLabel="Scoring unit">
           {units.map((option)=><Choice key={option} label={unitName[option]} selected={option === unit} onPress={()=>setUnit(option)} />)}
         </View>}
-      </View>
-      {enabled && <Text accessibilityLiveRegion="polite" style={[t.font.caption,{color:t.c.textMuted}]}>
-        {failed ? 'Couldn’t load the posted qualifications.' : !activity ? 'Loading qualification scores…'
-          : projected.phases.map((layer,i)=>`${ordered[i].name}: ${!layer.hasValues ? 'no data' : !layer.hasActivity ? 'recorded zero' : `${layer.heat.sampleCount}/${activity.postedMatches} quals`}`).join(' · ')}
-      </Text>}
-      {enabled && failed && <TextButton label="Try again" icon="rotate-cw" onPress={()=>{ setFailedKey(null); retry((n)=>n+1); }} />}
-      {enabled && projected.hasActivity && <View style={styles.row}>
-        <Text style={[t.font.caption,{color:t.c.textMuted}]}>Less</Text>
-        {ordered.filter((_,i)=>projected.phases[i]?.hasActivity).map(({color,id})=><div key={id} aria-hidden="true"
-          style={{width:ordered.length>1?31:70,height:6,borderRadius:3,background:`linear-gradient(to right, ${color}26, ${color})`}} />)}
-        <Text style={[t.font.caption,{color:t.c.textMuted}]}>More · relative {unitName[unit].toLowerCase()}</Text>
-      </View>}
-    </View>}
-    <FieldFrame seasonYear={seasonYear} context={eventCode ? 'heat' : 'layout'}
-      title={`${fieldName} field and scoring heat map`} payload={payload} />
-    {enabled && activity && <View style={styles.footer}>
-      <details style={{color:t.c.textMuted,fontSize:12}}>
+        {enabled && projected.hasActivity && <View style={styles.row}>
+          <Text style={[t.font.caption,{color:t.c.textMuted}]}>Less</Text>
+          {ordered.filter((_,i)=>projected.phases[i]?.hasActivity).map(({color,id})=><div key={id} aria-hidden="true"
+            style={{width:29,height:6,borderRadius:3,background:`linear-gradient(to right, ${color}26, ${color})`}} />)}
+          <Text style={[t.font.caption,{color:t.c.textMuted}]}>More · relative {unitName[unit].toLowerCase()}</Text>
+        </View>}
+        {enabled && activity && <details style={{color:t.c.textMuted,fontSize:12}}>
         <summary style={{cursor:'pointer'}}>Scoring details</summary>
         <p>Only reported scoring tied to a mapped area is shown. Overlapping metrics are not added, and the field does not show robot movement.</p>
         {activity.truncated && <p>Sampled the first {activity.examinedRows} score records.</p>}
@@ -137,16 +158,21 @@ export default function EventFieldBody({ seasonYear, eventCode, fieldName }: {
             {label}: {average.toLocaleString(undefined,{maximumFractionDigits:2})} average ({samples} alliance reports)
           </li>)}</ul>}
         </div>)}
-      </details>
-    </View>}
+        </details>}
+      </div>}
+      <FieldFrame seasonYear={seasonYear} context={eventCode ? 'heat' : 'layout'}
+        title={`${fieldName} field and scoring heat map`} payload={payload} />
+    </View>
   </Card>;
 }
 
 const styles = StyleSheet.create({
-  toolbar: { paddingHorizontal: 10, paddingVertical: 4, gap: 4, borderBottomWidth: 1 },
+  toolbar: { paddingHorizontal: 7, borderBottomWidth: 1, flexDirection:'row', alignItems:'center', gap:4, minHeight:45 },
+  phaseRow: { flexDirection:'row', alignItems:'center', gap:4, flexShrink:0 },
+  viewport: { position:'relative' },
+  status: { flex:1, minWidth:0, textAlign:'right' },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   choice: { minHeight: 44, justifyContent: 'center' },
-  choiceFace: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 5, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 5 },
+  choiceFace: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 5, borderWidth: 1, flexDirection: 'row', alignItems: 'center', gap: 4 },
   swatch: { width: 8, height: 8, borderRadius: 2 },
-  footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
 });

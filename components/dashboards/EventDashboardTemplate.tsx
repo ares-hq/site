@@ -269,7 +269,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   if (loading) {
     return (
       <View style={{ flex: 1 }}>
-        <DashboardSkeleton />
+        <DashboardSkeleton variant="event" />
       </View>
     );
   }
@@ -318,6 +318,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
         right={
           <View style={styles.headerRight}>
+            {activeEventCode && <EventAction label="ScoutSheet" icon="clipboard"
+              href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />}
             {activeEventCode && (status.label === 'Live' || replay) ? (
               <Pressable accessibilityRole="button" accessibilityLabel={status.label}
                 accessibilityHint={replay ? 'Open event replay and results' : 'Open Match Watch'}
@@ -349,11 +351,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
         </Text>
       )}
-      {activeEventCode && <View style={styles.sectionActions}>
-        <EventAction label="ScoutSheet" icon="clipboard"
-          href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />
-      </View>}
-
       {eventData?.kind === 'event' && resultStatus !== 'posted' &&
         <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} />}
 

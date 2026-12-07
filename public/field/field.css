@@ -32,9 +32,16 @@ a { color: var(--ink); font-size: 12px; font-weight: 600; text-underline-offset:
 canvas { touch-action: none; display: block; width: 100%; height: 342px; cursor: grab; }
 canvas.dragging { cursor: grabbing; }
 canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
-.camera-controls { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; z-index: 1; }
-.camera-controls button { min-height: 36px; }
-.camera-controls button.icon { min-width: 38px; }
+.camera-controls {
+  position: absolute; right: 8px; bottom: 8px; display: flex; z-index: 1;
+  border: 1px solid var(--border); border-radius: 6px; background: var(--surface);
+}
+.camera-controls button { min-height: 30px; min-width: 30px; padding-inline: 7px; border: 0; border-radius: 0; }
+.camera-controls button + button { border-inline-start: 1px solid var(--border); }
+.camera-controls button:first-child { border-radius: 5px 0 0 5px; }
+.camera-controls button:last-child { border-radius: 0 5px 5px 0; font-weight: 550; }
+.camera-controls button.icon { font-size: 15px; }
+.camera-controls button:focus-visible { position: relative; z-index: 1; outline-offset: -2px; }
 button { appearance: none; font: inherit; font-size: 12px; font-weight: 650; min-height: 40px; padding: 0 10px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; }
 button.icon { min-width: 40px; font-size: 16px; }
 button[aria-pressed="true"] { background: var(--selected); }

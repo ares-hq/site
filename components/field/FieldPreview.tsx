@@ -76,16 +76,20 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
     <Card padded={false} style={{ overflow: 'hidden' }}>
       <View style={styles.matchViewport}>
         {phases.length > 1 && (
-          <View pointerEvents="box-none" style={styles.matchPhaseControls} accessibilityLabel="Scoring phase">
-            {phases.map((item) => (
-              <Pressable key={item} accessibilityRole="button" aria-pressed={phase === item}
-                onPress={() => setSelected(item)} style={[styles.phase, {
-                  borderColor: phase === item ? t.c.accent : t.c.border,
-                  backgroundColor: phase === item ? t.c.accentSoft : t.c.surface,
-                }]}>
-                <Text style={[t.font.caption, { color: phase === item ? t.c.accentText : t.c.text }]}>{phaseLabel(item)}</Text>
-              </Pressable>
-            ))}
+          <View pointerEvents="box-none" style={styles.matchPhaseControls}>
+            <View pointerEvents="box-none" accessibilityLabel="Scoring phase"
+              style={[styles.phaseGroup,{ borderColor:t.c.border, backgroundColor:t.c.surface }]}>
+              {phases.map((item) => (
+                <Pressable key={item} accessibilityRole="button" aria-pressed={phase === item}
+                  onPress={() => setSelected(item)} style={styles.phase}>
+                  <View pointerEvents="none" style={[styles.phaseFace, {
+                    backgroundColor: phase === item ? t.c.accentSoft : 'transparent',
+                  }]}>
+                    <Text style={[t.font.caption, { fontWeight:'600', color: phase === item ? t.c.accentText : t.c.text }]}>{phaseLabel(item)}</Text>
+                  </View>
+                </Pressable>
+              ))}
+            </View>
           </View>
         )}
         <FieldFrame seasonYear={seasonYear} context="match"
@@ -161,12 +165,14 @@ const styles = StyleSheet.create({
   bannerAction: { minHeight: 56, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
   bannerCopy: { flex: 1, minWidth: 0, gap: 3 },
   bannerLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  matchViewport: { position: 'relative' },
+  matchViewport: { position: 'relative', width:'100%', maxWidth:1000, alignSelf:'center' },
   matchPhaseControls: {
     position: 'absolute', zIndex: 1, top: 8, left: 8, right: 8,
-    flexDirection: 'row', flexWrap: 'wrap', gap: 4, alignItems: 'flex-start',
+    alignItems: 'flex-start',
   },
-  phase: { minHeight: 36, paddingHorizontal: 8, borderRadius: 6, borderWidth: 1, justifyContent: 'center' },
+  phaseGroup: { flexDirection:'row', flexWrap:'wrap', maxWidth:'100%', borderRadius:6, borderWidth:1, gap:1, paddingHorizontal:2 },
+  phase: { minHeight:32, minWidth:28, justifyContent:'center' },
+  phaseFace: { minHeight:25, paddingHorizontal:6, borderRadius:4, justifyContent:'center' },
   matchStatus: { paddingHorizontal: 8, paddingVertical: 4 },
   footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
 });

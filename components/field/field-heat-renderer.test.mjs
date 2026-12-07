@@ -34,6 +34,36 @@ test('explicit all-off clears evidence without import/remount and cancels pendin
   assert.deepEqual(canvas.dataset,{season:'2022',overlay:'none'});
 });
 
+test('event iframe evidence never adds below-canvas height in ready, empty or error states', async ()=>{
+  const runtime = readFileSync(new URL('../../public/field/field.js',import.meta.url),'utf8');
+  const handler = runtime.slice(runtime.indexOf('async function applyHeatEvidence'),runtime.indexOf('const applyScoring'));
+  const heatEvidence={hidden:true};
+  const box={hidden:true,textContent:'',replaceChildren(){}};
+  let mode='heat', fail=false;
+  const context={
+    embed:true, overlayRequest:0, canvas:{dataset:{season:'2022'}}, parentWindow:{}, heatEvidence,
+    heatLegend:box, heatSummary:box, faces:[], overlayFaces:[], overlayToggle:{}, geometry:{}, sceneHeatAnchors:{},
+    schedule(){}, announceHeight(){}, clearMatchEvidence(){heatEvidence.hidden=true;}, postToParent(){}, console:{error(){}},
+    document:{createElement(){return {style:{setProperty(){}}};}},
+    async overlayModule(){if(fail) throw new Error('load failed'); return {
+      validateHeatOverlay(){return {unit:'count',phase:'driver'};},
+      buildHeatOverlay(){return {mode,phases:[]};},
+    };},
+  };
+  const apply=vm.runInNewContext(handler+'\napplyHeatEvidence;',context);
+  await apply({season:2022,heat:{}});
+  assert.equal(context.canvas.dataset.overlay,'heat');
+  assert.equal(heatEvidence.hidden,true);
+  mode='none';
+  await apply({season:2022,heat:{}});
+  assert.equal(context.canvas.dataset.overlay,'none');
+  assert.equal(heatEvidence.hidden,true);
+  fail=true;
+  await apply({season:2022,heat:{}});
+  assert.equal(context.canvas.dataset.overlay,'unavailable');
+  assert.equal(heatEvidence.hidden,true);
+});
+
 test('requires exact heat context, season, per-phase units, and bounded numeric evidence', () => {
   assert.equal(validateHeatOverlay(message(2022), 2023), null);
   assert.equal(validateHeatOverlay({ ...message(2022), context: 'match' }, 2022), null);

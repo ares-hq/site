@@ -207,14 +207,14 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   return (
     <TableShell
       controls={controls}
-      footer={
+      footer={loading && teams.length === 0 ? null : (
         <TablePager
           page={shownPage}
           totalPages={totalPages}
           onPage={(page) => changeView({ page })}
           label={`${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'team' : 'teams'}`}
         />
-      }
+      )}
     >
       <TableHead>
         {visibleColumns.includes('teamNumber') && (
@@ -235,7 +235,13 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
       </TableHead>
 
       {loading && paginated.length === 0 ? (
-        <TableSkeleton rows={9} />
+        <TableSkeleton label="Loading team rankings" columns={([
+          { key: 'teamNumber', flex: 1 },
+          { key: 'teamName', flex: 2 },
+          { key: 'opr', flex: 1, align: 'right' },
+          { key: 'rank', flex: 1, align: 'right' },
+          { key: 'location', flex: 1.5, align: 'right' },
+        ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
         <TableEmpty text={query ? `No teams match “${query}”` : 'No teams to show'} />
       ) : (

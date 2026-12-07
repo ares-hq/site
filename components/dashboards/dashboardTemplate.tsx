@@ -210,8 +210,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
 
   if (!state) {
     return (
-      <View style={[styles.container, { backgroundColor: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#ffffff' }]} onLayout={handleLayout}>
-        <DashboardSkeleton />
+      <View style={{ flex: 1 }} onLayout={handleLayout}>
+        <DashboardSkeleton variant="team" />
       </View>
     );
   }
