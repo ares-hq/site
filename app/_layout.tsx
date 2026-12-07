@@ -2,6 +2,7 @@ import CommandPalette from '@/components/CommandPalette';
 import Footer from '@/components/footer';
 import HeaderBar from '@/components/header';
 import LeftSidebar from '@/components/leftSidebar';
+import { FloatingMatchWatchProvider } from '@/components/scouting/match-watch/FloatingMatchWatch';
 import { useSidebarPreference } from '@/components/left_sidebar/preferences';
 import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
 import { DarkModeProvider, useDarkMode } from '@/context/DarkModeContext';
@@ -46,7 +47,9 @@ export default function Layout() {
           },
         }}
       >
-        <InnerLayout />
+        <FloatingMatchWatchProvider>
+          <InnerLayout />
+        </FloatingMatchWatchProvider>
       </PageTitleContext.Provider>
     </DarkModeProvider>
   );

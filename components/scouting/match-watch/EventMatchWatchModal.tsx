@@ -3,11 +3,12 @@ import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { Link } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { eventOptions, officialPostLabel, validEventCode, type WatchEvent, type WatchResult } from './model';
 import { officialMatchVideo, officialStreamId, videoTimeLabel, type MatchVideo } from './officialStream';
 import OfficialStreamPlayer from './OfficialStreamPlayer';
+import { useFloatingMatchWatch } from './FloatingMatchWatch';
 import { useMatchWatch } from './useMatchWatch';
 import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
@@ -88,6 +89,10 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
 }) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
+  const floating = useFloatingMatchWatch();
+  const playbackOffsetRef = useRef<(() => number | null) | null>(null);
+  const latest = useRef<WatchResult | undefined>(undefined);
+  const rememberLatest = useCallback((row: WatchResult | undefined) => { latest.current = row; }, []);
   const [selection, setSelection] = useState<{ clip: ChosenVideo | null; revision: number }>({ clip: null, revision: 0 });
   const selected = selection.clip;
   const selectClip = (clip: ChosenVideo | null) => setSelection((current) => ({ clip, revision: current.revision + 1 }));
@@ -113,10 +118,27 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
   return (
     <View style={[styles.content, wide && !!videoId && styles.split]}>
       {videoId && <View style={[styles.column, wide && styles.videoWide]}>
-        <OfficialStreamPlayer key={replay ? videoId : selected?.id ?? 'event-broadcast'} videoId={videoId} replay={replay}
-          startSeconds={selected?.startSeconds} seekRevision={selection.revision} matchLabel={selected?.label} maxPlayerHeight={videoHeight} compact={compact}
-          onReturn={selected ? () => selectClip(null) : undefined}
-          returnLabel={result.stream ? replay ? 'Back to broadcast' : 'Back to live feed' : 'Close video'} />
+        {floating.active ? (
+          <View style={styles.floatingNotice}>
+            <Text style={[styles.sub, { color: t.c.textMuted }]}>Video is in the floating window.</Text>
+            <ModalButton label="Show video here" icon="corner-up-left" onPress={floating.close} />
+          </View>
+        ) : (
+          <>
+            <OfficialStreamPlayer key={replay ? videoId : selected?.id ?? 'event-broadcast'} videoId={videoId} replay={replay}
+              startSeconds={selected?.startSeconds} seekRevision={selection.revision} matchLabel={selected?.label} maxPlayerHeight={videoHeight} compact={compact}
+              playbackOffsetRef={playbackOffsetRef} onReturn={selected ? () => selectClip(null) : undefined}
+              returnLabel={result.stream ? replay ? 'Back to broadcast' : 'Back to live feed' : 'Close video'}
+              onPopOut={isWeb ? () => {
+                floating.open({
+                  videoId, code, year, eventName: result.event.name, timezone: result.event.timezone, replay, matchLabel: selected?.label,
+                  offset: replay || selected ? playbackOffsetRef.current?.() ?? selected?.startSeconds : undefined,
+                  latest: latest.current,
+                });
+                onClose();
+              } : undefined} />
+          </>
+        )}
       </View>}
       {!videoId && !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
         FIRST hasn’t listed a supported event stream. Match videos appear where available.
@@ -126,8 +148,8 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
         : videoId ? [styles.scoresStacked, { borderTopColor: t.c.hairline }] : null]}
         contentContainerStyle={styles.scoreBody} keyboardShouldPersistTaps="handled">
         {replay
-          ? <ReplayScores year={year} event={result.event} clips={clips} />
-          : <EventScores year={year} event={result.event} clips={clips} />}
+          ? <ReplayScores year={year} event={result.event} clips={clips} onLatest={rememberLatest} />
+          : <EventScores year={year} event={result.event} clips={clips} onLatest={rememberLatest} />}
         {!replay && <View style={styles.watchLinks}>
           <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
             onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
@@ -135,7 +157,7 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
           </Link>
           {isWeb && (
             <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code, view: 'multi' } }}
-              onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
+              accessibilityLabel="Multiview" onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
               <Feather name="grid" size={13} color={t.c.accentText} /> Multiview
             </Link>
           )}
@@ -145,9 +167,10 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
   );
 }
 
-function ReplayScores({ year, event, clips }: { year: SupportedYear; event: WatchEvent; clips: ClipActions }) {
+function ReplayScores({ year, event, clips, onLatest }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onLatest: (row: WatchResult | undefined) => void }) {
   const t = useTheme();
   const { feed, online } = useMatchWatch(year, event);
+  useEffect(() => { onLatest(feed.rows[0]); }, [feed.rows, onLatest]);
   return (
     <View style={styles.block}>
       <Text accessibilityRole="header" style={[styles.label, { color: t.c.text }]}>Final match results</Text>
@@ -164,7 +187,7 @@ function ReplayScores({ year, event, clips }: { year: SupportedYear; event: Watc
   );
 }
 
-function EventScores({ year, event, clips }: { year: SupportedYear; event: WatchEvent; clips: ClipActions }) {
+function EventScores({ year, event, clips, onLatest }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onLatest: (row: WatchResult | undefined) => void }) {
   const t = useTheme();
   const watch = useTabMatchWatch();
   const key = watchKey(year, event.code);
@@ -172,6 +195,7 @@ function EventScores({ year, event, clips }: { year: SupportedYear; event: Watch
   const local = useMatchWatch(year, event, ongoing === null);
   const [asking, setAsking] = useState(false);
   const rows = ongoing?.rows ?? local.feed.rows;
+  useEffect(() => { onLatest(rows[0]); }, [rows, onLatest]);
   const checkedAt = ongoing ? ongoing.checkedAt : local.feed.checkedAt;
   const failures = ongoing?.failures ?? local.feed.failureCount;
   const fetching = ongoing?.checking ?? local.fetching;
@@ -304,6 +328,7 @@ const styles = StyleSheet.create({
   scoreBody: { gap: 10, paddingBottom: 4 },
   block: { gap: 7 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 7 },
+  floatingNotice: { alignItems: 'flex-start', gap: 4 },
   button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 44, justifyContent: 'center', borderRadius: 4, borderWidth: 1, paddingHorizontal: 5 },
   result: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34 },
   replayRow: { minHeight: 44 },

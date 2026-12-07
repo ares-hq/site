@@ -1,5 +1,6 @@
 import { useTheme } from '@/components/shared/theme';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Feather } from '@expo/vector-icons';
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
 import { videoTimeLabel } from './officialStream';
 
@@ -60,13 +61,23 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false }: {
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false, playbackOffsetRef, onPopOut }: {
   videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; seekRevision?: number; matchLabel?: string;
-  onReturn?: () => void; returnLabel?: string; compact?: boolean;
+  onReturn?: () => void; returnLabel?: string; compact?: boolean; playbackOffsetRef?: RefObject<(() => number | null) | null>; onPopOut?: () => void;
 }) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
   const current = useRef<Player | null>(null);
+  useEffect(() => {
+    if (!playbackOffsetRef) return;
+    playbackOffsetRef.current = () => {
+      try {
+        const time = current.current?.getCurrentTime();
+        return typeof time === 'number' && Number.isFinite(time) && time >= 0 && time <= 86400 ? Math.floor(time) : null;
+      } catch { return null; }
+    };
+    return () => { playbackOffsetRef.current = null; };
+  }, [playbackOffsetRef]);
   const [state, setState] = useState<Playback>('loading');
   const [blocked, setBlocked] = useState(false);
   const [stalled, setStalled] = useState(false);
@@ -329,6 +340,10 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
         minHeight: 44, border: 0, background: 'transparent', color: t.c.accentText,
         textDecoration: 'underline', fontSize: 13, fontWeight: 700, paddingInline: 6,
       }}>{onReturn ? returnLabel : 'Back to live feed'}</button>}
+      {onPopOut && <button type="button" aria-label="Pop out" onClick={onPopOut} style={{
+        minHeight: 44, minWidth: 44, border: 0, background: 'transparent', color: t.c.accentText,
+        fontSize: 13, fontWeight: 700, paddingInline: 6, display: 'inline-flex', alignItems: 'center', gap: 5,
+      }}><Feather name="external-link" size={14} color={t.c.accentText} aria-hidden />Pop out</button>}
       </View>
       {stalled && !blocked && (
         <View style={styles.caption}>

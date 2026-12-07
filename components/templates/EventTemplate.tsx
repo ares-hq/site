@@ -14,6 +14,7 @@ import { useDarkMode } from '@/context/DarkModeContext';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Platform,
     Pressable,
     RefreshControl,
     ScrollView,
@@ -72,6 +73,47 @@ function shortDate(ev: { date?: string; rawDate?: string }): string {
   // fall back to the first date-ish token of whatever string we got
   const m = (ev.date || '').match(/[A-Za-z]{3,}\.?\s?\d{1,2}/);
   return m ? m[0].replace('.', '') : (ev.date || '').slice(0, 6);
+}
+
+function EventFilterPicker({ label, placeholder, value, options, enabled, compact, onChange }: {
+    label: string;
+    placeholder: string;
+    value: string;
+    options: ReadonlyArray<{ value: string; label: string }>;
+    enabled: boolean;
+    compact: boolean;
+    onChange: (value: string) => void;
+}) {
+    const t = useTheme();
+    const [focused, setFocused] = useState(false);
+    const web = Platform.OS === 'web';
+    const display = options.find((option) => option.value === value)?.label ?? placeholder;
+    return (
+        <View style={[
+            tableStyles.actionBtn, styles.filterControl, styles.pickerControl, compact && styles.compactPicker,
+            { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : t.c.border },
+        ]}>
+            <Picker
+                accessibilityLabel={label}
+                selectedValue={value}
+                enabled={enabled}
+                onValueChange={(next: string) => onChange(next)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                dropdownIconColor={t.c.textMuted}
+                style={web ? styles.webPicker : [styles.nativePicker, { color: t.c.text }]}
+            >
+                <Picker.Item label={placeholder} value="" />
+                {options.map((option) => <Picker.Item key={option.value} label={option.label} value={option.value} />)}
+            </Picker>
+            {web && (
+                <View aria-hidden pointerEvents="none" style={styles.pickerFace}>
+                    <Text numberOfLines={1} style={[tableStyles.actionBtnText, styles.pickerLabel, { color: t.c.text }]}>{display}</Text>
+                    <Down height={12} width={12} fill={t.c.textMuted} />
+                </View>
+            )}
+        </View>
+    );
 }
 
 const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFilters?: boolean }> = ({ pageTitle, summary, locationFilters = false }) => {
@@ -300,33 +342,31 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                 </View>
                                 {locationFilters && (
                                     <View style={[styles.locationPickers, compact && styles.compactPickers]}>
-                                        <Picker
-                                            accessibilityLabel="Country"
-                                            selectedValue={country}
+                                        <EventFilterPicker
+                                            label="Country"
+                                            placeholder="All countries"
+                                            value={country}
+                                            options={countries}
                                             enabled={!showLoading && !error && countries.length > 0}
-                                            onValueChange={(value) => changeView({ country: value, region: '', page: 0 })}
-                                            style={[styles.picker, compact && styles.compactPicker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
-                                        >
-                                            <Picker.Item label="All countries" value="" />
-                                            {countries.map(({ value, label }) => <Picker.Item key={value} value={value} label={label} />)}
-                                        </Picker>
-                                        <Picker
-                                            accessibilityLabel="State or region"
-                                            selectedValue={region}
+                                            compact={compact}
+                                            onChange={(value) => changeView({ country: value, region: '', page: 0 })}
+                                        />
+                                        <EventFilterPicker
+                                            label="State or region"
+                                            placeholder="All regions"
+                                            value={region}
+                                            options={regions}
                                             enabled={!showLoading && !error && regions.length > 0}
-                                            onValueChange={(value) => changeView({ region: value, page: 0 })}
-                                            style={[styles.picker, compact && styles.compactPicker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
-                                        >
-                                            <Picker.Item label="All regions" value="" />
-                                            {regions.map(({ value, label }) => <Picker.Item key={value} value={value} label={label} />)}
-                                        </Picker>
+                                            compact={compact}
+                                            onChange={(value) => changeView({ region: value, page: 0 })}
+                                        />
                                     </View>
                                 )}
                                 <View style={{ position: 'relative', zIndex: 50 }}>
                                     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Month filter"
                                         accessibilityState={{ expanded: monthDropdownVisible }} aria-expanded={monthDropdownVisible}
                                         onPress={() => { setMonthDropdownVisible(!monthDropdownVisible); setStatusDropdownVisible(false); }}
-                                        style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+                                        style={[tableStyles.actionBtn, styles.filterControl, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
                                         <Text style={[tableStyles.actionBtnText, { color: t.c.text }]}>{selectedMonth === 'All' ? 'Month' : selectedMonth}</Text>
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
@@ -347,7 +387,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                     <TouchableOpacity accessibilityRole="button" accessibilityLabel="Status filter"
                                         accessibilityState={{ expanded: statusDropdownVisible }} aria-expanded={statusDropdownVisible}
                                         onPress={() => { setStatusDropdownVisible(!statusDropdownVisible); setMonthDropdownVisible(false); }}
-                                        style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+                                        style={[tableStyles.actionBtn, styles.filterControl, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
                                         <Text style={[tableStyles.actionBtnText, { color: t.c.text }]}>Status</Text>
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
@@ -504,11 +544,16 @@ const styles = StyleSheet.create({
     compactSearch: { flexBasis: '100%', minWidth: 0 },
     compactPickers: { width: '100%', flexWrap: 'nowrap' },
     compactPicker: { flex: 1, minWidth: 0, maxWidth: undefined },
+    filterControl: { height: 36 },
+    pickerControl: { flexShrink: 1, minWidth: 115, maxWidth: 174, position: 'relative' },
+    pickerFace: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+    pickerLabel: { flex: 1, minWidth: 0 },
+    webPicker: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', opacity: 0, zIndex: 1 },
+    nativePicker: { flex: 1, minWidth: 0, height: 34 },
     eventCell: { flex: 1, minWidth: 0 },
     compactEventCell: { paddingVertical: 8, gap: 2 },
     compactStatus: { paddingHorizontal: 5 },
     locationPickers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexShrink: 1, minWidth: 0 },
-    picker: { flexShrink: 1, minWidth: 115, maxWidth: 174, height: 38, borderRadius: 9, borderWidth: 1, paddingHorizontal: 8, fontSize: 13 },
     evName: { fontSize: 13.5, fontWeight: '600', textAlign: 'left', writingDirection: 'ltr' },
     evCode: { fontSize: 10.5, fontWeight: '600', marginTop: 1, letterSpacing: 0.3, textAlign: 'left', writingDirection: 'ltr' },
     evStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },
