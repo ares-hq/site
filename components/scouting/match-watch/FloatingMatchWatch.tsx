@@ -5,7 +5,7 @@ import { useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import {
-  FLOATING_DOCK_WIDTH, FLOATING_GUTTER, FLOATING_WIDTH, canDockFloatingWatch, canEmbedFloatingWatch, constrainFloatingPoint,
+  FLOATING_DOCK_HEIGHT, FLOATING_DOCK_WIDTH, FLOATING_GUTTER, FLOATING_WIDTH, canDockFloatingWatch, canEmbedFloatingWatch, constrainFloatingPoint,
   constrainFloatingWidth, dockedFloatingPoint, nearestFloatingDockEdge, type FloatingDockEdge, type FloatingPoint, type FloatingViewport,
 } from './floatingWatchPosition';
 import { officialPostLabel, type WatchResult } from './model';
@@ -71,7 +71,7 @@ function FloatingAllianceScore({ label, alliance, otherScore, onTeams }: {
 }) {
   const { c } = useTheme();
   const won = alliance.score > otherScore;
-  const teams = alliance.teams.length ? `Team numbers: ${alliance.teams.join(', ')}` : undefined;
+  const teams = alliance.teams.length ? alliance.teams.join(', ') : undefined;
   const Weight = won ? 'strong' : 'span';
   return (
     <Weight data-alliance={label} title="" style={{ color: won ? c.text : undefined, fontVariantNumeric: 'tabular-nums' }}
@@ -80,7 +80,7 @@ function FloatingAllianceScore({ label, alliance, otherScore, onTeams }: {
       }}
       onPointerLeave={() => onTeams(null)}>
       {label} {alliance.score}
-      {(won || teams) && <span style={screenReaderOnly}>{won ? ', winner' : ''}{teams ? `. ${teams}` : ''}</span>}
+      {(won || teams) && <span style={screenReaderOnly}>{won ? ', winner' : ''}{teams ? `. Team numbers: ${teams}` : ''}</span>}
     </Weight>
   );
 }
@@ -117,7 +117,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       return;
     }
     teamAnchor.current = { anchor, text };
-    const width = Math.min(170, list.width - 8);
+    const width = Math.min(list.width - 8, 16 + text.length * 8);
     const left = Math.max(list.left + 4, Math.min(list.right - width - 4, point.right - width));
     const height = Math.min(23, list.height - 2);
     if (height < 17) { setTeamTip(null); return; }
@@ -159,9 +159,9 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       const environment = viewport();
       setScreen(environment);
       const rect = panel.current?.getBoundingClientRect();
-      if (rect) {
+      if (rect && !dock) {
         setPanelHeight(rect.height);
-        if (!dock) setPosition((previous) => previous ? constrainFloatingPoint(previous, rect, environment) : null);
+        setPosition((previous) => previous ? constrainFloatingPoint(previous, rect, environment) : null);
       }
       if (dock && !canDockFloatingWatch(environment)) setDock(null);
     };
@@ -214,7 +214,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const edgeToEdge = screen.width < 232;
   const width = dock ? FLOATING_DOCK_WIDTH : edgeToEdge ? screen.width : constrainFloatingWidth(preferredWidth, screen);
   const playerHeight = Math.max(200, screen.height - 215);
-  const visiblePosition = dock ? dockedFloatingPoint(dock.edge, dock.top, panelHeight, screen) : position;
+  const visiblePosition = dock ? dockedFloatingPoint(dock.edge, dock.top, screen) : position;
   const directVideo = `https://www.youtube.com/watch?v=${playback.videoId}${playback.offset == null ? '' : `&t=${playback.offset}s`}`;
   const resizeTo = (requested: number) => {
     showTeams(null);
@@ -232,29 +232,31 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const bottom = Math.max(FLOATING_GUTTER, window.innerHeight - screen.top - screen.height + FLOATING_GUTTER);
   return (
     <section ref={panel} aria-label="Floating Match Watch" style={{
-      position: 'fixed', zIndex: 9000, left: edgeToEdge ? screen.left : visiblePosition?.left, top: visiblePosition?.top,
+      position: 'fixed', zIndex: 9000, left: dock ? visiblePosition?.left : edgeToEdge ? screen.left : visiblePosition?.left, top: visiblePosition?.top,
       right: visiblePosition || edgeToEdge ? undefined : right, bottom: visiblePosition ? undefined : bottom,
-      boxSizing: 'border-box', width, maxHeight: Math.max(0, screen.height - 2 * FLOATING_GUTTER),
+      boxSizing: 'border-box', width, height: dock ? FLOATING_DOCK_HEIGHT : undefined, maxHeight: Math.max(0, screen.height - 2 * FLOATING_GUTTER),
       display: 'flex', flexDirection: 'column', color: t.c.text, backgroundColor: t.c.raised,
-      borderRadius: 12, border: `1px solid ${t.c.border}`, boxShadow: '0 8px 34px rgba(7, 12, 22, 0.24)', overflow: 'hidden',
+      borderRadius: dock ? dock.edge === 'left' ? '0 10px 10px 0' : '10px 0 0 10px' : 12, border: `1px solid ${t.c.border}`, boxShadow: '0 8px 34px rgba(7, 12, 22, 0.24)', overflow: 'hidden',
     }} onKeyDown={(event) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       event.stopPropagation();
       close();
     }}>
       <header style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0,
-        paddingInlineStart: dock ? 0 : 28, borderBottom: `1px solid ${t.c.hairline}` }}>
+        paddingInlineStart: dock ? 0 : 28, flexDirection: dock ? 'column' : 'row',
+        height: dock ? '100%' : undefined, borderBottom: dock ? undefined : `1px solid ${t.c.hairline}` }}>
         {dock ? (
-          <button ref={restoreButton} type="button" aria-label="Restore floating Match Watch" title="Restore"
+          <button ref={restoreButton} type="button" aria-label="Restore floating Match Watch" title={`Restore ${video.eventName}`}
             style={{
-              ...buttonStyle, flex: 1, minWidth: 0, cursor: 'pointer', display: 'flex', gap: 7,
-              alignItems: 'center', justifyContent: 'flex-start', paddingInline: 10, textAlign: 'left',
+              ...buttonStyle, flex: 1, width: '100%', minHeight: 0, cursor: 'pointer', display: 'flex', gap: 7,
+              flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', paddingBlock: 9,
+              outlineOffset: -3,
             }} onClick={restore}>
             <Feather name="maximize-2" size={14} color={t.c.accentText} aria-hidden />
-            <span style={{ fontSize: 12, fontWeight: 700, flexShrink: 0 }}>Restore</span>
-            <span title={video.eventName} style={{
-              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: t.c.textMuted,
-            }}>{video.eventName}</span>
+            <span style={{
+              writingMode: 'vertical-rl', minHeight: 0, overflow: 'hidden', textOverflow: 'ellipsis',
+              whiteSpace: 'nowrap', fontSize: 12, color: t.c.textMuted,
+            }}><strong style={{ color: t.c.accentText }}>Restore</strong> · {video.eventName}</span>
           </button>
         ) : <>
         <button type="button" aria-label="Resize floating player. Left or Up makes it larger; Right or Down makes it smaller; Home resets size."
@@ -326,7 +328,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
           <Feather name="minus" size={17} color={t.c.accentText} aria-hidden />
         </button>}
         </>}
-        <button type="button" aria-label="Close floating Match Watch" style={{ ...buttonStyle, cursor: 'pointer' }} onClick={close}>
+        <button type="button" aria-label="Close floating Match Watch" style={{ ...buttonStyle, cursor: 'pointer', outlineOffset: -3, borderTop: dock ? `1px solid ${t.c.hairline}` : undefined }} onClick={close}>
           <Feather name="x" size={17} color={t.c.accentText} aria-hidden />
         </button>
       </header>
@@ -392,7 +394,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
         pointerEvents: 'none', zIndex: 2, display: 'flex', alignItems: 'center', boxSizing: 'border-box',
         paddingInline: 6, fontSize: 11, lineHeight: '15px', borderRadius: 5, border: `1px solid ${t.c.borderStrong}`,
         color: t.c.text, backgroundColor: t.c.raised, boxShadow: '0 3px 12px rgba(7, 12, 22, 0.18)',
-      }}><span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{teamTip.text}</span></span>}
+      }}><span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{teamTip.text}</span></span>}
     </section>
   );
 }

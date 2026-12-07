@@ -26,7 +26,8 @@ export function constrainFloatingWidth(preferred: number, viewport: Pick<Floatin
 }
 
 export type FloatingDockEdge = 'left' | 'right';
-export const FLOATING_DOCK_WIDTH = 224;
+export const FLOATING_DOCK_WIDTH = 46;
+export const FLOATING_DOCK_HEIGHT = 190;
 
 export function canEmbedFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
   return viewport.width >= 202 && viewport.height >= 320;
@@ -34,7 +35,7 @@ export function canEmbedFloatingWatch(viewport: Pick<FloatingViewport, 'width' |
 
 export function canDockFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
   // A minimized player is paused, so only the restore banner must fit.
-  return viewport.width >= FLOATING_DOCK_WIDTH + 2 * FLOATING_GUTTER && viewport.height >= 64;
+  return viewport.width >= FLOATING_DOCK_WIDTH + 2 * FLOATING_GUTTER && viewport.height >= FLOATING_DOCK_HEIGHT + 2 * FLOATING_GUTTER;
 }
 
 export function nearestFloatingDockEdge(panel: Pick<FloatingPoint, 'left'> & { width: number }, viewport: FloatingViewport): FloatingDockEdge {
@@ -43,7 +44,8 @@ export function nearestFloatingDockEdge(panel: Pick<FloatingPoint, 'left'> & { w
   return distanceLeft < distanceRight ? 'left' : 'right';
 }
 
-export function dockedFloatingPoint(edge: FloatingDockEdge, top: number, height: number, viewport: FloatingViewport): FloatingPoint {
-  return constrainFloatingPoint({ left: edge === 'left' ? viewport.left : viewport.left + viewport.width, top },
-    { width: FLOATING_DOCK_WIDTH, height }, viewport);
+export function dockedFloatingPoint(edge: FloatingDockEdge, top: number, viewport: FloatingViewport): FloatingPoint {
+  const { top: clampedTop } = constrainFloatingPoint({ left: viewport.left, top },
+    { width: FLOATING_DOCK_WIDTH, height: FLOATING_DOCK_HEIGHT }, viewport);
+  return { left: edge === 'left' ? viewport.left : viewport.left + viewport.width - FLOATING_DOCK_WIDTH, top: clampedTop };
 }

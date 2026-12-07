@@ -2,18 +2,12 @@ import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
-import { videoTimeLabel } from './officialStream';
 
 type Player = {
   playVideo(): void;
-  pauseVideo(): void;
-  mute(): void;
   unMute(): void;
   setVolume(volume: number): void;
-  getVolume(): number;
-  isMuted(): boolean;
   getCurrentTime(): number;
-  getDuration(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   loadVideoById(videoId: string): void;
   destroy(): void;
@@ -69,7 +63,6 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
 }) {
   const t = useTheme();
   const host = useRef<HTMLDivElement>(null);
-  const shell = useRef<HTMLDivElement>(null);
   const current = useRef<Player | null>(null);
   useEffect(() => {
     if (!playbackOffsetRef) return;
@@ -81,64 +74,6 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     };
     return () => { playbackOffsetRef.current = null; };
   }, [playbackOffsetRef]);
-  const [mode, setMode] = useState<'connecting' | 'custom' | 'native'>('connecting');
-  const [playing, setPlaying] = useState(false);
-  const [media, setMedia] = useState({ time: 0, duration: 0, volume: 100, muted: false });
-  const [draft, setDraft] = useState<number | null>(null);
-  const draggingSeek = useRef(false);
-  const pointerIntent = useRef(false);
-  const [pointing, setPointing] = useState(false);
-  const [focused, setFocused] = useState(false);
-  const [touch, setTouch] = useState(false);
-  const [canFullscreen, setCanFullscreen] = useState(false);
-  const [fullscreen, setFullscreen] = useState(false);
-
-  const readMedia = useCallback(() => {
-    const active = current.current;
-    if (!active || typeof document === 'undefined' || document.visibilityState === 'hidden') return;
-    // IFrame API may have delivered onReady before media metadata.
-    try {
-      const time = active.getCurrentTime();
-      const duration = active.getDuration();
-      const volume = active.getVolume();
-      const muted = active.isMuted();
-      setMedia((prior) => {
-        const next = {
-          time: Number.isFinite(time) ? Math.max(0, Math.floor(time)) : prior.time,
-          duration: Number.isFinite(duration) ? Math.max(0, Math.floor(duration)) : prior.duration,
-          volume: Number.isFinite(volume) ? Math.max(0, Math.min(100, volume)) : prior.volume,
-          muted: typeof muted === 'boolean' ? muted : prior.muted,
-        };
-        return prior.time === next.time && prior.duration === next.duration && prior.volume === next.volume && prior.muted === next.muted ? prior : next;
-      });
-    } catch { /* A later provider state change may expose media metadata. */ }
-  }, []);
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-    const coarse = window.matchMedia('(hover: none), (pointer: coarse)');
-    const syncTouch = () => setTouch(coarse.matches);
-    const syncFullscreen = () => setFullscreen(document.fullscreenElement === shell.current);
-    syncTouch();
-    setCanFullscreen(Boolean(document.fullscreenEnabled && shell.current?.requestFullscreen));
-    coarse.addEventListener('change', syncTouch);
-    document.addEventListener('fullscreenchange', syncFullscreen);
-    return () => {
-      coarse.removeEventListener('change', syncTouch);
-      document.removeEventListener('fullscreenchange', syncFullscreen);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (mode !== 'custom') return;
-    readMedia();
-    const pulse = playing ? window.setInterval(readMedia, 750) : undefined;
-    document.addEventListener('visibilitychange', readMedia);
-    return () => {
-      window.clearInterval(pulse);
-      document.removeEventListener('visibilitychange', readMedia);
-    };
-  }, [mode, playing, readMedia]);
   const [blocked, setBlocked] = useState(false);
   const [stalled, setStalled] = useState(false);
   const playTimer = useRef<number | undefined>(undefined);
@@ -158,11 +93,6 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
   useEffect(() => {
     const element = host.current;
     if (!element || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) return;
-    setMode('connecting');
-    setPlaying(false);
-    setDraft(null);
-    setBlocked(false);
-    setStalled(false);
     let disposed = false;
     let observer: IntersectionObserver | undefined;
     let latestVisibility = 0;
@@ -178,7 +108,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     iframe.allowFullscreen = true;
     Object.assign(iframe.style, { display: 'block', border: '0', width: '100%', height: '100%' });
     const source = new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
-    const embedParams = new URLSearchParams({ enablejsapi: '1', controls: '0', playsinline: '1', origin: window.location.origin });
+    const embedParams = new URLSearchParams({ enablejsapi: '1', controls: '1', playsinline: '1', origin: window.location.origin });
     if (requestedOffset.current != null) embedParams.set('start', String(requestedOffset.current));
     source.search = embedParams.toString();
     iframe.src = source.href;
@@ -188,10 +118,12 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       if (!autoplay || disposed || autoplayTried || !current.current || document.visibilityState !== 'visible' || latestVisibility <= 0.5) return;
       autoplayTried = true;
       observer?.disconnect();
+      current.current.setVolume(100);
+      current.current.unMute();
       startPlayTimer();
       current.current.playVideo();
     };
-    if (typeof IntersectionObserver !== 'undefined') {
+    if (autoplay && typeof IntersectionObserver !== 'undefined') {
       observer = new IntersectionObserver(([entry]) => {
         latestVisibility = entry?.intersectionRatio ?? 0;
         attemptAutoplay();
@@ -207,10 +139,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       source.search = params.toString();
       iframe.src = source.href;
     }
-    const jump = (seconds: number) => {
-      current.current?.seekTo(seconds, true);
-      setMedia((previous) => ({ ...previous, time: Math.floor(seconds) }));
-    };
+    const jump = (seconds: number) => current.current?.seekTo(seconds, true);
     const jumpLive = () => {
       if (!current.current) return;
       autoplayTried = true;
@@ -240,16 +169,9 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       current.current = null;
       autoplayTried = true;
       observer?.disconnect();
-      if (queued === null && player) {
-        try {
-          const time = player.getCurrentTime();
-          if (Number.isFinite(time) && time > 0 && time <= 86400) requestedOffset.current = Math.floor(time);
-        } catch { /* Fall back to the last requested official offset. */ }
-      }
-      // Make the provider's own controls available rather than presenting inactive ARES controls.
-      setFallbackSource(queued === 'live');
-      setPlaying(false);
-      setMode('native');
+      // YouTube controls are present from first paint. Don't reload a viewer
+      // who already started playback merely because the API handshake failed.
+      if (queued !== null) setFallbackSource(queued === 'live');
     };
     void loadApi().then((youtube) => {
       if (disposed) return;
@@ -259,10 +181,6 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           if (disposed || fellBack) return;
           window.clearTimeout(handshake);
           current.current = target;
-          setMode('custom');
-          target.setVolume(100);
-          target.unMute();
-          readMedia();
           if (queued === 'live') jumpLive();
           else if (queued !== null) jump(queued);
           queued = null;
@@ -270,8 +188,6 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
         },
         onStateChange: ({ data }) => {
           if (disposed || !current.current) return;
-          if (data === 1 || data === 3 || data === 0 || data === 2 || data === 5 || data === -1) setPlaying(data === 1 || data === 3);
-          readMedia();
           if (data === 1) {
             autoplayTried = true;
             stopPlayTimer();
@@ -304,7 +220,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       document.removeEventListener('visibilitychange', attemptAutoplay);
       try { player?.destroy(); } finally { iframe.remove(); }
     };
-  }, [videoId, replay, autoplay, readMedia, startPlayTimer, stopPlayTimer]);
+  }, [videoId, replay, autoplay, startPlayTimer, stopPlayTimer]);
 
   useEffect(() => {
     const frame = host.current?.querySelector('iframe');
@@ -335,104 +251,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
   const showActions = showExternalLink || !!onReturn || !!onPopOut;
   return (
     <View style={styles.stream}>
-      <div ref={shell} data-testid="official-stream-surface" style={{
-        display: 'flex', flexDirection: 'column', minWidth: 0, borderRadius: 8, overflow: 'hidden', backgroundColor: '#111',
-      }}
-        onPointerEnter={(event) => { if (event.pointerType === 'touch') setTouch(true); else setPointing(true); }}
-        onPointerLeave={() => setPointing(false)}
-        onPointerDownCapture={(event) => {
-          pointerIntent.current = true;
-          setFocused(false);
-          if (event.pointerType === 'touch') setTouch(true);
-        }}
-        onPointerUpCapture={() => { pointerIntent.current = false; }}
-        onPointerCancelCapture={() => { pointerIntent.current = false; }}
-        onKeyDownCapture={(event) => {
-          pointerIntent.current = false;
-          if (event.target instanceof HTMLElement && event.target.closest('[data-testid="ares-video-controls"]')) setFocused(true);
-        }}
-        onFocusCapture={(event) => {
-          // A pointer click or the iframe's own focus must not pin ARES controls.
-          if (!pointerIntent.current && event.target instanceof HTMLElement && event.target.matches(':focus-visible') &&
-            event.target.closest('[data-testid="ares-video-controls"]')) setFocused(true);
-        }}
-        onBlurCapture={(event) => {
-          if (!(event.relatedTarget instanceof HTMLElement) || !event.relatedTarget.closest('[data-testid="ares-video-controls"]')) setFocused(false);
-        }}>
-        <div ref={host} style={{
-          width: '100%', minHeight: 200, maxHeight: fullscreen ? undefined : maxPlayerHeight,
-          aspectRatio: fullscreen ? undefined : '16 / 9', flex: fullscreen ? '1 1 auto' : '0 0 auto', backgroundColor: '#111',
-        }} />
-        {mode !== 'native' && <div data-testid="ares-video-controls" role="group" aria-label="Video controls" style={{
-          flexShrink: 0, boxSizing: 'border-box', height: 44, color: '#fff', backgroundColor: '#151515', padding: '0 5px',
-          opacity: mode === 'custom' && (pointing || focused || touch) ? 1 : 0,
-          pointerEvents: mode === 'custom' && (pointing || focused || touch) ? 'auto' : 'none',
-        }}>
-          <input type="range" aria-label="Video position" aria-valuetext={`${videoTimeLabel(draft ?? media.time)} of ${videoTimeLabel(media.duration)}`}
-            min={0} max={Math.max(1, media.duration)} step={1} value={Math.min(media.duration, draft ?? media.time)}
-            disabled={mode !== 'custom' || media.duration < 1}
-            onPointerDown={(event) => {
-              draggingSeek.current = true;
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-            }}
-            onChange={(event) => {
-              const time = Number(event.currentTarget.value);
-              if (draggingSeek.current) setDraft(time);
-              else playbackCommand.current?.(time);
-            }}
-            onPointerUp={(event) => {
-              if (draggingSeek.current) playbackCommand.current?.(Number(event.currentTarget.value));
-              draggingSeek.current = false;
-              setDraft(null);
-            }}
-            onPointerCancel={() => { draggingSeek.current = false; setDraft(null); }}
-            onBlur={() => { draggingSeek.current = false; setDraft(null); }}
-            style={{ display: 'block', width: '100%', height: 12, margin: 0, accentColor: '#ff0033', cursor: 'pointer' }} />
-          <div style={{ display: 'flex', height: 32, minWidth: 0, alignItems: 'center', gap: 1 }}>
-            <StreamButton icon={playing ? 'pause' : 'play'} label={playing ? 'Pause' : 'Play'} disabled={mode !== 'custom'}
-              onPress={() => {
-                const active = current.current;
-                if (!active) return;
-                if (playing) active.pauseVideo();
-                else { startPlayTimer(); active.playVideo(); }
-              }} />
-            <StreamButton icon={media.muted || media.volume === 0 ? 'volume-x' : 'volume-2'}
-              label={media.muted || media.volume === 0 ? 'Unmute' : 'Mute'} disabled={mode !== 'custom'}
-              onPress={() => {
-                const active = current.current;
-                if (!active) return;
-                if (media.muted || media.volume === 0) {
-                  if (media.volume === 0) active.setVolume(100);
-                  active.unMute();
-                  setMedia((previous) => ({ ...previous, volume: previous.volume || 100, muted: false }));
-                } else {
-                  active.mute();
-                  setMedia((previous) => ({ ...previous, muted: true }));
-                }
-              }} />
-            <input type="range" aria-label="Volume" min={0} max={100} step={1} value={media.muted ? 0 : media.volume} disabled={mode !== 'custom'}
-              onChange={(event) => {
-                const volume = Number(event.currentTarget.value);
-                if (!current.current || !Number.isFinite(volume)) return;
-                current.current.setVolume(volume);
-                if (volume > 0) current.current.unMute();
-                setMedia((previous) => ({ ...previous, volume, muted: false }));
-              }}
-              style={{ flex: '0 1 55px', minWidth: 21, height: 18, margin: '0 4px 0 0', accentColor: '#fff', cursor: 'pointer' }} />
-            <span style={{
-              minWidth: 0, flex: 1, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 11,
-              color: '#eee', fontVariantNumeric: 'tabular-nums',
-            }}>
-              {media.duration > 0 ? `${videoTimeLabel(draft ?? media.time)} / ${videoTimeLabel(media.duration)}` : '—'}
-            </span>
-            {canFullscreen && <StreamButton icon={fullscreen ? 'minimize' : 'maximize'} label={fullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-              disabled={mode !== 'custom'} onPress={() => {
-                if (document.fullscreenElement === shell.current) void document.exitFullscreen?.().catch(() => {});
-                else void shell.current?.requestFullscreen?.().catch(() => {});
-              }} />}
-          </div>
-        </div>}
-      </div>
+      <div ref={host} style={{ width: '100%', minHeight: 200, maxHeight: maxPlayerHeight, aspectRatio: '16 / 9', overflow: 'hidden', borderRadius: 8, backgroundColor: '#111' }} />
       {(showCaption || showActions) && <View style={styles.caption}>
         {showCaption && <Text style={[styles.note, { color: t.c.textMuted }]}>{matchLabel ?? (replay ? 'Event broadcast' : 'Official FIRST broadcast')}</Text>}
         {showActions && <View style={styles.controls}>
@@ -448,21 +267,10 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
         </View>}
       </View>}
       {stalled && !blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>
-        {showExternalLink ? 'The video hasn’t started. Press Play or open it on YouTube.' : 'The video hasn’t started. Press Play.'}
+        {showExternalLink ? 'The video hasn’t started. Try playing in the video, or open it on YouTube.' : 'The video hasn’t started. Press play in the video.'}
       </Text>}
-      {blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Press Play to start the video.</Text>}
+      {blocked && <Text accessibilityLiveRegion="polite" style={[styles.note, { color: t.c.textMuted }]}>Press play in the video to start.</Text>}
     </View>
-  );
-}
-
-function StreamButton({ icon, label, onPress, disabled }: {
-  icon: keyof typeof Feather.glyphMap; label: string; onPress: () => void; disabled: boolean;
-}) {
-  return (
-    <button type="button" title={label} aria-label={label} disabled={disabled} onClick={onPress} style={{
-      display: 'grid', placeItems: 'center', flex: '0 0 31px', width: 31, height: 32,
-      padding: 0, border: 0, borderRadius: 4, background: 'transparent', color: '#fff', cursor: 'pointer',
-    }}><Feather name={icon} size={17} color="#fff" aria-hidden /></button>
   );
 }
 

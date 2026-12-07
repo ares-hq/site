@@ -23,20 +23,20 @@ test('width is adjustable on mobile and desktop while a narrow viewport takes pr
   assert.equal(constrainFloatingWidth(420, { width: 260 }), 244);
 });
 
-test('docks to the closer horizontal edge with offset visual viewport and clamps vertical position', () => {
+test('docks a narrow tab to the closer side wall with offset visual viewport and clamps vertical position', () => {
   const viewport = { left: 30, top: 24, width: 390, height: 650 };
   assert.equal(nearestFloatingDockEdge({ left: 38, width: 290 }, viewport), 'left');
   assert.equal(nearestFloatingDockEdge({ left: 100, width: 310 }, viewport), 'right');
   assert.equal(nearestFloatingDockEdge({ left: 38, width: 374 }, viewport), 'right');
-  assert.deepEqual(dockedFloatingPoint('left', 400, 253, viewport), { left: 38, top: 400 });
-  assert.deepEqual(dockedFloatingPoint('right', 700, 253, viewport), { left: 188, top: 413 });
+  assert.deepEqual(dockedFloatingPoint('left', 400, viewport), { left: 30, top: 400 });
+  assert.deepEqual(dockedFloatingPoint('right', 700, viewport), { left: 374, top: 476 });
 });
 
-test('requires enough room for the paused banner or a visible expanded embed', () => {
+test('requires enough room for the vertical tab or a visible expanded embed', () => {
   assert.equal(canDockFloatingWatch({ width: 320, height: 720 }), true);
-  assert.equal(canDockFloatingWatch({ width: 239, height: 720 }), false);
-  assert.equal(canDockFloatingWatch({ width: 400, height: 64 }), true);
-  assert.equal(canDockFloatingWatch({ width: 400, height: 63 }), false);
+  assert.equal(canDockFloatingWatch({ width: 61, height: 720 }), false);
+  assert.equal(canDockFloatingWatch({ width: 400, height: 206 }), true);
+  assert.equal(canDockFloatingWatch({ width: 400, height: 205 }), false);
   assert.equal(canEmbedFloatingWatch({ width: 202, height: 320 }), true);
   assert.equal(canEmbedFloatingWatch({ width: 201, height: 400 }), false);
   assert.equal(canEmbedFloatingWatch({ width: 390, height: 200 }), false);
