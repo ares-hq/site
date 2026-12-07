@@ -128,13 +128,18 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
         {replay
           ? <ReplayScores year={year} event={result.event} clips={clips} />
           : <EventScores year={year} event={result.event} clips={clips} />}
-        {!replay && <Link
-          href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
-          onPress={onClose}
-          style={[styles.link, { color: t.c.accentText }]}
-        >
-          Open full Match Watch
-        </Link>}
+        {!replay && <View style={styles.watchLinks}>
+          <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
+            onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
+            Open full Match Watch
+          </Link>
+          {isWeb && (
+            <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code, view: 'multi' } }}
+              onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
+              <Feather name="grid" size={13} color={t.c.accentText} /> Multiview
+            </Link>
+          )}
+        </View>}
       </ScrollView>
     </View>
   );
@@ -309,5 +314,6 @@ const styles = StyleSheet.create({
   postedCell: { flex: 1.25, minWidth: 0 },
   posted: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] },
   scoreCell: { width: 33, textAlign: 'right', fontVariant: ['tabular-nums'] },
+  watchLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
   link: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', paddingVertical: 7 },
 });

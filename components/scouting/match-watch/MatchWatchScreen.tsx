@@ -58,7 +58,7 @@ export default function MatchWatchScreen() {
   const { width } = useWindowDimensions();
   const router = useRouter();
   const tab = useTabMatchWatch();
-  const params = useLocalSearchParams<{ year?: string; eventCode?: string }>();
+  const params = useLocalSearchParams<{ year?: string; eventCode?: string; view?: string }>();
   const linkedYear = Number(params.year) as SupportedYear;
   const linkedCode = validEventCode(params.eventCode);
   const startYear = SUPPORTED_YEARS.includes(linkedYear) ? linkedYear : DEFAULT_SEASON;
@@ -66,7 +66,7 @@ export default function MatchWatchScreen() {
   const [query, setQuery] = useState('');
   const [chooserOpen, setChooserOpen] = useState(!linkedCode);
   const [attempt, retry] = useState(0);
-  const [multiOpen, setMultiOpen] = useState(false);
+  const multiOpen = Platform.OS === 'web' && params.view === 'multi';
   const [index, setIndex] = useState<EventIndex | null>(null);
   const { year, code } = selection;
   const activeIndex = index?.year === year && index.attempt === attempt ? index : null;
@@ -133,29 +133,36 @@ export default function MatchWatchScreen() {
   const showChooser = chooserOpen || (!!activeIndex && !selected);
   const twoColumns = showChooser && !!selected && width >= 1050;
   const viewingWatched = selected && tab.state?.target.key === watchKey(year, selected.code);
+  const currentInMultiview = selected ? candidates.find((stream) => stream.code === selected.code) : undefined;
+  const switchWatchMode = () => router.setParams({
+    view: multiOpen ? undefined : 'multi',
+    ...(code ? { year: String(year), eventCode: code } : {}),
+  });
 
   return (
     <View style={styles.page}>
       <Stack.Screen options={{ title: 'Match Watch' }} />
       <PageHeader
         title="Match Watch"
-        subtitle={multiOpen ? "Watch up to four official FTC broadcasts." : "Official FTC results, newest first."}
+        subtitle={multiOpen ? 'Watch up to four official FTC broadcasts.' : 'Official FTC results, newest first.'}
         right={
           <View style={styles.watchModeActions}>
             {selected && !multiOpen && (
               <WatchButton label={showChooser ? 'Hide events' : 'Change event'} icon="search" onPress={() => setChooserOpen((open) => !open)} />
             )}
             {Platform.OS === 'web' && (
-              <WatchButton label={multiOpen ? 'Single-event watch' : 'Multi-stream'} icon={multiOpen ? 'list' : 'grid'}
-                onPress={() => setMultiOpen((open) => !open)} />
+              <WatchButton label={multiOpen ? 'Single-event watch' : 'Multiview'} icon={multiOpen ? 'list' : 'grid'}
+                onPress={switchWatchMode} />
             )}
           </View>
         }
       />
       {multiOpen && (
-        <Suspense fallback={<Loading label="Loading multi-stream…" />}>
-          <MultiEventWatch key={year} candidates={candidates} year={year}
-            loading={!activeIndex} failed={activeIndex?.events === null} />
+        <Suspense fallback={<Loading label="Loading Multiview…" />}>
+          <MultiEventWatch key={`${year}:${code ?? ''}`} candidates={candidates} year={year}
+            initialChoice={currentInMultiview}
+            unavailableEvent={selected && !currentInMultiview ? selected.name : undefined}
+            loading={!activeIndex} failed={activeIndex?.events === null} onRetry={() => retry((n) => n + 1)} />
         </Suspense>
       )}
       {tab.state && !viewingWatched && (

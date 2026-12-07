@@ -22,6 +22,7 @@ import {
     Text,
     TextInput,
     TouchableOpacity,
+    useWindowDimensions,
     View
 } from 'react-native';
 import Down from '../../assets/icons/caret-down.svg';
@@ -78,6 +79,8 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     const t = useTheme();
     const { setPageTitleInfo } = usePageTitleContext();
     const router = useRouter();
+    const { width } = useWindowDimensions();
+    const compact = width <= 520;
 
     // State
     const [view, setView, viewReady] = useTabViewState(`event-list:${pageTitle}`, initialEventView,
@@ -267,11 +270,13 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
 
                 {(
                     <TableShell
+                        style={compact && styles.compactShell}
                         controls={
                             <>
                                 <View
                                     style={[
                                         tableStyles.filterInput,
+                                        compact && styles.compactSearch,
                                         webTransition('border-color'),
                                         { backgroundColor: t.c.field, borderColor: searchFocused ? t.c.accent : t.c.border },
                                     ]}
@@ -294,13 +299,13 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                     )}
                                 </View>
                                 {locationFilters && (
-                                    <View style={styles.locationPickers}>
+                                    <View style={[styles.locationPickers, compact && styles.compactPickers]}>
                                         <Picker
                                             accessibilityLabel="Country"
                                             selectedValue={country}
                                             enabled={!showLoading && !error && countries.length > 0}
                                             onValueChange={(value) => changeView({ country: value, region: '', page: 0 })}
-                                            style={[styles.picker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
+                                            style={[styles.picker, compact && styles.compactPicker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
                                         >
                                             <Picker.Item label="All countries" value="" />
                                             {countries.map(({ value, label }) => <Picker.Item key={value} value={value} label={label} />)}
@@ -310,7 +315,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                             selectedValue={region}
                                             enabled={!showLoading && !error && regions.length > 0}
                                             onValueChange={(value) => changeView({ region: value, page: 0 })}
-                                            style={[styles.picker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
+                                            style={[styles.picker, compact && styles.compactPicker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
                                         >
                                             <Picker.Item label="All regions" value="" />
                                             {regions.map(({ value, label }) => <Picker.Item key={value} value={value} label={label} />)}
@@ -326,7 +331,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
                                     {monthDropdownVisible && (
-                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, right: 0, width: 150 }]}>
+                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, left: compact ? 0 : undefined, right: compact ? undefined : 0, width: 150 }]}>
                                             <ScrollView style={{ maxHeight: 260 }}>
                                                 {MONTHS.map(m => (
                                                     <TouchableOpacity key={m} accessibilityRole="button" accessibilityState={{ selected: selectedMonth === m }} aria-pressed={selectedMonth === m} style={styles.menuItem} onPress={() => { changeView({ selectedMonth: m, page: 0 }); setMonthDropdownVisible(false); }}>
@@ -347,7 +352,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
                                     {statusDropdownVisible && (
-                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, right: 0, width: 160 }]}>
+                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, left: compact ? 0 : undefined, right: compact ? undefined : 0, width: 160 }]}>
                                             {ALL_STATUSES.map(s => (
                                                 <TouchableOpacity key={s} accessibilityRole="checkbox" accessibilityState={{ checked: statusFilters.includes(s) }} aria-checked={statusFilters.includes(s)} style={styles.menuItem} onPress={() => {
                                                     const next = statusFilters.includes(s) ? statusFilters.filter(v => v !== s) : [...statusFilters, s];
@@ -382,15 +387,17 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                     >
                         <TableHead>
                             <HeadCell label="Event" flex={2.6} sortable active={eventSort === 'name'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('name')} />
-                            <HeadCell label="Status" flex={1} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
-                            <HeadCell label="Location" flex={1.6} align="right" />
-                            <HeadCell label="Date" flex={0.9} align="right" sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
+                            <HeadCell label="Status" flex={1} width={compact ? 81 : undefined} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
+                            {!compact && <HeadCell label="Location" flex={1.6} align="right" />}
+                            <HeadCell label="Date" flex={0.9} width={compact ? 55 : undefined} align="right" sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
                         </TableHead>
 
                         {error ? (
                             <ErrorState error={error} onRetry={() => void fetchEvents(selectedYear, true)} />
                         ) : showLoading ? (
-                            <TableSkeleton label="Loading events" columns={[
+                            <TableSkeleton label="Loading events" columns={compact ? [
+                                { flex: 1.7, secondary: true }, { flex: 1 }, { flex: 0.7, align: 'right' },
+                            ] : [
                                 { flex: 2.6, secondary: true }, { flex: 1 },
                                 { flex: 1.6, align: 'right' }, { flex: 0.9, align: 'right' },
                             ]} />
@@ -408,19 +415,19 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         onPress={() => router.push(`/analytics/events/${event.eventCode}?year=${selectedYear}` as any)}
                                     >
                                         <CellView flex={2.6} style={{ minWidth: 0 }}>
-                                            <View style={{ flex: 1, minWidth: 0 }}>
-                                                <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={1}>{event.name}</Text>
-                                                <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={1}>{event.eventCode}</Text>
+                                            <View style={[styles.eventCell, compact && styles.compactEventCell]}>
+                                                <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
+                                                <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>{compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}</Text>
                                             </View>
                                         </CellView>
-                                        <CellView flex={1}>
-                                            <View style={[styles.evStatus, { borderColor: STATUS_COLOR[status] }]}>
-                                                <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />
+                                        <CellView flex={1} width={compact ? 81 : undefined}>
+                                            <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
+                                                {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
                                                 <Text style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
                                             </View>
                                         </CellView>
-                                        <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>
-                                        <Cell flex={0.9} align="right" tone="faint" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+                                        {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
+                                        <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
                                     </TableRow>
                                 );
                             })}
@@ -493,6 +500,13 @@ const styles = StyleSheet.create({
     pageBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6 },
     menu: { position: 'absolute', top: 42, borderWidth: 1, borderRadius: 12, zIndex: 30, paddingVertical: 4, minWidth: 150 },
     menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 9 },
+    compactShell: { padding: 8 },
+    compactSearch: { flexBasis: '100%', minWidth: 0 },
+    compactPickers: { width: '100%', flexWrap: 'nowrap' },
+    compactPicker: { flex: 1, minWidth: 0, maxWidth: undefined },
+    eventCell: { flex: 1, minWidth: 0 },
+    compactEventCell: { paddingVertical: 8, gap: 2 },
+    compactStatus: { paddingHorizontal: 5 },
     locationPickers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexShrink: 1, minWidth: 0 },
     picker: { flexShrink: 1, minWidth: 115, maxWidth: 174, height: 38, borderRadius: 9, borderWidth: 1, paddingHorizontal: 8, fontSize: 13 },
     evName: { fontSize: 13.5, fontWeight: '600', textAlign: 'left', writingDirection: 'ltr' },

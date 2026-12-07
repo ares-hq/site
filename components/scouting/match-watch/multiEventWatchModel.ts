@@ -8,6 +8,13 @@ export function addEventStream(current: StreamChoice[], event: StreamChoice) {
   return [...current, event];
 }
 
+export function replaceEventStream(current: StreamChoice[], oldCode: string, event: StreamChoice) {
+  const index = current.findIndex((item) => item.code === oldCode);
+  if (index < 0 || event.code === oldCode || !isDirectVideoId(event.videoId) ||
+      current.some((item, i) => i !== index && (item.code === event.code || item.videoId === event.videoId))) return current;
+  return current.map((item, i) => i === index ? event : item);
+}
+
 export type StreamAudioPlayer = { mute(): void; unMute(): void; pauseVideo(): void };
 
 export function createStreamAudio() {

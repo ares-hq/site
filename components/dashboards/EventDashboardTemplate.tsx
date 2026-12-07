@@ -63,6 +63,7 @@ function alliancesOf(m: MatchInfo) {
 export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonYear?: SupportedYear }) => {
   const t = useTheme();
   const { width: winW } = useWindowDimensions();
+  const compactRank = winW <= 520;
   const wideCols = winW > 760; // room for per-phase OPR columns
   const showAvg = winW > 560;
   const params = useLocalSearchParams();
@@ -363,6 +364,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
       {resultStatus === 'posted' && <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
         <TableShell
+          style={compactRank && styles.compactRanks}
           footer={
             sortedRows.length > 0 ? (
               <View style={[styles.tableFooter, { borderTopColor: t.c.border }]}>
@@ -374,10 +376,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           }
         >
           <TableHead>
-            <HeadCell label="#" width={40} align="right" />
+            {!compactRank && <HeadCell label="#" width={40} align="right" />}
             <HeadCell label="Team" flex={1.7} />
-            <HeadCell label="OPR" width={58} align="right" sortable active={sortKey === 'opr'} onPress={() => setSortKey('opr')} />
-            {wideCols ? (
+            <HeadCell label="OPR" width={compactRank ? 54 : 58} align="right" sortable active={sortKey === 'opr'} onPress={() => setSortKey('opr')} />
+            {!compactRank && (wideCols ? (
               <>
                 <HeadCell label="Auto" width={54} align="right" sortable active={sortKey === 'auto'} onPress={() => setSortKey('auto')} />
                 <HeadCell label="Tele" width={54} align="right" sortable active={sortKey === 'tele'} onPress={() => setSortKey('tele')} />
@@ -385,8 +387,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
               </>
             ) : (
               <HeadCell label="A / T / E" width={110} align="right" />
-            )}
-            <HeadCell label="W-L" width={54} align="right" sortable active={sortKey === 'wins'} onPress={() => setSortKey('wins')} />
+            ))}
+            <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={sortKey === 'wins'} onPress={() => setSortKey('wins')} />
             {showAvg && (
               <HeadCell label="Avg" width={52} align="right" sortable active={sortKey === 'avg'} onPress={() => setSortKey('avg')} />
             )}
@@ -402,13 +404,30 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 last={i === sortedRows.length - 1}
                 onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
               >
-                <Cell width={40} align="right" numeric tone="faint">{i + 1}</Cell>
+                {!compactRank && <Cell width={40} align="right" numeric tone="faint">{i + 1}</Cell>}
                 <CellView flex={1.7}>
-                  <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
-                  <Text style={[styles.rankTeamName, { color: t.c.textMuted }]} numberOfLines={1}>{r.teamName}</Text>
+                  {compactRank ? (
+                    <View style={styles.compactRankTeam}>
+                      <View style={styles.compactRankHeading}>
+                        <Text style={[t.font.caption, { color: t.c.textMuted }]}>{i + 1}.</Text>
+                        <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
+                      </View>
+                      <Text style={[styles.rankTeamName, { color: t.c.text }]} numberOfLines={2}>{r.teamName}</Text>
+                      <View style={styles.compactPhaseRow}>
+                        {([['Auto', r.auto], ['Tele', r.tele], ['End', r.endgame]] as const).map(([phaseLabel, value]) => (
+                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {value.toFixed(0)}</Text>
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <>
+                      <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
+                      <Text style={[styles.rankTeamName, { color: t.c.textMuted }]} numberOfLines={1}>{r.teamName}</Text>
+                    </>
+                  )}
                 </CellView>
-                <Cell width={58} align="right" numeric>{r.opr.toFixed(1)}</Cell>
-                {wideCols ? (
+                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.opr.toFixed(1)}</Cell>
+                {!compactRank && (wideCols ? (
                   <>
                     <Cell width={54} align="right" numeric tone="muted">{r.auto.toFixed(1)}</Cell>
                     <Cell width={54} align="right" numeric tone="muted">{r.tele.toFixed(1)}</Cell>
@@ -418,8 +437,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                   <Cell width={110} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
                     {r.auto.toFixed(0)} / {r.tele.toFixed(0)} / {r.endgame.toFixed(0)}
                   </Cell>
-                )}
-                <Cell width={54} align="right" numeric tone="muted">{r.wins}-{r.losses}</Cell>
+                ))}
+                <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.wins}-{r.losses}</Cell>
                 {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.avg.toFixed(1)}</Cell>}
               </TableRow>
             ))
@@ -564,6 +583,11 @@ const styles = StyleSheet.create({
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
+  compactRanks: { padding: 8 },
+  compactRankTeam: { flex: 1, minWidth: 0, paddingVertical: 7, gap: 2 },
+  compactRankHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  compactPhaseRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
+  compactPhase: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rankTeamName: { fontSize: 11.5, flexShrink: 1 },
   errorWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 10 },

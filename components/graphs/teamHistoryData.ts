@@ -52,13 +52,27 @@ export function historyPlot(rows:HistoryRow[], metric:HistoryMetric, width:numbe
     return metric==='rank' ? top+(bottom-top)*relative : bottom-(bottom-top)*relative;
   };
   const data=rows.map((row,i)=>({year:row.year,value:row[metric],x:xAt(i),y:row[metric]===null ? null : yAt(row[metric]!) }));
-  const lines:string[]=[];
-  let segment:string[]=[];
-  for (const point of data) {
-    if (point.y!==null) segment.push(point.x+','+point.y);
-    else { if(segment.length>1) lines.push(segment.join(' ')); segment=[]; }
+  const observedPoints=data.flatMap(point => point.y===null || point.value===null ? [] : [{...point,y:point.y,value:point.value}]);
+  const lines:string[]=[], bridges:string[]=[], fills:string[]=[];
+  const coordinate = ({x,y}:{x:number;y:number})=>`${x},${y}`;
+  let segment: typeof observedPoints=[];
+  const finishSegment=()=>{
+    if (segment.length>1) {
+      const line=segment.map(coordinate).join(' ');
+      lines.push(line);
+      fills.push(`${segment[0].x},${bottom} ${line} ${segment[segment.length-1].x},${bottom}`);
+    }
+    segment=[];
+  };
+  for (const point of observedPoints) {
+    const previous=segment[segment.length-1];
+    if (previous && point.year-previous.year>1) {
+      bridges.push(`${coordinate(previous)} ${coordinate(point)}`);
+      finishSegment();
+    }
+    segment.push(point);
   }
-  if (segment.length>1) lines.push(segment.join(' '));
-  return {data,lines,top,bottom,left,right,zero:metric==='opr' && min<0 && max>0 ? yAt(0) : null,
+  finishSegment();
+  return {data,observedPoints,lines,bridges,fills,top,bottom,left,right,zero:metric==='opr' && min<0 && max>0 ? yAt(0) : null,
     topValue:metric==='rank'?min:max,bottomValue:metric==='rank'?max:min,hasData:observed.length>0};
 }

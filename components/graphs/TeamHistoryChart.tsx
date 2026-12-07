@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, Line, LinearGradient, Polygon, Polyline, Stop, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '@/components/shared/theme';
 import { Card, SectionHeader } from '@/components/shared/ui';
 import { Cell, HeadCell, TableHead, TableRow, TableShell } from '@/components/shared/Table';
@@ -22,27 +22,61 @@ const CHART_FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Ari
 function Sparkline({rows,metric,width,years}:{rows:HistoryRow[];metric:HistoryMetric;width:number;years?:boolean}) {
   const t=useTheme();
   const p=historyPlot(rows,metric,width,HEIGHT);
+  const gradientId=`season-fill-${useId().replace(/[^a-z0-9_-]/gi,'')}`;
+  const [activeYear,setActiveYear]=useState<number|null>(null);
+  const active=p.observedPoints.find(point=>point.year===activeYear);
+  const title=metric === 'opr' ? 'OPR' : 'Season rank';
+  const tipWidth=Math.min(width,116);
+  const tipLeft= active ? Math.max(0,Math.min(width-tipWidth,active.x+12<=width-tipWidth ? active.x+12 : active.x-tipWidth-12)) : 0;
   const step=Math.max(1,Math.ceil(rows.length/Math.max(2,Math.floor(width/41))));
   return <View>
     <View style={styles.metricHeader}>
-      <Text style={[t.font.bodyStrong,{color:t.c.text}]}>{metric === 'opr' ? 'OPR' : 'Season rank'}</Text>
+      <Text style={[t.font.bodyStrong,{color:t.c.text}]}>{title}</Text>
       {metric === 'rank' && p.hasData && <Text style={[t.font.caption,{color:t.c.textMuted}]}>#1 is best</Text>}
       {!p.hasData && <Text style={[t.font.caption,{color:t.c.textMuted}]}>Not reported</Text>}
     </View>
+    <View style={styles.plotSurface} testID={`season-history-${metric}`}>
     <Svg width="100%" height={HEIGHT+(years?15:0)} viewBox={`0 0 ${width} ${HEIGHT+(years?15:0)}`}
       accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+      <Defs>
+        <LinearGradient id={gradientId} x1="0%" x2="0%" y1="0%" y2="100%">
+          <Stop offset="0%" stopColor={t.c.accent} stopOpacity={0.22} />
+          <Stop offset="100%" stopColor={t.c.accent} stopOpacity={0} />
+        </LinearGradient>
+      </Defs>
       {p.hasData && <>
+        {p.fills.map((points,i)=><Polygon key={i} points={points} fill={`url(#${gradientId})`} />)}
         <Line x1={p.left} x2={width-p.right} y1={p.top} y2={p.top} stroke={t.c.border} />
         <Line x1={p.left} x2={width-p.right} y1={p.bottom} y2={p.bottom} stroke={t.c.border} />
         {p.zero !== null && <Line x1={p.left} x2={width-p.right} y1={p.zero} y2={p.zero} stroke={t.c.border} strokeDasharray="3 3" />}
         <SvgText x={p.left-5} y={p.top+3} textAnchor="end" fill={t.c.textMuted} fontSize={10} fontFamily={CHART_FONT}>{format(p.topValue,metric)}</SvgText>
         <SvgText x={p.left-5} y={p.bottom+3} textAnchor="end" fill={t.c.textMuted} fontSize={10} fontFamily={CHART_FONT}>{format(p.bottomValue,metric)}</SvgText>
+        {active && <Line x1={active.x} x2={active.x} y1={p.top} y2={p.bottom} stroke={t.c.borderStrong} strokeDasharray="3 3" />}
         {p.lines.map((points,i)=><Polyline key={i} points={points} fill="none" stroke={t.c.accent} strokeWidth={1.75} />)}
-        {p.data.map(({year,x,y})=>y === null ? null : <Circle key={year} cx={x} cy={y} r={3} fill={t.c.accent} />)}
+        {p.bridges.map((points,i)=><Polyline key={i} points={points} fill="none" stroke={t.c.accent} strokeOpacity={0.72} strokeWidth={1.75} strokeDasharray="4 3" />)}
+        {p.observedPoints.map(({year,x,y})=><Circle key={year} cx={x} cy={y} r={active?.year===year?4.5:3} fill={t.c.accent} />)}
       </>}
       {years && p.data.map(({year,x},i)=>(i%step === 0 || (i === rows.length-1 && i%step > step/2)) &&
         <SvgText key={year} x={x} y={HEIGHT+8} textAnchor="middle" fill={t.c.textMuted} fontSize={10} fontFamily={CHART_FONT}>{String(year)}</SvgText>)}
     </Svg>
+    {p.observedPoints.map((point,index)=>{
+      const prev=p.observedPoints[index-1], next=p.observedPoints[index+1];
+      const left=prev ? (prev.x+point.x)/2 : Math.max(0,Math.min(p.left-9,point.x-18));
+      const right=next ? (point.x+next.x)/2 : Math.min(width,Math.max(width-p.right+8,point.x+18));
+      const value=`${title} ${format(point.value,metric)}`;
+      const clear=()=>setActiveYear(current=>current===point.year?null:current);
+      return <Pressable key={point.year} accessibilityRole="button" accessibilityLabel={`${seasonLabel(point.year)}, ${value}`}
+        onHoverIn={()=>setActiveYear(point.year)} onHoverOut={clear} onFocus={()=>setActiveYear(point.year)} onBlur={clear}
+        onPress={()=>setActiveYear(point.year)}
+        style={[styles.pointHit,{left:`${left/width*100}%`,width:`${(right-left)/width*100}%`,top:p.top-4,height:p.bottom-p.top+8}]} />;
+    })}
+    {active && <View aria-hidden pointerEvents="none" testID="season-history-hover"
+      style={[styles.hoverTip,{left:tipLeft,width:tipWidth,top:Math.max(0,Math.min(HEIGHT-40,active.y-15)),
+        borderColor:t.c.border,backgroundColor:t.c.raised}]}>
+      <Text style={[t.font.caption,{color:t.c.text,fontWeight:'600'}]}>{seasonLabel(active.year)}</Text>
+      <Text style={[t.font.micro,{color:t.c.textMuted}]}>{title} {format(active.value,metric)}</Text>
+    </View>}
+    </View>
   </View>;
 }
 
@@ -76,8 +110,8 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
         const current=Math.floor(nativeEvent.layout.width);
         if(current>80) setWidth(current);
       }}>
-        <View style={wide && styles.metric}><Sparkline rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
-        <View style={wide && styles.metric}><Sparkline rows={rows} metric="rank" width={plotWidth} years /></View>
+        <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
+        <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="rank" width={plotWidth} years /></View>
       </View>
     </Card>}
     {detailsOpen && rows.length > 0 && <Modal transparent visible onRequestClose={()=>setDetailsOpen(false)} accessibilityLabel={`${activeLabel} season values`}>
@@ -121,6 +155,9 @@ const styles=StyleSheet.create({
   plots:{gap:12,marginTop:12},
   plotsWide:{flexDirection:'row',gap:24},
   metric:{flexGrow:1,flexBasis:0,minWidth:0},
+  plotSurface:{position:'relative'},
+  pointHit:{position:'absolute'},
+  hoverTip:{position:'absolute',zIndex:1,borderWidth:1,borderRadius:6,paddingHorizontal:7,paddingVertical:4},
   metricHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
   valuesToggle:{flexDirection:'row',alignItems:'center',gap:3,minHeight:30,paddingHorizontal:4},
   close:{minHeight:34,minWidth:34,alignItems:'center',justifyContent:'center'},

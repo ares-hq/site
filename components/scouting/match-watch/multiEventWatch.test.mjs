@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 const source = await readFile(new URL('./multiEventWatchModel.ts', import.meta.url), 'utf8');
-const { addEventStream, createStreamAudio, MAX_EVENT_STREAMS } = await import(
+const { addEventStream, replaceEventStream, createStreamAudio, MAX_EVENT_STREAMS } = await import(
   `data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
   }).outputText).toString('base64')}`
@@ -46,4 +46,14 @@ test('players register muted, switch with mute-before-unmute, and can all mute o
   unloadOne();
   audio.pauseAll();
   assert.equal(calls.at(-1), 'pause two');
+});
+
+test('replacing a full tile keeps the slot order and rejects duplicates', () => {
+  const current = [event(1), event(2), event(3), event(4)];
+  assert.equal(replaceEventStream(current, 'missing', event(5)), current);
+  assert.equal(replaceEventStream(current, 'E1', event(2)), current);
+  assert.equal(replaceEventStream(current, 'E1', { ...event(5), videoId: event(2).videoId }), current);
+  const updated = replaceEventStream(current, 'E2', event(5));
+  assert.deepEqual(updated.map((item) => item.code), ['E1', 'E5', 'E3', 'E4']);
+  assert.equal(updated[3], current[3]);
 });

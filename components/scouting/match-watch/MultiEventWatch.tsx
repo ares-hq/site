@@ -3,32 +3,64 @@ import { Card } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { addEventStream, createStreamAudio, isDirectVideoId, MAX_EVENT_STREAMS, type StreamChoice } from './multiEventWatchModel';
+import { addEventStream, createStreamAudio, isDirectVideoId, MAX_EVENT_STREAMS, replaceEventStream, type StreamChoice } from './multiEventWatchModel';
 import { loadMultiEventYouTube, type MultiPlayer } from './multiEventYouTube';
 
 type StreamAudio = ReturnType<typeof createStreamAudio>;
 type Status = 'idle' | 'loading' | 'ready' | 'playing' | 'blocked' | 'error';
 
-export default function MultiEventWatch({ candidates, year, loading, failed }: {
+type Editing = { kind: 'add' } | { kind: 'replace'; code: string };
+
+export default function MultiEventWatch({ candidates, year, initialChoice, unavailableEvent, loading, failed, onRetry }: {
   candidates: StreamChoice[];
   year: number;
+  initialChoice?: StreamChoice;
+  unavailableEvent?: string;
   loading: boolean;
   failed: boolean;
+  onRetry(): void;
 }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
-  const [choices, setChoices] = useState<StreamChoice[]>([]);
+  const [choices, setChoices] = useState<StreamChoice[]>(() => initialChoice ? addEventStream([], initialChoice) : []);
+  const addedInitial = useRef(Boolean(initialChoice));
+  const chooser = useRef<View>(null);
+  const [editing, setEditing] = useState<Editing | null>(null);
   const [query, search] = useState('');
   const [audible, setAudible] = useState<string | null>(null);
   const audio = useMemo(createStreamAudio, []);
+  useEffect(() => {
+    if (!initialChoice || addedInitial.current) return;
+    addedInitial.current = true;
+    setChoices((current) => addEventStream(current, initialChoice));
+  }, [initialChoice]);
   const full = choices.length >= MAX_EVENT_STREAMS;
+  const choosing = editing !== null || choices.length === 0;
+  const replacing = editing?.kind === 'replace' ? choices.find((item) => item.code === editing.code) : undefined;
   const suggestions = useMemo(() => {
+    if (!choosing) return [];
     const terms = query.trim().toLowerCase().split(/\s+/);
     return candidates.filter((candidate) =>
       !choices.some((selected) => selected.code === candidate.code || selected.videoId === candidate.videoId) &&
       terms.every((term) => `${candidate.name} ${candidate.code} ${candidate.locality}`.toLowerCase().includes(term)),
-    ).slice(0, 6);
-  }, [candidates, choices, query]);
+    ).slice(0, query.trim() ? 7 : 4);
+  }, [candidates, choices, choosing, query]);
+  const beginEditing = (target: Editing | null) => {
+    search('');
+    setEditing(target);
+    if (target?.kind === 'replace') {
+      window.requestAnimationFrame(() => (chooser.current as unknown as HTMLElement | null)?.scrollIntoView({ block: 'nearest' }));
+    }
+  };
+  const selectStream = (suggestion: StreamChoice) => {
+    if (replacing) {
+      setChoices((current) => replaceEventStream(current, replacing.code, suggestion));
+      setAudible((current) => current === replacing.code ? null : current);
+    } else {
+      setChoices((current) => addEventStream(current, suggestion));
+    }
+    beginEditing(null);
+  };
   useEffect(() => {
     const pauseHidden = () => {
       if (document.visibilityState === 'hidden') audio.pauseAll();
@@ -39,33 +71,59 @@ export default function MultiEventWatch({ candidates, year, loading, failed }: {
 
   return (
     <View style={styles.workspace}>
-      <Card style={styles.chooser}>
+      <View ref={chooser}>
+        <Card style={styles.chooser}>
         <View style={styles.bar}>
-          <Text style={[t.font.h3, { color: t.c.text }]}>Multi-stream</Text>
-          <Text style={[t.font.small, { color: t.c.textMuted }]}>{choices.length}/{MAX_EVENT_STREAMS} streams · {year} season</Text>
+          <View style={styles.name}>
+            <Text style={[t.font.h3, { color: t.c.text }]}>Multiview</Text>
+            <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>
+              {choices.length}/{MAX_EVENT_STREAMS} streams · {year} season
+            </Text>
+          </View>
+          {choices.length > 0 && (choosing ? (
+            <TileButton label="Done" accessibilityLabel="Close stream chooser" onPress={() => beginEditing(null)} />
+          ) : !full && (
+            <TileButton label="+ Add stream" accessibilityLabel="Add a stream" onPress={() => beginEditing({ kind: 'add' })} />
+          ))}
         </View>
-        <Text style={[t.font.small, { color: t.c.textMuted }]}>Add official broadcasts, then load and play each one. Only one stream can use audio at a time.</Text>
-        {!full && (
+        {unavailableEvent && choices.length === 0 && (
+          <Text style={[t.font.small, { color: t.c.textMuted }]}>
+            FIRST hasn’t listed a supported broadcast for {unavailableEvent}. You can pick another event below.
+          </Text>
+        )}
+        {choices.length === 0 && !unavailableEvent && (
+          <Text style={[t.font.small, { color: t.c.textMuted }]}>Choose up to four broadcasts. Each starts muted only after you press Play.</Text>
+        )}
+        {choosing && !loading && !failed && (
           <>
+            {replacing && (
+              <Text style={[t.font.bodyStrong, { color: t.c.text }]}>Replace {replacing.name}</Text>
+            )}
             <TextInput value={query} onChangeText={search} accessibilityLabel="Search events with official broadcasts"
-              placeholder="Search events with broadcasts" placeholderTextColor={t.c.textMuted} autoCorrect={false}
+              onSubmitEditing={() => { if (suggestions.length === 1) selectStream(suggestions[0]); }}
+              placeholder="Find by name, city or event code" placeholderTextColor={t.c.textMuted} autoCorrect={false}
               style={[styles.input, t.font.small, { borderColor: t.c.border, backgroundColor: t.c.field, color: t.c.text }]} />
             {suggestions.length > 0 ? suggestions.map((suggestion) => (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Add stream for ${suggestion.name}`}
-                key={suggestion.code} onPress={() => { setChoices((current) => addEventStream(current, suggestion)); search(''); }}
+              <Pressable accessibilityRole="button"
+                accessibilityLabel={replacing ? `Replace with ${suggestion.name}` : `Add stream for ${suggestion.name}`}
+                key={suggestion.code} onPress={() => selectStream(suggestion)}
                 style={({ pressed }) => [styles.suggestion, { borderColor: t.c.border, backgroundColor: pressed ? t.c.surfaceHover : t.c.bgSubtle }]}>
                 <Text style={[t.font.small, { color: t.c.text, flex: 1 }]}>{suggestion.name} · {suggestion.code}</Text>
-                <Feather name="plus" size={16} color={t.c.accentText} />
+                <Feather name={replacing ? 'repeat' : 'plus'} size={16} color={t.c.accentText} />
               </Pressable>
             )) : (
               <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>
-                {loading ? 'Loading events…' : failed ? 'The event list couldn’t load. Return to single-event watch to retry.'
-                  : query.trim() ? 'No matches with an available official broadcast.' : 'No other official broadcasts are listed for this season.'}
+                {query.trim() ? 'No matches with an available official broadcast.' : 'No other official broadcasts are listed for this season.'}
               </Text>
             )}
           </>
         )}
-      </Card>
+        {choosing && loading && <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Loading events…</Text>}
+        {choosing && failed && (
+          <TileButton label="Retry event list" accessibilityLabel="Retry loading the official event list" onPress={onRetry} />
+        )}
+        </Card>
+      </View>
       {choices.length > 0 && (
         <View style={[styles.grid, width >= 950 && styles.wideGrid]}>
           {choices.map((choice) => (
@@ -73,7 +131,9 @@ export default function MultiEventWatch({ candidates, year, loading, failed }: {
               <StreamTile choice={choice} audio={audio} audible={audible === choice.code}
                 onAudio={() => setAudible(audio.select(choice.code))}
                 onInactive={() => setAudible((current) => current === choice.code ? null : current)}
+                onReplace={() => beginEditing({ kind: 'replace', code: choice.code })}
                 onRemove={() => {
+                  if (editing?.kind === 'replace' && editing.code === choice.code) beginEditing(null);
                   setAudible((current) => current === choice.code ? null : current);
                   setChoices((current) => current.filter((item) => item.code !== choice.code));
                 }} />
@@ -85,9 +145,9 @@ export default function MultiEventWatch({ candidates, year, loading, failed }: {
   );
 }
 
-function StreamTile({ choice, audio, audible, onAudio, onInactive, onRemove }: {
+function StreamTile({ choice, audio, audible, onAudio, onInactive, onReplace, onRemove }: {
   choice: StreamChoice; audio: StreamAudio; audible: boolean;
-  onAudio(): void; onInactive(): void; onRemove(): void;
+  onAudio(): void; onInactive(): void; onReplace(): void; onRemove(): void;
 }) {
   const t = useTheme();
   const [status, setStatus] = useState<Status>('idle');
@@ -197,6 +257,7 @@ function StreamTile({ choice, audio, audible, onAudio, onInactive, onRemove }: {
         )}
         <TileButton label="YouTube ↗" accessibilityLabel={`Watch ${name} on YouTube`}
           onPress={() => { void Linking.openURL(`https://www.youtube.com/watch?v=${videoId}`).catch(() => {}); }} />
+        <TileButton label="Change event" accessibilityLabel={`Change event for ${name}`} onPress={onReplace} />
       </View>
     </Card>
   );
