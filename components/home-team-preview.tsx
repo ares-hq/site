@@ -45,7 +45,6 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
   const section = useRef<View>(null)
   const [near, setNear] = useState(false)
   const [teamText, setTeamText] = useState('')
-  const [favorite, setFavorite] = useState<Selection | null>(null)
   const [queuedTeam, setQueuedTeam] = useState<number | null>(null)
   const [year, setYear] = useState<SupportedYear>(DEFAULT_SEASON)
   const cache = useRef(new Map<string, { state: State; until: number }>())
@@ -56,14 +55,11 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
   const cacheKey = team === null ? null : `${year}:${team}`
   const key = cacheKey === null ? null : `${cacheKey}:${attempt}`
   const state: State = result && result.key === key ? result.state : { kind: 'pending' }
-  const pinned = favorite !== null && favorite.team === team
-  const canPin = team !== null && (pinned || state.kind === 'ready' || state.kind === 'unscored')
   const name = state.kind === 'ready' || state.kind === 'unscored' ? state.name : null
 
   useEffect(() => {
     const saved = readFavorite()
     if (saved) {
-      setFavorite(saved)
       setQueuedTeam(saved.team)
       setYear(saved.year)
       setTeamText(String(saved.team))
@@ -144,22 +140,6 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
     return () => { active = false; clearTimeout(timeout); abort.abort() }
   }, [near, key, cacheKey, team, year, result?.key])
 
-  const saveFavorite = (next: Selection | null) => {
-    setFavorite(next)
-    if (Platform.OS !== 'web') return
-    try {
-      if (next) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      else window.localStorage.removeItem(STORAGE_KEY)
-    } catch { /* A storage-restricted browser can still pin for this visit. */ }
-  }
-
-  const showFavorite = () => {
-    if (!favorite) return
-    setTeamText(String(favorite.team))
-    setQueuedTeam(favorite.team)
-    setYear(favorite.year)
-  }
-
   return (
     <View ref={section} style={styles.lookup}>
       <Text style={[styles.lookupTitle, { color: colors.text }]}>Quick team lookup</Text>
@@ -178,11 +158,6 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
           style={[styles.lookupInput, { color: colors.text }]}
           value={teamText}
         />
-        {favorite && favorite.team !== typedTeam && (
-          <Pressable accessibilityRole="button" accessibilityLabel="Show pinned team" onPress={showFavorite} style={styles.iconAction}>
-            <Feather name="star" size={17} color={colors.accent} />
-          </Pressable>
-        )}
       </View>
 
       <View style={[styles.preview, { borderColor: colors.border }]}>
@@ -249,10 +224,6 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
             <Pressable accessibilityRole="button" style={styles.action} onPress={() => setAttempt((value) => value + 1)}>
               <Text style={[styles.actionText, { color: colors.accent }]}>Retry</Text>
             </Pressable>
-          ) : canPin && team !== null ? (
-            <Pressable accessibilityRole="button" style={styles.action} onPress={() => saveFavorite(pinned ? null : { team, year })}>
-              <Text style={[styles.actionText, { color: colors.accent }]}>{pinned ? 'Unpin' : favorite ? 'Replace pin' : 'Pin team'}</Text>
-            </Pressable>
           ) : null}
           {team !== null && state.kind !== 'pending' && (
             <Link href={{ pathname: `/dashboards/${routeFromSeason(year)}` as `/dashboards/${string}`, params: { teamnumber: String(team) } }} asChild>
@@ -272,7 +243,6 @@ const styles = StyleSheet.create({
   lookupTitle: { fontSize: 14, fontWeight: '600' },
   lookupField: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10 },
   lookupInput: { flex: 1, minWidth: 0, minHeight: 44, fontSize: 14 },
-  iconAction: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   preview: { borderTopWidth: 1, marginTop: 7, paddingTop: 6 },
   previewHead: { flexDirection: 'row', alignItems: 'center', columnGap: 8, height: 46 },
   meta: { flex: 1, minWidth: 0 },

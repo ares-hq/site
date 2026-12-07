@@ -32,11 +32,12 @@ test('docks to the closer horizontal edge with offset visual viewport and clamps
   assert.deepEqual(dockedFloatingPoint('right', 700, 253, viewport), { left: 188, top: 413 });
 });
 
-test('requires enough room to dock without using a hidden or undersized embed', () => {
+test('requires enough room for the paused banner or a visible expanded embed', () => {
   assert.equal(canDockFloatingWatch({ width: 320, height: 720 }), true);
   assert.equal(canDockFloatingWatch({ width: 239, height: 720 }), false);
-  assert.equal(canDockFloatingWatch({ width: 400, height: 279 }), false);
-  assert.equal(canEmbedFloatingWatch({ width: 202, height: 272 }), true);
+  assert.equal(canDockFloatingWatch({ width: 400, height: 64 }), true);
+  assert.equal(canDockFloatingWatch({ width: 400, height: 63 }), false);
+  assert.equal(canEmbedFloatingWatch({ width: 202, height: 320 }), true);
   assert.equal(canEmbedFloatingWatch({ width: 201, height: 400 }), false);
   assert.equal(canEmbedFloatingWatch({ width: 390, height: 200 }), false);
 });

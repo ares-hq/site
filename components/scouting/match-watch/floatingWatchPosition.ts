@@ -29,12 +29,12 @@ export type FloatingDockEdge = 'left' | 'right';
 export const FLOATING_DOCK_WIDTH = 224;
 
 export function canEmbedFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
-  return viewport.width >= 202 && viewport.height >= 272;
+  return viewport.width >= 202 && viewport.height >= 320;
 }
 
 export function canDockFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
-  // Reserve the visible 200px iframe, header, padding and viewport gutter.
-  return viewport.width >= FLOATING_DOCK_WIDTH + 2 * FLOATING_GUTTER && viewport.height >= 280;
+  // A minimized player is paused, so only the restore banner must fit.
+  return viewport.width >= FLOATING_DOCK_WIDTH + 2 * FLOATING_GUTTER && viewport.height >= 64;
 }
 
 export function nearestFloatingDockEdge(panel: Pick<FloatingPoint, 'left'> & { width: number }, viewport: FloatingViewport): FloatingDockEdge {
