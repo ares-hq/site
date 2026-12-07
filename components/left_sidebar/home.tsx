@@ -21,9 +21,10 @@ const Home = ({ onNavigate }: { onNavigate?: (destination: string) => void }) =>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Home"
+        aria-current={active ? "page" : undefined}
         onPress={() => {
           onNavigate?.('/');
-          router.push('/');
+          if (!active) router.push('/');
         }}
         onHoverIn={() => setHovered(true)}
         onHoverOut={() => setHovered(false)}

@@ -1,8 +1,9 @@
 import { AllianceInfo, TeamInfo } from '@/api/utils/types';
 import TeamRadar from '@/components/dashboards/TeamRadar';
 import { useTheme } from '@/components/shared/theme';
+import { TrendTabs } from '@/components/shared/TrendTabs';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { Area, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 // SVG <text> defaults to serif — force the app's system sans stack on every axis tick.
@@ -107,22 +108,8 @@ const CustomTooltip = ({ active, payload, label }: TooltipProps) => {
       { backgroundColor: th.c.surface, borderColor: th.c.border, borderWidth: 1 },
     ]}>
       <View style={[styles.tabRow, screenWidth <= 820 && styles.tabRowMobile]}>
-        <View style={styles.tabs}>
-          {tabs.map((tab) => (
-            <TouchableOpacity
-              key={tab}
-              onPress={() => setActiveTab(tab)}
-              style={styles.tabButton}
-            >
-              <Text style={[
-                activeTab === tab ? styles.activeTab : styles.inactiveTab,
-                { color: activeTab === tab ? th.c.text : th.c.textFaint }
-              ]}>
-                {tab}
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+        <TrendTabs options={tabs.map((tab) => ({ id: tab, label: tab }))} active={activeTab}
+          onChange={setActiveTab} label="Match trend metric" />
         {screenWidth > 820 && (
           <View style={[
             styles.divider,
@@ -260,19 +247,6 @@ const styles = StyleSheet.create({
     width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  tabs: {
-    flexDirection: 'row',
-  },
-  tabButton: {
-    paddingVertical: 4.5,
-    paddingHorizontal: 9,
-  },
-  activeTab: {
-    fontSize: 12.6,
-  },
-  inactiveTab: {
-    fontSize: 12.6,
   },
   trafficContainer: {
     width: 302.4,

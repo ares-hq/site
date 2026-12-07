@@ -24,7 +24,7 @@ const Scouting = ({ onNavigate }: ScoutingProps) => {
 
   const handleNavigate = (href: '/scouting/ScoutSheet' | '/scouting/MatchWatch') => {
     onNavigate?.(href);
-    router.push(href);
+    if (pathname !== href) router.push(href);
   };
 
   return (
@@ -65,6 +65,7 @@ const SidebarItem = ({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      aria-current={active ? "page" : undefined}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

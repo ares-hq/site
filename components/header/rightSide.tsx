@@ -45,7 +45,7 @@ const HoverIcon = ({
   );
 };
 
-const RightSide = () => {
+const RightSide = ({ compact = false }: { compact?: boolean }) => {
   const { isDarkMode, setIsDarkMode } = useDarkMode();
   const router = useRouter();
   const pathname = usePathname();
@@ -60,11 +60,12 @@ const RightSide = () => {
   };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.search}>
+    <View style={[styles.container, compact && styles.containerCompact]}>
+      <View style={[styles.search, compact && styles.searchCompact]}>
         <SearchDropdown
           year={currentYear}
           zIndex={999999}
+          compact={compact}
         />
       </View>
 
@@ -85,6 +86,7 @@ const styles = StyleSheet.create({
     gap: 11,
     alignItems: 'center',
   },
+  containerCompact: { width: '100%', gap: 8 },
   iconWrapper: {
     padding: 4.4,
     borderRadius: 7,
@@ -99,6 +101,7 @@ const styles = StyleSheet.create({
     paddingRight: 7,
     zIndex: 999999,  // Ensure search container has highest z-index
   },
+  searchCompact: { flex: 1, minWidth: 0, paddingRight: 0 },
 });
 
 export default RightSide;

@@ -48,7 +48,7 @@ const Analytics = ({ onNavigate }: AnalyticsProps) => {
 
   const go = (path: string) => {
     onNavigate?.(path);
-    router.push(path as any);
+    if (pathname !== path) router.push(path as any);
   };
 
   const arrowFill = t.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)';
@@ -165,6 +165,7 @@ const SidebarItem = ({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      aria-current={active ? "page" : undefined}
       accessibilityState={expanded === undefined ? undefined : { expanded }}
       aria-expanded={expanded}
       onPress={onPress}

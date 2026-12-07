@@ -23,7 +23,7 @@ const Platforms = ({ onNavigate }: PlatformsProps) => {
 
   const nav = (path: string) => {
     onNavigate?.(path);
-    router.push(path as any);
+    if (pathname !== path) router.push(path as any);
   };
 
   return (
@@ -65,6 +65,7 @@ const SidebarItem = ({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      aria-current={active ? "page" : undefined}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

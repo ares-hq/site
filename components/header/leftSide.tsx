@@ -93,7 +93,7 @@ const LeftSide = ({ toggleSidebar, sidebarVisible, pageTitle, showRoute }: LeftS
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, !showRoute && styles.compact]}>
       <View style={styles.icons}>
         <HoverIcon onPress={toggleSidebar} label="Toggle sidebar" expanded={sidebarVisible}>
           <Sidebar width={15} height={15} fill={isDarkMode ? '#fff' : '#000'} />
@@ -124,6 +124,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginRight: 22,
   },
+  compact: { marginRight: 4 },
   icons: {
     gap: 9,
     paddingRight: 7,

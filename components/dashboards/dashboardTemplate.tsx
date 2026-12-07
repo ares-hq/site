@@ -3,7 +3,7 @@ import TeamPublicProfile from './TeamPublicProfile';
 import { attachHourlyAverages, getAverageByMatchType, getAveragePlace, getAwards } from '@/api/algorithms/averageMatchScores';
 import { getUpcomingEventsOnly } from '@/api/basic-event-service';
 import { getAverageOPRs, getCurrentUserTeam, getTeamHistoricalData, getTeamInfo, getTeamMatches, getWins } from '@/api/dashboardInfo';
-import { getOfficialTeam, getUpcomingRegisteredEvents, publicTeamProfileFields, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
+import { getOfficialTeam, getUpcomingRegisteredEvents, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
 import { getFirstAPI } from '@/api/event-service';
 import { AllianceInfo, EventInfo, MatchTypeAverages, SupportedYear, TeamInfo } from '@/api/utils/types';
 import { routeFromSeason } from '@/api/utils/seasons';
@@ -286,19 +286,26 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     const { team, events } = state;
     const knownSeasons = history?.teamParam === teamParam ? history?.seasons ?? [] : [];
     const historicalData = history?.teamParam === teamParam ? history?.data : undefined;
-    const profileShown = publicTeamProfileFields(team, seasonYear, historicalData).length > 0;
-    const sideBySide = containerWidth >= 740 && profileShown;
+    const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
     return (
       <View style={{ flex: 1 }} onLayout={handleLayout}>
         <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
-          subtitle={[GAME_NAMES[seasonYear], team.location && team.location !== 'N/A' ? team.location : null].filter(Boolean).join(' · ')} />
+          subtitle={team.location && team.location !== 'N/A' ? team.location : undefined}
+          right={
+            <DashboardSeasonSelect label="Team season" display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+              onChange={(value) => {
+                const year = availableYears.find((item) => String(item) === value);
+                if (year === undefined || year === seasonYear) return;
+                router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${team.teamNumber}` as any);
+              }}>
+              {availableYears.map((year) => <Picker.Item key={year} label={GAME_NAMES[year]} value={String(year)} />)}
+            </DashboardSeasonSelect>
+          } />
         <Text style={[t.font.small, { color: t.c.textMuted, marginBottom: 16 }]}>
           No scored matches recorded for this season. Rankings and performance metrics are not available yet.
         </Text>
-        <View style={[styles.registeredColumns, sideBySide && styles.registeredColumnsWide]}>
-          <View style={[styles.registeredEvents, sideBySide && { flex: 1.45 }]}>
-          <SectionHeader title="Upcoming registrations" count={events?.length} />
-          <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+        <SectionHeader title="Upcoming registrations" count={events?.length} />
+        <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
           {events === null ? (
             <View style={{ padding: 14, gap: 8 }}>
               <Text style={[t.font.small, { color: t.c.textMuted }]}>Couldn’t check FIRST registrations.</Text>
@@ -323,21 +330,9 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
               </Pressable>
             );
           })}
-          </View>
-          </View>
-          {profileShown && <View style={sideBySide ? styles.registeredProfileWide : undefined}>
-            <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
-          </View>}
         </View>
+        <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
         {historicalData && <TeamHistoryChart key={team.teamNumber} seasons={historicalData} played={{ [seasonYear]: false }} />}
-        {knownSeasons.length > 0 && <View style={{ marginTop: 14 }}>
-          {knownSeasons.filter(({ year }) => year !== seasonYear).sort((a, b) => b.year - a.year).map(({ year }) => (
-            <Pressable key={year} accessibilityRole="link" onPress={() => router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${team.teamNumber}` as any)}
-              style={{ paddingVertical: 8, alignSelf: 'flex-start' }}>
-              <Text style={[t.font.small, { color: t.c.accentText }]}>{GAME_NAMES[year]}</Text>
-            </Pressable>
-          ))}
-        </View>}
       </View>
     );
   }
@@ -682,10 +677,6 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averag
 }
 
 const styles = StyleSheet.create({
-  registeredColumns: { gap: 8 },
-  registeredColumnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: 18 },
-  registeredEvents: { minWidth: 0 },
-  registeredProfileWide: { minWidth: 0, flex: 1 },
   container: {
     flex: 1,
     paddingHorizontal: 4,

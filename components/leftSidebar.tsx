@@ -24,7 +24,7 @@ export default function SettingsStyleSidebar({ onNavigate }: SidebarProps) {
 
   // Don't show loading if we have userProfile data or if user is not logged in
   return (
-    <View style={[styles.container, { borderColor: colors.borderColor, backgroundColor: colors.backgroundColor }]}>
+    <View role="navigation" aria-label="Main navigation" style={[styles.container, { borderColor: colors.borderColor, backgroundColor: colors.backgroundColor }]}>
       <ScrollView showsVerticalScrollIndicator={false}>
 
         {/* Sidebar Content */}
@@ -47,8 +47,8 @@ export default function SettingsStyleSidebar({ onNavigate }: SidebarProps) {
 
 const styles = StyleSheet.create({
   container: {
-    width: 209,
-    height: "100%",
+    width: "100%",
+    flex: 1,
     paddingTop: 13,
     justifyContent: "space-between",
     borderRightWidth: 1,

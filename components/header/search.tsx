@@ -37,6 +37,7 @@ type Props = {
   maxResults?: number;
   zIndex?: number;
   style?: any;
+  compact?: boolean;
 };
 
 const RECENTS_KEY = 'ares:recent-search';
@@ -98,6 +99,7 @@ const SearchDropdown: React.FC<Props> = ({
   maxResults = 24,
   zIndex = 99999,
   style,
+  compact = false,
 }) => {
   const t = useTheme();
   const router = useRouter();
@@ -256,7 +258,7 @@ const SearchDropdown: React.FC<Props> = ({
   );
 
   return (
-    <View style={[styles.wrap, { zIndex }, style]}>
+    <View style={[styles.wrap, compact && styles.wrapCompact, { zIndex }, style]}>
       <Pressable
         onPress={() => inputRef.current?.focus()}
         style={[
@@ -294,7 +296,7 @@ const SearchDropdown: React.FC<Props> = ({
           blurOnSubmit={false}
           returnKeyType="go"
           accessibilityLabel={placeholder}
-          placeholder={placeholder}
+          placeholder={compact && placeholder === 'Search teams & events' ? 'Search' : placeholder}
           placeholderTextColor={t.c.textMuted}
           style={[styles.input, { color: t.c.text }]}
           autoCorrect={false}
@@ -304,7 +306,7 @@ const SearchDropdown: React.FC<Props> = ({
           <Pressable onPress={() => { setQuery(''); setSelectedIndex(0); inputRef.current?.focus(); }} hitSlop={8}>
             <Feather name="x" size={13} color={t.c.textMuted} />
           </Pressable>
-        ) : (
+        ) : !compact && (
           <View style={[styles.kbd, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
             <Text style={[styles.kbdText, { color: t.c.textFaint }]}>⌘K</Text>
           </View>
@@ -407,6 +409,7 @@ const SearchDropdown: React.FC<Props> = ({
 
 const styles = StyleSheet.create({
   wrap: { position: 'relative', width: 256, zIndex: 99999 },
+  wrapCompact: { width: '100%' },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -419,6 +422,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13,
     padding: 0,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),

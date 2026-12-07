@@ -26,7 +26,7 @@ type HeaderBarProps = {
 };
 
 const TopNavbar = ({ toggleSidebar, sidebarVisible, currentPage, onLayout, scrolled = false }: HeaderBarProps) => {
-  const [showRoute, setShowRoute] = useState(true);
+  const [showRoute, setShowRoute] = useState(false);
   const { isDarkMode } = useDarkMode();
 
   const handleLayout = (event: LayoutChangeEvent) => {
@@ -57,11 +57,11 @@ const TopNavbar = ({ toggleSidebar, sidebarVisible, currentPage, onLayout, scrol
       onLayout={handleLayout}
     >
       <View style={styles.container}>
-        <View style={styles.leftSide}>
+        <View style={[styles.leftSide, !showRoute && styles.leftSideCompact]}>
           <LeftSide toggleSidebar={toggleSidebar} sidebarVisible={sidebarVisible} pageTitle={currentPage ?? ''} showRoute={showRoute} />
         </View>
-        <View style={styles.rightSide}>
-          <RightSide />
+        <View style={[styles.rightSide, !showRoute && styles.rightSideCompact]}>
+          <RightSide compact={!showRoute} />
         </View>
       </View>
     </View>
@@ -90,13 +90,15 @@ const styles = StyleSheet.create({
   },
   leftSide: {
     flexShrink: 1,
-    minWidth: 150,
+    minWidth: 0,
     flexGrow: 1,
   },
+  leftSideCompact: { flexShrink: 0, flexGrow: 0 },
   rightSide: {
     flexShrink: 1,
-    minWidth: 150,
+    minWidth: 0,
     flexGrow: 1,
     alignItems: 'flex-end',
   },
+  rightSideCompact: { flex: 1 },
 });
