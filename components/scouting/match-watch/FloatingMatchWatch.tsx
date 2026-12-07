@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons';
 import { useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { FLOATING_GUTTER, FLOATING_WIDTH, constrainFloatingPoint, type FloatingPoint, type FloatingViewport } from './floatingWatchPosition';
+import { FLOATING_GUTTER, FLOATING_WIDTH, constrainFloatingPoint, constrainFloatingWidth, type FloatingPoint, type FloatingViewport } from './floatingWatchPosition';
 import { officialPostLabel, type WatchResult } from './model';
 import { useTabMatchWatch, watchKey } from './useTabMatchWatch';
 
@@ -19,7 +19,7 @@ export type FloatingWatchVideo = {
   replay: boolean;
   matchLabel?: string;
   offset?: number | null;
-  latest?: WatchResult;
+  results: readonly WatchResult[];
 };
 
 type FloatingContext = {
@@ -64,12 +64,15 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const { state } = useTabMatchWatch();
   const [screen, setScreen] = useState(viewport);
   const [position, setPosition] = useState<FloatingPoint | null>(null);
+  const [preferredWidth, setPreferredWidth] = useState(FLOATING_WIDTH);
+  const grip = useRef<{ id: number; x: number; width: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; rect: DOMRect } | null>(null);
   const [moving, setMoving] = useState(false);
   const sameEvent = state?.target.key === watchKey(video.year, video.code) ? state : null;
-  const current = sameEvent?.rows[0];
-  const latest = current && (!video.latest || current.postedAt >= video.latest.postedAt) ? current : video.latest;
+  const watching = sameEvent !== null && !sameEvent.ended;
+  const rows = watching && sameEvent.checkedAt !== null ? sameEvent.rows : video.results;
+  const latest = rows[0];
 
   useEffect(() => {
     const fit = () => {
@@ -96,7 +99,19 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
     flexShrink: 0, background: 'transparent', color: t.c.accentText, border: 0, borderRadius: 5,
     minHeight: 44, minWidth: 44, padding: 0, display: 'grid', placeItems: 'center',
   };
-  const width = Math.max(0, Math.min(FLOATING_WIDTH, screen.width - 2 * FLOATING_GUTTER));
+  const width = constrainFloatingWidth(preferredWidth, screen);
+  const playerHeight = Math.max(200, screen.height - 172);
+  const resizeTo = (requested: number) => {
+    const rect = panel.current?.getBoundingClientRect();
+    const area = viewport();
+    const nextWidth = constrainFloatingWidth(requested, area);
+    setPreferredWidth(nextWidth);
+    // The grip is at the top-left. Keep the other edge steady on a floating
+    // window that was previously moved; the default anchor stays bottom-right.
+    if (rect) setPosition((previous) => previous ? constrainFloatingPoint(
+      { left: rect.right - nextWidth, top: previous.top }, { width: nextWidth, height: rect.height }, area,
+    ) : null);
+  };
   const right = Math.max(FLOATING_GUTTER, window.innerWidth - screen.left - screen.width + FLOATING_GUTTER);
   const bottom = Math.max(FLOATING_GUTTER, window.innerHeight - screen.top - screen.height + FLOATING_GUTTER);
   return (
@@ -112,10 +127,34 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       close();
     }}>
       <header style={{ display: 'flex', alignItems: 'center', flexShrink: 0, borderBottom: `1px solid ${t.c.hairline}` }}>
+        <button type="button" aria-label="Resize floating player. Left or Up makes it larger; Right or Down makes it smaller; Home resets size."
+          title="Resize floating player" style={{ ...buttonStyle, cursor: 'nwse-resize', touchAction: 'none' }}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || !panel.current) return;
+            grip.current = { id: event.pointerId, x: event.clientX, width: panel.current.getBoundingClientRect().width };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            const handle = grip.current;
+            if (handle?.id === event.pointerId) resizeTo(handle.width + handle.x - event.clientX);
+          }}
+          onLostPointerCapture={() => { grip.current = null; }}
+          onPointerUp={() => { grip.current = null; }}
+          onPointerCancel={() => { grip.current = null; }}
+          onKeyDown={(event) => {
+            if (event.key === 'Home') { event.preventDefault(); resizeTo(FLOATING_WIDTH); return; }
+            const grow = event.key === 'ArrowLeft' || event.key === 'ArrowUp';
+            const shrink = event.key === 'ArrowRight' || event.key === 'ArrowDown';
+            if (!grow && !shrink) return;
+            event.preventDefault();
+            resizeTo(width + (grow ? 1 : -1) * (event.shiftKey ? 48 : 16));
+          }}>
+          <Feather name="maximize-2" size={14} color={t.c.textMuted} aria-hidden />
+        </button>
         <button type="button" aria-label="Move floating player. Use arrow keys. Home returns it to the lower right."
           style={{
             ...buttonStyle, flex: 1, gridAutoFlow: 'column', gridTemplateColumns: 'auto minmax(0, 1fr)', justifyItems: 'start',
-            gap: 8, paddingInline: 10, minWidth: 0, cursor: moving ? 'grabbing' : 'grab', touchAction: 'none',
+            gap: 8, paddingInline: 1, minWidth: 0, cursor: moving ? 'grabbing' : 'grab', touchAction: 'none',
           }}
           onPointerDown={(event) => {
             if (event.button !== 0 || !panel.current) return;
@@ -149,18 +188,36 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
           <Feather name="x" size={17} color={t.c.accentText} aria-hidden />
         </button>
       </header>
-      <div style={{ overflowY: 'auto', overscrollBehavior: 'contain', minHeight: 0, padding: 7 }}>
+      <div style={{ flexShrink: 0, padding: '7px 7px 0' }}>
         <Suspense fallback={<span role="status" style={{ fontSize: 12 }}>Loading official video…</span>}>
           <OfficialStreamPlayer videoId={video.videoId} replay={video.replay} startSeconds={video.offset} matchLabel={video.matchLabel}
-            compact maxPlayerHeight={210} />
+            compact maxPlayerHeight={playerHeight} />
         </Suspense>
-        <div style={{ borderTop: `1px solid ${t.c.hairline}`, padding: '6px 2px 1px', color: t.c.textMuted, fontSize: 12, lineHeight: 1.4 }}>
-          {latest ? <>
-            <span style={{ display: 'block' }}>{sameEvent && !sameEvent.ended ? 'Latest posted score' : `Last posted · ${officialPostLabel(latest, video.timezone)}`}</span>
-            <strong style={{ color: t.c.text }}>{latest.label}</strong> · Red {latest.red.score} · Blue {latest.blue.score}
-          </> : 'No score in this snapshot'}
-        </div>
       </div>
+      <div style={{
+        borderTop: `1px solid ${t.c.hairline}`, padding: '5px 9px', flexShrink: 0,
+        display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '2px 8px', color: t.c.textMuted, fontSize: 11, lineHeight: 1.35,
+      }}>
+        <span>{latest ? watching ? 'Posted scores' : `Last posted · ${officialPostLabel(latest, video.timezone)}` : 'No scores in this snapshot'}</span>
+        {rows.length > 2 && <span>Scroll for earlier</span>}
+      </div>
+      {rows.length > 0 && <div role="region" aria-label="Posted match scores" tabIndex={0} style={{
+        minHeight: 0, maxHeight: 93, flex: '0 1 auto', overflowY: 'auto', overscrollBehavior: 'contain', touchAction: 'pan-y',
+        outlineOffset: -2, color: t.c.textMuted, fontSize: 12, lineHeight: 1.35,
+      }}>
+        <ul style={{ listStyle: 'none', margin: 0, padding: '0 9px' }}>
+          {rows.map((match) => (
+            <li key={match.id} style={{
+              display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto auto', alignItems: 'center', gap: 8,
+              padding: '6px 0', minHeight: 30, boxSizing: 'border-box', borderTop: `1px solid ${t.c.hairline}`,
+            }}>
+              <strong title={match.label} style={{ color: t.c.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{match.label}</strong>
+              <span>Red {match.red.score}</span>
+              <span>Blue {match.blue.score}</span>
+            </li>
+          ))}
+        </ul>
+      </div>}
     </section>
   );
 }

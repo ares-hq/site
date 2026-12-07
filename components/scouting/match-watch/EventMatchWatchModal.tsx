@@ -91,8 +91,8 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
   const [attempt, retry] = useState(0);
   const floating = useFloatingMatchWatch();
   const playbackOffsetRef = useRef<(() => number | null) | null>(null);
-  const latest = useRef<WatchResult | undefined>(undefined);
-  const rememberLatest = useCallback((row: WatchResult | undefined) => { latest.current = row; }, []);
+  const scoreSnapshot = useRef<readonly WatchResult[]>([]);
+  const rememberScores = useCallback((rows: readonly WatchResult[]) => { scoreSnapshot.current = rows; }, []);
   const [selection, setSelection] = useState<{ clip: ChosenVideo | null; revision: number }>({ clip: null, revision: 0 });
   const selected = selection.clip;
   const selectClip = (clip: ChosenVideo | null) => setSelection((current) => ({ clip, revision: current.revision + 1 }));
@@ -133,7 +133,7 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
                 floating.open({
                   videoId, code, year, eventName: result.event.name, timezone: result.event.timezone, replay, matchLabel: selected?.label,
                   offset: replay || selected ? playbackOffsetRef.current?.() ?? selected?.startSeconds : undefined,
-                  latest: latest.current,
+                  results: scoreSnapshot.current,
                 });
                 onClose();
               } : undefined} />
@@ -148,8 +148,8 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
         : videoId ? [styles.scoresStacked, { borderTopColor: t.c.hairline }] : null]}
         contentContainerStyle={styles.scoreBody} keyboardShouldPersistTaps="handled">
         {replay
-          ? <ReplayScores year={year} event={result.event} clips={clips} onLatest={rememberLatest} />
-          : <EventScores year={year} event={result.event} clips={clips} onLatest={rememberLatest} />}
+          ? <ReplayScores year={year} event={result.event} clips={clips} onScores={rememberScores} />
+          : <EventScores year={year} event={result.event} clips={clips} onScores={rememberScores} />}
         {!replay && <View style={styles.watchLinks}>
           <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
             onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
@@ -167,10 +167,10 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
   );
 }
 
-function ReplayScores({ year, event, clips, onLatest }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onLatest: (row: WatchResult | undefined) => void }) {
+function ReplayScores({ year, event, clips, onScores }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onScores: (rows: readonly WatchResult[]) => void }) {
   const t = useTheme();
   const { feed, online } = useMatchWatch(year, event);
-  useEffect(() => { onLatest(feed.rows[0]); }, [feed.rows, onLatest]);
+  useEffect(() => { onScores(feed.rows); }, [feed.rows, onScores]);
   return (
     <View style={styles.block}>
       <Text accessibilityRole="header" style={[styles.label, { color: t.c.text }]}>Final match results</Text>
@@ -187,7 +187,7 @@ function ReplayScores({ year, event, clips, onLatest }: { year: SupportedYear; e
   );
 }
 
-function EventScores({ year, event, clips, onLatest }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onLatest: (row: WatchResult | undefined) => void }) {
+function EventScores({ year, event, clips, onScores }: { year: SupportedYear; event: WatchEvent; clips: ClipActions; onScores: (rows: readonly WatchResult[]) => void }) {
   const t = useTheme();
   const watch = useTabMatchWatch();
   const key = watchKey(year, event.code);
@@ -195,7 +195,7 @@ function EventScores({ year, event, clips, onLatest }: { year: SupportedYear; ev
   const local = useMatchWatch(year, event, ongoing === null);
   const [asking, setAsking] = useState(false);
   const rows = ongoing?.rows ?? local.feed.rows;
-  useEffect(() => { onLatest(rows[0]); }, [rows, onLatest]);
+  useEffect(() => { onScores(rows); }, [rows, onScores]);
   const checkedAt = ongoing ? ongoing.checkedAt : local.feed.checkedAt;
   const failures = ongoing?.failures ?? local.feed.failureCount;
   const fetching = ongoing?.checking ?? local.fetching;

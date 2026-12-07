@@ -14,3 +14,13 @@ export function constrainFloatingPoint(point: FloatingPoint, size: { width: numb
     top: Number.isFinite(point.top) ? Math.min(maxTop, Math.max(minTop, point.top)) : maxTop,
   };
 }
+
+export const FLOATING_MIN_WIDTH = 280;
+export const FLOATING_MAX_WIDTH = 630;
+
+/** A useful minimum where possible, bounded by the visual viewport on either side. */
+export function constrainFloatingWidth(preferred: number, viewport: Pick<FloatingViewport, 'width'>): number {
+  const maximum = Math.max(0, Math.min(FLOATING_MAX_WIDTH, viewport.width - 2 * FLOATING_GUTTER));
+  const minimum = Math.min(FLOATING_MIN_WIDTH, maximum);
+  return Number.isFinite(preferred) ? Math.min(maximum, Math.max(minimum, preferred)) : Math.min(maximum, FLOATING_WIDTH);
+}
