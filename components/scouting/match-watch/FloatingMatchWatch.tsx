@@ -167,9 +167,14 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       event.stopPropagation();
       close();
     }}>
-      <header style={{ display: 'flex', alignItems: 'center', flexShrink: 0, borderBottom: `1px solid ${t.c.hairline}` }}>
+      <header style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0,
+        paddingInlineStart: 28, borderBottom: `1px solid ${t.c.hairline}` }}>
         <button type="button" aria-label="Resize floating player. Left or Up makes it larger; Right or Down makes it smaller; Home resets size."
-          title="Resize floating player" style={{ ...buttonStyle, cursor: 'nwse-resize', touchAction: 'none' }}
+          title="Drag to resize" style={{
+            position: 'absolute', top: 0, left: 0, width: 28, height: 44,
+            border: 0, padding: 0, borderRadius: 6, background: 'transparent',
+            color: t.c.textMuted, cursor: 'nwse-resize', touchAction: 'none',
+          }}
           onPointerDown={(event) => {
             if (event.button !== 0 || !panel.current) return;
             grip.current = { id: event.pointerId, x: event.clientX, width: panel.current.getBoundingClientRect().width };
@@ -190,7 +195,10 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
             event.preventDefault();
             resizeTo(width + (grow ? 1 : -1) * (event.shiftKey ? 48 : 16));
           }}>
-          <Feather name="maximize-2" size={14} color={t.c.textMuted} aria-hidden />
+          <svg aria-hidden="true" data-testid="floating-resize-grip" width="13" height="13" viewBox="0 0 13 13"
+            style={{ position: 'absolute', top: 6, left: 5, pointerEvents: 'none' }}>
+            <path d="M2 7 7 2M2 11 11 2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
         </button>
         <button type="button" aria-label="Move floating player. Use arrow keys. Home returns it to the lower right."
           style={{
