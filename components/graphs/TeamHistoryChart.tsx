@@ -1,8 +1,8 @@
 import { useId, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Defs, Line, LinearGradient, Polygon, Polyline, Stop, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '@/components/shared/theme';
-import { Card, SectionHeader } from '@/components/shared/ui';
+import { Card } from '@/components/shared/ui';
 import { Cell, HeadCell, TableHead, TableRow, TableShell } from '@/components/shared/Table';
 import { TrendTabs } from '@/components/shared/TrendTabs';
 import { Feather } from '@expo/vector-icons';
@@ -84,7 +84,6 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
   seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean;
 }) {
   const t=useTheme();
-  const compact = useWindowDimensions().width < 480;
   const [phase,setPhase]=useState<TeamHistoryPhase>('overall');
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [width,setWidth]=useState(320);
@@ -92,28 +91,31 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
   const activeLabel=PHASES.find(({id})=>id===phase)?.label ?? 'Overall';
   const wide = width >= 540;
   const plotWidth = wide ? Math.floor((width - 24) / 2) : width;
-  return <View style={[styles.inset, compact && styles.insetCompact]}>
-    <SectionHeader title="Season history" action={rows.length > 0 ? (
-      <Pressable accessibilityRole="button" accessibilityLabel={`Show ${activeLabel} season values`}
-        aria-haspopup="dialog" onPress={()=>setDetailsOpen(true)} style={styles.valuesToggle}>
-        <Text style={[t.font.caption,{color:t.c.textMuted}]}>Values</Text>
-        <Feather name="chevron-right" size={13} color={t.c.textMuted} />
-      </Pressable>
-    ) : undefined} />
-    {rows.length === 0 ? <Card>
-      <Text accessibilityLiveRegion="polite" style={[t.font.small,{color:t.c.textMuted}]}>
-        {loading ? 'Loading season history…' : 'No season stats available for this team.'}
-      </Text>
-    </Card> : <Card style={compact && styles.cardCompact}>
-      <TrendTabs options={PHASES} active={phase} onChange={setPhase} label="History scoring phase" />
-      <View style={[styles.plots, wide && styles.plotsWide]} onLayout={({nativeEvent})=>{
-        const current=Math.floor(nativeEvent.layout.width);
-        if(current>80) setWidth(current);
-      }}>
-        <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
-        <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="rank" width={plotWidth} years /></View>
+  return <>
+    <Card style={styles.historyCard}>
+      <View style={styles.historyHeader} testID="history-card-header">
+        <Text accessibilityRole="header" style={[t.font.h3,{color:t.c.text}]}>Season history</Text>
+        {rows.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Show ${activeLabel} season values`}
+          aria-haspopup="dialog" onPress={()=>setDetailsOpen(true)} style={styles.valuesToggle}>
+          <Text style={[t.font.caption,{color:t.c.textMuted}]}>Values</Text>
+          <Feather name="chevron-right" size={13} color={t.c.textMuted} />
+        </Pressable>}
       </View>
-    </Card>}
+      {rows.length === 0 ? (
+        <Text accessibilityLiveRegion="polite" style={[t.font.small,{color:t.c.textMuted}]}>
+          {loading ? 'Loading season history…' : 'No season stats available for this team.'}
+        </Text>
+      ) : <>
+        <TrendTabs options={PHASES} active={phase} onChange={setPhase} label="History scoring phase" />
+        <View style={[styles.plots, wide && styles.plotsWide]} onLayout={({nativeEvent})=>{
+          const current=Math.floor(nativeEvent.layout.width);
+          if(current>80) setWidth(current);
+        }}>
+          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="opr" width={plotWidth} years={wide} /></View>
+          <View style={wide && styles.metric}><Sparkline key={phase} rows={rows} metric="rank" width={plotWidth} years /></View>
+        </View>
+      </>}
+    </Card>
     {detailsOpen && rows.length > 0 && <Modal transparent visible onRequestClose={()=>setDetailsOpen(false)} accessibilityLabel={`${activeLabel} season values`}>
       <View style={styles.modalOverlay}>
         <Pressable accessible={false} focusable={false} onPress={()=>setDetailsOpen(false)}
@@ -143,15 +145,14 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
       </View>
     </Modal>}
 
-  </View>;
+  </>;
 }
 
 export default TeamHistoryChart;
 
 const styles=StyleSheet.create({
-  inset:{paddingHorizontal:16},
-  insetCompact:{paddingHorizontal:8},
-  cardCompact:{paddingHorizontal:16},
+  historyCard:{padding:17,marginTop:12},
+  historyHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12,marginBottom:4},
   plots:{gap:12,marginTop:12},
   plotsWide:{flexDirection:'row',gap:24},
   metric:{flexGrow:1,flexBasis:0,minWidth:0},
