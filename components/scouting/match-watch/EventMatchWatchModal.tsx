@@ -5,7 +5,7 @@ import { Feather } from '@expo/vector-icons';
 import { Link } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
-import { eventOptions, officialPostLabel, validEventCode, type WatchEvent, type WatchResult } from './model';
+import { eventOptions, officialPostLabel, validEventCode, venueWindow, type WatchEvent, type WatchResult } from './model';
 import { officialMatchVideo, officialStreamId, videoTimeLabel, type MatchVideo } from './officialStream';
 import OfficialStreamPlayer from './OfficialStreamPlayer';
 import { useFloatingMatchWatch } from './FloatingMatchWatch';
@@ -132,6 +132,7 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
               onPopOut={isWeb ? () => {
                 floating.open({
                   videoId, code, year, eventName: result.event.name, timezone: result.event.timezone, replay, matchLabel: selected?.label,
+                  broadcastId: result.stream, live: !replay && venueWindow(result.event) === 'scheduled now',
                   offset: replay || selected ? playbackOffsetRef.current?.() ?? selected?.startSeconds : undefined,
                   results: scoreSnapshot.current,
                 });

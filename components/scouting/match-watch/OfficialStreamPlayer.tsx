@@ -9,6 +9,7 @@ type Player = {
   setVolume(volume: number): void;
   getCurrentTime(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
+  loadVideoById(videoId: string): void;
   destroy(): void;
 };
 type Youtube = {
@@ -56,8 +57,8 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false, playbackOffsetRef, onPopOut, showExternalLink = true }: {
-  videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; seekRevision?: number; matchLabel?: string;
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, jumpLiveRevision = 0, matchLabel, onReturn, returnLabel, compact = false, playbackOffsetRef, onPopOut, showExternalLink = true }: {
+  videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; seekRevision?: number; jumpLiveRevision?: number; matchLabel?: string;
   onReturn?: () => void; returnLabel?: string; compact?: boolean; playbackOffsetRef?: RefObject<(() => number | null) | null>; onPopOut?: () => void; showExternalLink?: boolean;
 }) {
   const t = useTheme();
@@ -78,7 +79,9 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
   const playTimer = useRef<number | undefined>(undefined);
   const requestedOffset = useRef(startSeconds);
   const handledRevision = useRef(seekRevision);
+  const handledLiveRevision = useRef(jumpLiveRevision);
   const playbackCommand = useRef<((seconds: number | null) => void) | null>(null);
+  const liveCommand = useRef<(() => void) | null>(null);
   const stopPlayTimer = useCallback(() => { window.clearTimeout(playTimer.current); playTimer.current = undefined; }, []);
   const startPlayTimer = useCallback(() => {
     stopPlayTimer();
@@ -129,19 +132,34 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     }
     document.addEventListener('visibilitychange', attemptAutoplay);
 
-    function setFallbackSource() {
+    function setFallbackSource(autoplay = false) {
       const params = new URLSearchParams({ controls: '1', playsinline: '1' });
+      if (autoplay) params.set('autoplay', '1');
       if (requestedOffset.current != null) params.set('start', String(requestedOffset.current));
       source.search = params.toString();
       iframe.src = source.href;
     }
     const jump = (seconds: number) => current.current?.seekTo(seconds, true);
-    let queued: number | null = null;
+    const jumpLive = () => {
+      if (!current.current) return;
+      autoplayTried = true;
+      observer?.disconnect();
+      startPlayTimer();
+      current.current.loadVideoById(videoId);
+    };
+    let queued: number | 'live' | null = null;
     playbackCommand.current = (seconds) => {
       requestedOffset.current = seconds;
       if (fellBack) setFallbackSource();
       else if (current.current) jump(seconds ?? 0);
       else queued = seconds ?? 0;
+    };
+
+    liveCommand.current = () => {
+      requestedOffset.current = null;
+      if (fellBack) setFallbackSource(true);
+      else if (current.current) jumpLive();
+      else queued = 'live';
     };
 
     const fallback = () => {
@@ -153,7 +171,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       observer?.disconnect();
       // YouTube controls are present from first paint. Don't reload a viewer
       // who already started playback merely because the API handshake failed.
-      if (queued !== null) setFallbackSource();
+      if (queued !== null) setFallbackSource(queued === 'live');
     };
     void loadApi().then((youtube) => {
       if (disposed) return;
@@ -163,7 +181,9 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           if (disposed || fellBack) return;
           window.clearTimeout(handshake);
           current.current = target;
-          if (queued !== null) { jump(queued); queued = null; }
+          if (queued === 'live') jumpLive();
+          else if (queued !== null) jump(queued);
+          queued = null;
           attemptAutoplay();
         },
         onStateChange: ({ data }) => {
@@ -193,6 +213,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       disposed = true;
       stopPlayTimer();
       playbackCommand.current = null;
+      liveCommand.current = null;
       current.current = null;
       window.clearTimeout(handshake);
       observer?.disconnect();
@@ -212,6 +233,12 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     handledRevision.current = seekRevision;
     playbackCommand.current?.(startSeconds ?? null);
   }, [seekRevision, startSeconds]);
+
+  useEffect(() => {
+    if (jumpLiveRevision === handledLiveRevision.current) return;
+    handledLiveRevision.current = jumpLiveRevision;
+    liveCommand.current?.();
+  }, [jumpLiveRevision]);
 
   if (Platform.OS !== 'web') return (
     <View style={styles.controls}>

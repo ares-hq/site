@@ -6,6 +6,7 @@ import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, us
 import { Platform } from 'react-native';
 import { FLOATING_GUTTER, FLOATING_WIDTH, constrainFloatingPoint, constrainFloatingWidth, type FloatingPoint, type FloatingViewport } from './floatingWatchPosition';
 import { officialPostLabel, type WatchResult } from './model';
+import { officialMatchVideo, videoTimeLabel, type MatchVideo } from './officialStream';
 import { useTabMatchWatch, watchKey } from './useTabMatchWatch';
 
 const OfficialStreamPlayer = lazy(() => import('./OfficialStreamPlayer'));
@@ -17,6 +18,8 @@ export type FloatingWatchVideo = {
   eventName: string;
   timezone: string | null;
   replay: boolean;
+  live: boolean;
+  broadcastId: string | null;
   matchLabel?: string;
   offset?: number | null;
   results: readonly WatchResult[];
@@ -54,6 +57,28 @@ export function FloatingMatchWatchProvider({ children }: { children: React.React
   );
 }
 
+const screenReaderOnly: React.CSSProperties = {
+  position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
+  overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap', border: 0,
+};
+
+function FloatingAllianceScore({ label, alliance, otherScore }: {
+  label: 'Red' | 'Blue'; alliance: WatchResult['red']; otherScore: number;
+}) {
+  const { c } = useTheme();
+  const won = alliance.score > otherScore;
+  const teams = alliance.teams.length ? `Team numbers: ${alliance.teams.join(', ')}` : undefined;
+  const Weight = won ? 'strong' : 'span';
+  return (
+    <Weight title={teams} style={{
+      color: won ? c.text : undefined, fontVariantNumeric: 'tabular-nums', cursor: teams ? 'help' : undefined,
+    }}>
+      {label} {alliance.score}
+      {(won || teams) && <span style={screenReaderOnly}>{won ? ', winner' : ''}{teams ? `. ${teams}` : ''}</span>}
+    </Weight>
+  );
+}
+
 function viewport(): FloatingViewport {
   const visible = window.visualViewport;
   return { left: visible?.offsetLeft ?? 0, top: visible?.offsetTop ?? 0, width: visible?.width ?? window.innerWidth, height: visible?.height ?? window.innerHeight };
@@ -69,6 +94,22 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; rect: DOMRect } | null>(null);
   const [moving, setMoving] = useState(false);
+  const [playback, setPlayback] = useState(() => ({
+    videoId: video.videoId, offset: video.offset, matchLabel: video.matchLabel, seekRevision: 0, jumpLiveRevision: 0,
+  }));
+  const liveBroadcast = video.live && !video.replay ? video.broadcastId : null;
+  const openMatch = (source: MatchVideo, label: string) => setPlayback((previous) => {
+    const sameVideo = source.videoId === previous.videoId;
+    return { videoId: source.videoId, offset: source.startSeconds, matchLabel: label,
+      seekRevision: sameVideo ? previous.seekRevision + 1 : previous.seekRevision, jumpLiveRevision: previous.jumpLiveRevision };
+  });
+  const jumpLive = () => {
+    if (!liveBroadcast) return;
+    setPlayback((previous) => ({
+      videoId: liveBroadcast, offset: null, matchLabel: undefined,
+      seekRevision: previous.seekRevision, jumpLiveRevision: previous.jumpLiveRevision + 1,
+    }));
+  };
   const sameEvent = state?.target.key === watchKey(video.year, video.code) ? state : null;
   const watching = sameEvent !== null && !sameEvent.ended;
   const rows = watching && sameEvent.checkedAt !== null ? sameEvent.rows : video.results;
@@ -190,32 +231,56 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       </header>
       <div style={{ flexShrink: 0, padding: '7px 7px 0' }}>
         <Suspense fallback={<span role="status" style={{ fontSize: 12 }}>Loading official video…</span>}>
-          <OfficialStreamPlayer videoId={video.videoId} replay={video.replay} startSeconds={video.offset} matchLabel={video.matchLabel}
+          <OfficialStreamPlayer key={playback.videoId} videoId={playback.videoId} replay={video.replay} startSeconds={playback.offset}
+            matchLabel={playback.matchLabel} seekRevision={playback.seekRevision} jumpLiveRevision={playback.jumpLiveRevision}
             compact showExternalLink={false} maxPlayerHeight={playerHeight} />
         </Suspense>
       </div>
       <div style={{
         borderTop: `1px solid ${t.c.hairline}`, padding: '5px 9px', flexShrink: 0,
-        display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '2px 8px', color: t.c.textMuted, fontSize: 11, lineHeight: 1.35,
+        display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '2px 8px', color: t.c.textMuted, fontSize: 11, lineHeight: 1.35,
       }}>
-        <span>{latest ? watching ? 'Posted scores' : `Last posted · ${officialPostLabel(latest, video.timezone)}` : 'No scores in this snapshot'}</span>
-        {rows.length > 2 && <span>Scroll for earlier</span>}
+        <span>{latest ? watching ? 'Posted scores' : `Last posted · ${officialPostLabel(latest, video.timezone)}` : 'No scores in this snapshot'}{liveBroadcast && rows.length > 2 ? ' · Scroll for earlier' : ''}</span>
+        {liveBroadcast ? (
+          <button type="button" onClick={jumpLive} style={{
+            margin: '-5px 0', border: 0, background: 'transparent', color: t.c.accentText, padding: '5px 0 5px 4px',
+            minHeight: 36, fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer',
+          }}>Jump to live</button>
+        ) : rows.length > 2 && <span>Scroll for earlier</span>}
       </div>
       {rows.length > 0 && <div role="region" aria-label="Posted match scores" tabIndex={0} style={{
         minHeight: 0, maxHeight: 93, flex: '0 1 auto', overflowY: 'auto', overscrollBehavior: 'contain', touchAction: 'pan-y',
         outlineOffset: -2, color: t.c.textMuted, fontSize: 12, lineHeight: 1.35,
       }}>
         <ul style={{ listStyle: 'none', margin: 0, padding: '0 9px' }}>
-          {rows.map((match) => (
-            <li key={match.id} style={{
+          {rows.map((match) => {
+            const source = officialMatchVideo(match.videoURL, video.broadcastId);
+            const cue = source?.startSeconds != null ? videoTimeLabel(source.startSeconds) : null;
+            const cells = <>
+              <strong title={match.label} style={{
+                color: source ? t.c.accentText : t.c.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+              }}>
+                {source && <span style={screenReaderOnly}>Watch </span>}{match.label}
+                {source && <span style={{ fontSize: 10.5, fontWeight: 500, marginInlineStart: 5 }} aria-hidden>· {cue ?? 'Clip'}</span>}
+                {source && cue && <span style={screenReaderOnly}> at {cue}</span>}
+              </strong>
+              <FloatingAllianceScore label="Red" alliance={match.red} otherScore={match.blue.score} />
+              <FloatingAllianceScore label="Blue" alliance={match.blue} otherScore={match.red.score} />
+            </>;
+            const row: React.CSSProperties = {
               display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto auto', alignItems: 'center', gap: 8,
-              padding: '6px 0', minHeight: 30, boxSizing: 'border-box', borderTop: `1px solid ${t.c.hairline}`,
-            }}>
-              <strong title={match.label} style={{ color: t.c.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{match.label}</strong>
-              <span>Red {match.red.score}</span>
-              <span>Blue {match.blue.score}</span>
-            </li>
-          ))}
+              padding: '6px 0', minHeight: 31, boxSizing: 'border-box',
+            };
+            return (
+              <li key={match.id} style={{ borderTop: `1px solid ${t.c.hairline}` }}>
+                {source ? <button type="button" onClick={() => openMatch(source, match.label)}
+                  title={cue ? `Watch ${match.label} at ${cue}` : `Watch ${match.label} clip`} style={{
+                    ...row, width: '100%', border: 0, background: 'transparent', font: 'inherit', outlineOffset: -1,
+                    color: 'inherit', textAlign: 'left', cursor: 'pointer',
+                  }}>{cells}</button> : <div style={row}>{cells}</div>}
+              </li>
+            );
+          })}
         </ul>
       </div>}
     </section>
