@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { officialMatchVideo, officialStreamId, youtubeVideoId } from './officialStream.ts';
+import { officialMatchVideo, officialStreamId, videoTimeLabel, youtubeVideoId } from './officialStream.ts';
 
 const id = 'h3-_COL3rBM';
 
@@ -51,4 +51,10 @@ test('uses official per-match clips and explicit anchors, never inferring a time
     `https://youtu.be/${id}?t=badtimestamp`, `https://youtu.be/${id}?t=-2`,
     `https://other.example/${id}?t=42`,
   ]) assert.equal(officialMatchVideo(link, id), null);
+});
+
+test('formats replay times clearly including the first second and multi-hour streams', () => {
+  assert.equal(videoTimeLabel(0), '0:00');
+  assert.equal(videoTimeLabel(114), '1:54');
+  assert.equal(videoTimeLabel(5048), '1:24:08');
 });

@@ -6,7 +6,7 @@ import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { eventOptions, officialPostLabel, validEventCode, type WatchEvent, type WatchResult } from './model';
-import { officialMatchVideo, officialStreamId, type MatchVideo } from './officialStream';
+import { officialMatchVideo, officialStreamId, videoTimeLabel, type MatchVideo } from './officialStream';
 import OfficialStreamPlayer from './OfficialStreamPlayer';
 import { useMatchWatch } from './useMatchWatch';
 import WatchFreshness from './WatchFreshness';
@@ -88,7 +88,9 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
 }) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
-  const [selected, setSelected] = useState<ChosenVideo | null>(null);
+  const [selection, setSelection] = useState<{ clip: ChosenVideo | null; revision: number }>({ clip: null, revision: 0 });
+  const selected = selection.clip;
+  const selectClip = (clip: ChosenVideo | null) => setSelection((current) => ({ clip, revision: current.revision + 1 }));
   const [result, setResult] = useState<{ event: WatchEvent; stream: string | null } | null>();
   useEffect(() => {
     let active = true;
@@ -107,13 +109,13 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
     </View>
   );
   const videoId = selected?.videoId ?? result.stream;
-  const clips: ClipActions = { broadcastId: result.stream, selectedId: selected?.id, selectClip: setSelected };
+  const clips: ClipActions = { broadcastId: result.stream, selectedId: selected?.id, selectClip };
   return (
     <View style={[styles.content, wide && !!videoId && styles.split]}>
       {videoId && <View style={[styles.column, wide && styles.videoWide]}>
-        <OfficialStreamPlayer key={selected?.id ?? 'event-broadcast'} videoId={videoId} replay={replay}
-          startSeconds={selected?.startSeconds} matchLabel={selected?.label} maxPlayerHeight={videoHeight} compact={compact}
-          onReturn={selected ? () => setSelected(null) : undefined}
+        <OfficialStreamPlayer key={replay ? videoId : selected?.id ?? 'event-broadcast'} videoId={videoId} replay={replay}
+          startSeconds={selected?.startSeconds} seekRevision={selection.revision} matchLabel={selected?.label} maxPlayerHeight={videoHeight} compact={compact}
+          onReturn={selected ? () => selectClip(null) : undefined}
           returnLabel={result.stream ? replay ? 'Back to broadcast' : 'Back to live feed' : 'Close video'} />
       </View>}
       {!videoId && !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
@@ -145,7 +147,9 @@ function ReplayScores({ year, event, clips }: { year: SupportedYear; event: Watc
     <View style={styles.block}>
       <Text accessibilityRole="header" style={[styles.label, { color: t.c.text }]}>Final match results</Text>
       {!clips.broadcastId && <Text style={[styles.sub, { color: t.c.textMuted }]}>No event broadcast listed. Match videos appear where FIRST provides them.</Text>}
-      {feed.rows.length > 0 ? <ScoreRows rows={feed.rows} timezone={event.timezone} clips={clips} />
+      {clips.broadcastId && feed.rows.length > 0 && !feed.rows.some((match) => officialMatchVideo(match.videoURL, clips.broadcastId)) &&
+        <Text style={[styles.sub, { color: t.c.textMuted }]}>No per-match video links were published. Use the broadcast timeline to skip ahead.</Text>}
+      {feed.rows.length > 0 ? <ScoreRows rows={feed.rows} timezone={event.timezone} clips={clips} replay />
         : feed.failureCount || !online ? (
           <Text style={[styles.sub, { color: t.c.textMuted }]}>{online ? 'Couldn’t load final match results.' : 'Final match results are unavailable offline.'}</Text>
         ) : feed.checkedAt !== null ? (
@@ -211,7 +215,9 @@ function EventScores({ year, event, clips }: { year: SupportedYear; event: Watch
   );
 }
 
-function ScoreRows({ rows, timezone, clips }: { rows: WatchResult[]; timezone: string | null; clips: ClipActions }) {
+function ScoreRows({ rows, timezone, clips, replay = false }: {
+  rows: WatchResult[]; timezone: string | null; clips: ClipActions; replay?: boolean;
+}) {
   const t = useTheme();
   return (
     <View>
@@ -224,9 +230,14 @@ function ScoreRows({ rows, timezone, clips }: { rows: WatchResult[]; timezone: s
         {rows.map((match) => {
           const video = officialMatchVideo(match.videoURL, clips.broadcastId);
           const selected = match.id === clips.selectedId;
+          const timestamp = video?.startSeconds == null ? null : videoTimeLabel(video.startSeconds);
           const cells = <>
             <View style={styles.matchCell}>
-              <Text style={[styles.label, { color: video ? t.c.accentText : t.c.text, textDecorationLine: video ? 'underline' : 'none' }]}>{match.label}</Text>
+              <Text style={[styles.label, { color: video && !replay ? t.c.accentText : t.c.text, textDecorationLine: video && !replay ? 'underline' : 'none' }]}>{match.label}</Text>
+              {replay && video && <View style={styles.replayTime}>
+                <Feather name="play" size={10} color={t.c.accentText} />
+                <Text style={[styles.posted, { color: t.c.accentText, textDecorationLine: 'underline' }]}>{timestamp ?? 'Play clip'}</Text>
+              </View>}
             </View>
             <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, timezone, true).replace(/ event time$/, '')}</Text>
             <Text accessibilityLabel={`Red ${match.red.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.red.score}</Text>
@@ -235,7 +246,7 @@ function ScoreRows({ rows, timezone, clips }: { rows: WatchResult[]; timezone: s
           const border = { borderTopColor: t.c.border };
           return video ? (
             <Pressable key={match.id} accessibilityRole="button" accessibilityState={{ selected }}
-              accessibilityLabel={`Watch ${match.label}, red ${match.red.score}, blue ${match.blue.score}`}
+              accessibilityLabel={`Watch ${match.label}${replay && timestamp ? ` at ${timestamp}` : ''}, red ${match.red.score}, blue ${match.blue.score}`}
               onPress={() => clips.selectClip({ ...video, id: match.id, label: match.label })}
               style={({ pressed }) => [styles.result, styles.resultRow, styles.replayRow, border, { backgroundColor: selected || pressed ? t.c.surfaceHover : 'transparent' }]}>
               {cells}
@@ -291,6 +302,7 @@ const styles = StyleSheet.create({
   button: { minHeight: 44, alignSelf: 'flex-start', alignItems: 'center', flexDirection: 'row', gap: 6, minWidth: 44, justifyContent: 'center', borderRadius: 4, borderWidth: 1, paddingHorizontal: 5 },
   result: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 34 },
   replayRow: { minHeight: 44 },
+  replayTime: { alignItems: 'center', flexDirection: 'row', gap: 3, marginTop: 3 },
   resultRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 5 },
   heading: { fontSize: 10, fontWeight: '700' },
   matchCell: { flex: 0.95, minWidth: 0 },

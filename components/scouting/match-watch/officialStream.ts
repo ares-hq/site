@@ -20,6 +20,14 @@ export function youtubeVideoId(input: unknown): string | null {
   return videoId && VIDEO.test(videoId) ? videoId : null;
 }
 
+export function videoTimeLabel(seconds: number) {
+  const n = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(n / 3600);
+  const m = Math.floor(n / 60) % 60;
+  const s = String(n % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
 export type MatchVideo = { videoId: string; startSeconds: number | null };
 
 /** A FIRST match video may be its own clip, or a link to an exact point in the event broadcast. */

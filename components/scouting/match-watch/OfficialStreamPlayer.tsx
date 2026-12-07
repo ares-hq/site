@@ -1,6 +1,7 @@
 import { useTheme } from '@/components/shared/theme';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, StyleSheet, Text, View } from 'react-native';
+import { videoTimeLabel } from './officialStream';
 
 type Player = {
   playVideo(): void;
@@ -23,14 +24,6 @@ type Youtube = {
 };
 type Browser = Window & { YT?: Youtube; onYouTubeIframeAPIReady?: () => void };
 type Playback = 'loading' | 'ready' | 'playing' | 'buffering' | 'fallback';
-
-function timeLabel(seconds: number) {
-  const n = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(n / 3600);
-  const m = Math.floor(n / 60) % 60;
-  const s = String(n % 60).padStart(2, '0');
-  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
-}
 
 let loadingApi: Promise<Youtube> | undefined;
 function loadApi(): Promise<Youtube> {
@@ -67,8 +60,8 @@ function loadApi(): Promise<Youtube> {
   return loadingApi;
 }
 
-export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, matchLabel, onReturn, returnLabel, compact = false }: {
-  videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; matchLabel?: string;
+export default function OfficialStreamPlayer({ videoId, replay = false, maxPlayerHeight, startSeconds, seekRevision = 0, matchLabel, onReturn, returnLabel, compact = false }: {
+  videoId: string; replay?: boolean; maxPlayerHeight?: number; startSeconds?: number | null; seekRevision?: number; matchLabel?: string;
   onReturn?: () => void; returnLabel?: string; compact?: boolean;
 }) {
   const t = useTheme();
@@ -79,6 +72,9 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
   const [stalled, setStalled] = useState(false);
   const playTimer = useRef<number | undefined>(undefined);
   const useNativeControls = useRef<(() => void) | null>(null);
+  const requestedOffset = useRef(startSeconds);
+  const handledRevision = useRef(seekRevision);
+  const playbackCommand = useRef<((seconds: number | null) => void) | null>(null);
   const stopPlayTimer = useCallback(() => { window.clearTimeout(playTimer.current); playTimer.current = undefined; }, []);
   const startPlayTimer = useCallback(() => {
     stopPlayTimer();
@@ -103,7 +99,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     let player: Player | undefined;
     let handshake: number | undefined;
     const iframe = document.createElement('iframe');
-    iframe.title = matchLabel ? `${matchLabel} video on YouTube` : replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
+    iframe.title = replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
     iframe.referrerPolicy = 'strict-origin-when-cross-origin';
     iframe.sandbox.add('allow-scripts', 'allow-same-origin', 'allow-presentation');
     iframe.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
@@ -111,7 +107,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     Object.assign(iframe.style, { display: 'block', border: '0', width: '100%', height: '100%' });
     const source = new URL(`https://www.youtube-nocookie.com/embed/${videoId}`);
     const embedParams = new URLSearchParams({ enablejsapi: '1', controls: '0', playsinline: '1', origin: window.location.origin });
-    if (startSeconds != null) embedParams.set('start', String(startSeconds));
+    if (requestedOffset.current != null) embedParams.set('start', String(requestedOffset.current));
     source.search = embedParams.toString();
     iframe.src = source.href;
     element.appendChild(iframe);
@@ -134,6 +130,26 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
     }
     document.addEventListener('visibilitychange', attemptAutoplay);
 
+    function setFallbackSource() {
+      const params = new URLSearchParams({ controls: '1', playsinline: '1' });
+      if (requestedOffset.current != null) params.set('start', String(requestedOffset.current));
+      source.search = params.toString();
+      iframe.src = source.href;
+    }
+    const jump = (seconds: number) => {
+      current.current?.seekTo(seconds, true);
+      draft.current = null;
+      setScrubbing(false);
+      setTimeline((previous) => ({ ...previous, current: previous.duration > 0 ? Math.min(previous.duration, seconds) : seconds }));
+    };
+    let queued: number | null = null;
+    playbackCommand.current = (seconds) => {
+      requestedOffset.current = seconds;
+      if (fellBack) setFallbackSource();
+      else if (current.current) jump(seconds ?? 0);
+      else queued = seconds ?? 0;
+    };
+
     const fallback = () => {
       if (disposed || fellBack) return;
       fellBack = true;
@@ -143,10 +159,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       autoplayTried = true;
       observer?.disconnect();
       // The fallback keeps the provider's own controls, without claiming ARES can control playback.
-      const fallbackParams = new URLSearchParams({ controls: '1', playsinline: '1' });
-      if (startSeconds != null) fallbackParams.set('start', String(startSeconds));
-      source.search = fallbackParams.toString();
-      iframe.src = source.href;
+      setFallbackSource();
       setState('fallback');
     };
     useNativeControls.current = fallback;
@@ -159,6 +172,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
           window.clearTimeout(handshake);
           current.current = target;
           setState('ready');
+          if (queued !== null) { jump(queued); queued = null; }
           attemptAutoplay();
         },
         onStateChange: ({ data }) => {
@@ -191,13 +205,26 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       disposed = true;
       stopPlayTimer();
       useNativeControls.current = null;
+      playbackCommand.current = null;
       current.current = null;
       window.clearTimeout(handshake);
       observer?.disconnect();
       document.removeEventListener('visibilitychange', attemptAutoplay);
       try { player?.destroy(); } finally { iframe.remove(); }
     };
-  }, [videoId, replay, startSeconds, matchLabel, startPlayTimer, stopPlayTimer]);
+  }, [videoId, replay, startPlayTimer, stopPlayTimer]);
+
+  useEffect(() => {
+    const frame = host.current?.querySelector('iframe');
+    if (frame) frame.title = matchLabel ? `${matchLabel} video on YouTube`
+      : replay ? 'Official FTC event broadcast on YouTube' : 'Official FTC event stream on YouTube';
+  }, [matchLabel, replay, videoId]);
+
+  useEffect(() => {
+    if (seekRevision === handledRevision.current) return;
+    handledRevision.current = seekRevision;
+    playbackCommand.current?.(startSeconds ?? null);
+  }, [seekRevision, startSeconds]);
 
   useEffect(() => {
     if (state === 'loading' || state === 'fallback') return;
@@ -242,7 +269,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
       </View>
       {state !== 'fallback' && timeline.duration > 0 && (
         <View style={styles.scrubber}>
-          <input type="range" aria-label="Video position" aria-valuetext={`${timeLabel(timeline.current)} of ${timeLabel(timeline.duration)}`}
+          <input type="range" aria-label="Video position" aria-valuetext={`${videoTimeLabel(timeline.current)} of ${videoTimeLabel(timeline.duration)}`}
             min={0} max={timeline.duration} step={1} value={timeline.current}
             onPointerDown={(event) => {
               draft.current = Number(event.currentTarget.value);
@@ -272,7 +299,7 @@ export default function OfficialStreamPlayer({ videoId, replay = false, maxPlaye
             }}
             style={{ flex: 1, minWidth: 90, height: 26, margin: 0, accentColor: '#d93545', cursor: scrubbing ? 'grabbing' : 'pointer' }} />
           <Text style={[styles.note, { color: t.c.textMuted, fontVariant: ['tabular-nums'] }]}>
-            {timeLabel(timeline.current)} / {timeLabel(timeline.duration)}
+            {videoTimeLabel(timeline.current)} / {videoTimeLabel(timeline.duration)}
           </Text>
         </View>
       )}
