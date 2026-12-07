@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import Svg, { Circle, Line, Polyline, Text as SvgText } from 'react-native-svg';
 import { useTheme } from '@/components/shared/theme';
-import { Card, CollapsibleSection } from '@/components/shared/ui';
+import { Card, SectionHeader } from '@/components/shared/ui';
 import { Cell, HeadCell, TableHead, TableRow, TableShell } from '@/components/shared/Table';
 import { TrendTabs } from '@/components/shared/TrendTabs';
 import { Feather } from '@expo/vector-icons';
@@ -50,6 +50,7 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
   seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean;
 }) {
   const t=useTheme();
+  const compact = useWindowDimensions().width < 480;
   const [phase,setPhase]=useState<TeamHistoryPhase>('overall');
   const [detailsOpen,setDetailsOpen]=useState(false);
   const [width,setWidth]=useState(320);
@@ -57,18 +58,19 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
   const activeLabel=PHASES.find(({id})=>id===phase)?.label ?? 'Overall';
   const wide = width >= 540;
   const plotWidth = wide ? Math.floor((width - 24) / 2) : width;
-  return <CollapsibleSection title="Season history" storageKey="team-season-history" hideActionWhenCollapsed action={rows.length > 0 ? (
+  return <View style={[styles.inset, compact && styles.insetCompact]}>
+    <SectionHeader title="Season history" action={rows.length > 0 ? (
       <Pressable accessibilityRole="button" accessibilityLabel={`Show ${activeLabel} season values`}
         aria-haspopup="dialog" onPress={()=>setDetailsOpen(true)} style={styles.valuesToggle}>
         <Text style={[t.font.caption,{color:t.c.textMuted}]}>Values</Text>
         <Feather name="chevron-right" size={13} color={t.c.textMuted} />
       </Pressable>
-    ) : undefined}>
+    ) : undefined} />
     {rows.length === 0 ? <Card>
       <Text accessibilityLiveRegion="polite" style={[t.font.small,{color:t.c.textMuted}]}>
         {loading ? 'Loading season history…' : 'No season stats available for this team.'}
       </Text>
-    </Card> : <Card>
+    </Card> : <Card style={compact && styles.cardCompact}>
       <TrendTabs options={PHASES} active={phase} onChange={setPhase} label="History scoring phase" />
       <View style={[styles.plots, wide && styles.plotsWide]} onLayout={({nativeEvent})=>{
         const current=Math.floor(nativeEvent.layout.width);
@@ -107,12 +109,15 @@ export function TeamHistoryChart({seasons,played,loading=false}:{
       </View>
     </Modal>}
 
-  </CollapsibleSection>;
+  </View>;
 }
 
 export default TeamHistoryChart;
 
 const styles=StyleSheet.create({
+  inset:{paddingHorizontal:16},
+  insetCompact:{paddingHorizontal:8},
+  cardCompact:{paddingHorizontal:16},
   plots:{gap:12,marginTop:12},
   plotsWide:{flexDirection:'row',gap:24},
   metric:{flexGrow:1,flexBasis:0,minWidth:0},
