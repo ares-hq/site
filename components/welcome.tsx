@@ -66,20 +66,20 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
               aria-level={1}
               style={[
                 styles.title,
-                { color: colors.text, fontSize: compact ? 32 : narrow ? 36 : 52, lineHeight: compact ? 38 : narrow ? 42 : 58 },
+                { color: colors.text, fontSize: compact ? 32 : narrow ? 36 : 48, lineHeight: compact ? 38 : narrow ? 42 : 54 },
               ]}
             >
-              Scout your next FTC event.
+              FTC teams and events
             </Text>
             <Text style={[styles.introText, { color: colors.muted }]}>
-              Follow matches, compare teams, and plan your alliance picks.
+              Check team performance, find events, and build your alliance shortlist.
             </Text>
             <HomeTeamPreview colors={colors} />
           </View>
 
           <View style={styles.workflows}>
             <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: colors.text }]}>
-              Scouting tools
+              Explore ARES
             </Text>
             {work.map((item) => (
               <Link key={item.href} href={item.href} asChild>
@@ -148,7 +148,7 @@ const styles = StyleSheet.create({
   stacked: { flexDirection: 'column', rowGap: 28 },
   intro: { width: '100%', maxWidth: 530 },
   desktopIntro: { flex: 1, width: undefined },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 24 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 18 },
   logo: { width: 36, height: 36, borderRadius: 9 },
   brandWord: { fontSize: 18, fontWeight: '700', letterSpacing: 0.8 },
   title: { fontWeight: '700', letterSpacing: -0.7 },

@@ -4,7 +4,10 @@ import { Feather } from '@expo/vector-icons';
 import { useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, lazy, Suspense, useContext, useEffect, useRef, useState } from 'react';
 import { Platform } from 'react-native';
-import { FLOATING_GUTTER, FLOATING_WIDTH, constrainFloatingPoint, constrainFloatingWidth, type FloatingPoint, type FloatingViewport } from './floatingWatchPosition';
+import {
+  FLOATING_DOCK_WIDTH, FLOATING_GUTTER, FLOATING_WIDTH, canDockFloatingWatch, canEmbedFloatingWatch, constrainFloatingPoint,
+  constrainFloatingWidth, dockedFloatingPoint, nearestFloatingDockEdge, type FloatingDockEdge, type FloatingPoint, type FloatingViewport,
+} from './floatingWatchPosition';
 import { officialPostLabel, type WatchResult } from './model';
 import { officialMatchVideo, videoTimeLabel, type MatchVideo } from './officialStream';
 import { useTabMatchWatch, watchKey } from './useTabMatchWatch';
@@ -90,6 +93,11 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const [screen, setScreen] = useState(viewport);
   const [position, setPosition] = useState<FloatingPoint | null>(null);
   const [preferredWidth, setPreferredWidth] = useState(FLOATING_WIDTH);
+  const [dock, setDock] = useState<{ edge: FloatingDockEdge; top: number } | null>(null);
+  const [panelHeight, setPanelHeight] = useState(254);
+  const restoreButton = useRef<HTMLButtonElement>(null);
+  const minimizeButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
   const grip = useRef<{ id: number; x: number; width: number } | null>(null);
   const panel = useRef<HTMLElement>(null);
   const drag = useRef<{ id: number; x: number; y: number; rect: DOMRect } | null>(null);
@@ -120,7 +128,11 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       const environment = viewport();
       setScreen(environment);
       const rect = panel.current?.getBoundingClientRect();
-      if (rect) setPosition((previous) => previous ? constrainFloatingPoint(previous, rect, environment) : null);
+      if (rect) {
+        setPanelHeight(rect.height);
+        if (!dock) setPosition((previous) => previous ? constrainFloatingPoint(previous, rect, environment) : null);
+      }
+      if (dock && !canDockFloatingWatch(environment)) setDock(null);
     };
     const visible = window.visualViewport;
     window.addEventListener('resize', fit);
@@ -134,14 +146,36 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       visible?.removeEventListener('scroll', fit);
       sizeObserver?.disconnect();
     };
-  }, []);
+  }, [dock]);
 
+  useEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    const target = dock ? restoreButton.current : minimizeButton.current;
+    target?.focus({ preventScroll: true });
+  }, [dock]);
+
+  const minimize = () => {
+    const area = viewport();
+    const rect = panel.current?.getBoundingClientRect();
+    if (!rect || !canDockFloatingWatch(area)) return;
+    moveFocus.current = true;
+    setDock({ edge: nearestFloatingDockEdge(rect, area), top: rect.top });
+  };
+  const restore = () => {
+    moveFocus.current = true;
+    setDock(null);
+  };
   const buttonStyle: React.CSSProperties = {
     flexShrink: 0, background: 'transparent', color: t.c.accentText, border: 0, borderRadius: 5,
     minHeight: 44, minWidth: 44, padding: 0, display: 'grid', placeItems: 'center',
   };
-  const width = constrainFloatingWidth(preferredWidth, screen);
-  const playerHeight = Math.max(200, screen.height - 172);
+  const canEmbed = canEmbedFloatingWatch(screen);
+  const edgeToEdge = screen.width < 232;
+  const width = dock ? FLOATING_DOCK_WIDTH : edgeToEdge ? screen.width : constrainFloatingWidth(preferredWidth, screen);
+  const playerHeight = dock ? 200 : Math.max(200, screen.height - 172);
+  const visiblePosition = dock ? dockedFloatingPoint(dock.edge, dock.top, panelHeight, screen) : position;
+  const directVideo = `https://www.youtube.com/watch?v=${playback.videoId}${playback.offset == null ? '' : `&t=${playback.offset}s`}`;
   const resizeTo = (requested: number) => {
     const rect = panel.current?.getBoundingClientRect();
     const area = viewport();
@@ -157,8 +191,8 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
   const bottom = Math.max(FLOATING_GUTTER, window.innerHeight - screen.top - screen.height + FLOATING_GUTTER);
   return (
     <section ref={panel} aria-label="Floating Match Watch" style={{
-      position: 'fixed', zIndex: 9000, left: position?.left, top: position?.top,
-      right: position ? undefined : right, bottom: position ? undefined : bottom,
+      position: 'fixed', zIndex: 9000, left: edgeToEdge ? screen.left : visiblePosition?.left, top: visiblePosition?.top,
+      right: visiblePosition || edgeToEdge ? undefined : right, bottom: visiblePosition ? undefined : bottom,
       boxSizing: 'border-box', width, maxHeight: Math.max(0, screen.height - 2 * FLOATING_GUTTER),
       display: 'flex', flexDirection: 'column', color: t.c.text, backgroundColor: t.c.raised,
       borderRadius: 12, border: `1px solid ${t.c.border}`, boxShadow: '0 8px 34px rgba(7, 12, 22, 0.24)', overflow: 'hidden',
@@ -168,7 +202,20 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
       close();
     }}>
       <header style={{ position: 'relative', display: 'flex', alignItems: 'center', flexShrink: 0,
-        paddingInlineStart: 28, borderBottom: `1px solid ${t.c.hairline}` }}>
+        paddingInlineStart: dock ? 0 : 28, borderBottom: `1px solid ${t.c.hairline}` }}>
+        {dock ? (
+          <button ref={restoreButton} type="button" aria-label="Restore floating Match Watch" title="Restore"
+            style={{
+              ...buttonStyle, flex: 1, minWidth: 0, cursor: 'pointer', display: 'flex', gap: 7,
+              alignItems: 'center', justifyContent: 'flex-start', paddingInline: 10, textAlign: 'left',
+            }} onClick={restore}>
+            <Feather name="maximize-2" size={14} color={t.c.accentText} aria-hidden />
+            <span style={{ fontSize: 12, fontWeight: 700, flexShrink: 0 }}>Restore</span>
+            <span title={video.eventName} style={{
+              overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: t.c.textMuted,
+            }}>{video.eventName}</span>
+          </button>
+        ) : <>
         <button type="button" aria-label="Resize floating player. Left or Up makes it larger; Right or Down makes it smaller; Home resets size."
           title="Drag to resize" style={{
             position: 'absolute', top: 0, left: 0, width: 28, height: 44,
@@ -233,18 +280,25 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
             {video.eventName}
           </span>
         </button>
+        {canDockFloatingWatch(screen) && <button ref={minimizeButton} type="button" aria-label="Minimize floating Match Watch" title="Minimize"
+          style={{ ...buttonStyle, cursor: 'pointer' }} onClick={minimize}>
+          <Feather name="minus" size={17} color={t.c.accentText} aria-hidden />
+        </button>}
+        </>}
         <button type="button" aria-label="Close floating Match Watch" style={{ ...buttonStyle, cursor: 'pointer' }} onClick={close}>
           <Feather name="x" size={17} color={t.c.accentText} aria-hidden />
         </button>
       </header>
-      <div style={{ flexShrink: 0, padding: '7px 7px 0' }}>
-        <Suspense fallback={<span role="status" style={{ fontSize: 12 }}>Loading official video…</span>}>
+      <div style={{ flexShrink: 0, padding: edgeToEdge ? '7px 0 0' : '7px 7px 0' }}>
+        {canEmbed ? <Suspense fallback={<span role="status" style={{ fontSize: 12 }}>Loading official video…</span>}>
           <OfficialStreamPlayer key={playback.videoId} videoId={playback.videoId} replay={video.replay} startSeconds={playback.offset}
-            matchLabel={playback.matchLabel} seekRevision={playback.seekRevision} jumpLiveRevision={playback.jumpLiveRevision}
+            matchLabel={dock ? undefined : playback.matchLabel} seekRevision={playback.seekRevision} jumpLiveRevision={playback.jumpLiveRevision}
             compact showExternalLink={false} maxPlayerHeight={playerHeight} />
-        </Suspense>
+        </Suspense> : <div style={{ padding: 8, color: t.c.textMuted, fontSize: 12, lineHeight: 1.35 }}>
+          The video needs more room here. <a href={directVideo} target="_blank" rel="noopener noreferrer" style={{ color: t.c.accentText }}>Open on YouTube</a>.
+        </div>}
       </div>
-      <div style={{
+      {!dock && <><div style={{
         borderTop: `1px solid ${t.c.hairline}`, padding: '5px 9px', flexShrink: 0,
         display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '2px 8px', color: t.c.textMuted, fontSize: 11, lineHeight: 1.35,
       }}>
@@ -290,7 +344,7 @@ function FloatingWatchWindow({ video, close }: { video: FloatingWatchVideo; clos
             );
           })}
         </ul>
-      </div>}
+      </div>}</>}
     </section>
   );
 }

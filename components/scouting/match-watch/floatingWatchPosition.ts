@@ -24,3 +24,26 @@ export function constrainFloatingWidth(preferred: number, viewport: Pick<Floatin
   const minimum = Math.min(FLOATING_MIN_WIDTH, maximum);
   return Number.isFinite(preferred) ? Math.min(maximum, Math.max(minimum, preferred)) : Math.min(maximum, FLOATING_WIDTH);
 }
+
+export type FloatingDockEdge = 'left' | 'right';
+export const FLOATING_DOCK_WIDTH = 224;
+
+export function canEmbedFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
+  return viewport.width >= 202 && viewport.height >= 272;
+}
+
+export function canDockFloatingWatch(viewport: Pick<FloatingViewport, 'width' | 'height'>): boolean {
+  // Reserve the visible 200px iframe, header, padding and viewport gutter.
+  return viewport.width >= FLOATING_DOCK_WIDTH + 2 * FLOATING_GUTTER && viewport.height >= 280;
+}
+
+export function nearestFloatingDockEdge(panel: Pick<FloatingPoint, 'left'> & { width: number }, viewport: FloatingViewport): FloatingDockEdge {
+  const distanceLeft = panel.left - viewport.left;
+  const distanceRight = viewport.left + viewport.width - panel.left - panel.width;
+  return distanceLeft < distanceRight ? 'left' : 'right';
+}
+
+export function dockedFloatingPoint(edge: FloatingDockEdge, top: number, height: number, viewport: FloatingViewport): FloatingPoint {
+  return constrainFloatingPoint({ left: edge === 'left' ? viewport.left : viewport.left + viewport.width, top },
+    { width: FLOATING_DOCK_WIDTH, height }, viewport);
+}

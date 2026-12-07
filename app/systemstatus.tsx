@@ -1,23 +1,13 @@
-// System status — lightweight client-side reachability + Cloudflare status board.
+// ARES reachability and independent Cloudflare provider notices.
 import { usePageTitleContext } from '@/app/_layout';
 import { Reveal, webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
 import { PageHeader } from '@/components/shared/ui';
+import { advisoryView, aresOverall, probeAresSite, probeHost, providerViews, readCloudflare,
+  recordAdvisory, sessionHistory, REFRESH_MS, STALE_MS, type AdvisoryState, type Health } from '@/components/shared/systemStatus';
 import { Feather } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-
-type Health = 'checking' | 'operational' | 'degraded' | 'down';
-
-type ServiceConfig = {
-  name: string;
-  url: string;
-  blurb: string;
-  /** `probe` = can we reach it at all (opaque no-cors fetch); `statuspage` = read a Statuspage v2 summary. */
-  kind: 'probe' | 'statuspage';
-  statusApi?: string;
-  timeout?: number;
-};
 
 type ServiceState = {
   name: string;
@@ -28,110 +18,24 @@ type ServiceState = {
   responseMs: number | null;
   lastChecked: number | null;
   history: boolean[]; // most-recent last
+  kind: 'site' | 'host';
 };
 
-const SERVICES: ServiceConfig[] = [
-  {
-    name: 'ARES site',
-    url: 'https://ares-bot.com',
-    blurb: 'The web app you are looking at.',
-    kind: 'probe',
-    timeout: 9000,
-  },
-  {
-    name: 'ARES API',
-    url: 'https://api.ares-bot.com',
-    blurb: 'API host reachability, not the timing of an event query.',
-    kind: 'probe',
-    timeout: 8000,
-  },
-  {
-    name: 'ARES Studio',
-    url: 'https://studio.ares-bot.com',
-    blurb: 'Studio sign-in host. This does not measure database queries.',
-    kind: 'probe',
-    timeout: 8000,
-  },
-  {
-    name: 'Cloudflare',
-    url: 'https://www.cloudflarestatus.com',
-    blurb: 'Cloudflare’s global status, not an ARES-specific check.',
-    kind: 'statuspage',
-    statusApi: 'https://www.cloudflarestatus.com/api/v2/status.json',
-    timeout: 7000,
-  },
-];
-
-const REFRESH_MS = 120_000;
+const SERVICES = [
+  { name:'ARES site', url:'https://ares-bot.com', blurb:'Verifies a known static file on this ARES website.', kind:'site' },
+  { name:'ARES API', url:'https://api.ares-bot.com', blurb:'Host reachability only; does not run a data query.', kind:'host' },
+  { name:'ARES Studio', url:'https://studio.ares-bot.com', blurb:'Sign-in host reachability only; does not test the database.', kind:'host' },
+] as const;
+const CLOUDFLARE_URL='https://www.cloudflarestatus.com';
 const MAX_HISTORY = 30;
 const isWeb = Platform.OS === 'web';
-
-/** Reach an arbitrary origin from the browser without tripping CORS. */
-async function probe(cfg: ServiceConfig): Promise<Pick<ServiceState, 'health' | 'detail' | 'responseMs'>> {
-  const start = performance.now();
-  try {
-    await fetch(cfg.url, {
-      method: 'GET',
-      mode: 'no-cors',
-      cache: 'no-store',
-      redirect: 'follow',
-      signal: AbortSignal.timeout(cfg.timeout ?? 8000),
-    });
-    const responseMs = Math.round(performance.now() - start);
-    // An opaque response only tells us the host answered — that's all we need here.
-    return {
-      health: responseMs > 4000 ? 'degraded' : 'operational',
-      detail: responseMs > 4000 ? 'Responding slowly' : 'Reachable',
-      responseMs,
-    };
-  } catch (err) {
-    const responseMs = Math.round(performance.now() - start);
-    const name = err instanceof Error ? err.name : '';
-    if (name === 'TimeoutError') return { health: 'down', detail: 'Request timed out', responseMs: null };
-    return { health: 'down', detail: 'Unreachable from your network', responseMs: responseMs || null };
-  }
-}
-
-/** Read a Statuspage.io v2 summary — these endpoints send permissive CORS headers. */
-async function readStatuspage(
-  cfg: ServiceConfig,
-): Promise<Pick<ServiceState, 'health' | 'detail' | 'responseMs'>> {
-  const start = performance.now();
-  try {
-    const res = await fetch(cfg.statusApi!, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(cfg.timeout ?? 7000),
-    });
-    const responseMs = Math.round(performance.now() - start);
-    if (!res.ok) return { health: 'degraded', detail: `Status API HTTP ${res.status}`, responseMs };
-    const json = (await res.json()) as { status?: { indicator?: string; description?: string } };
-    const indicator = (json.status?.indicator ?? 'none').toLowerCase();
-    const description = json.status?.description ?? 'Operational';
-    const health: Health =
-      indicator === 'none'
-        ? 'operational'
-        : indicator === 'minor'
-          ? 'degraded'
-          : indicator === 'major' || indicator === 'critical'
-            ? 'down'
-            : 'operational';
-    return { health, detail: description, responseMs };
-  } catch (err) {
-    const name = err instanceof Error ? err.name : '';
-    // Can't read the status feed — that's our problem, not necessarily Cloudflare's.
-    return {
-      health: 'degraded',
-      detail: name === 'TimeoutError' ? 'Status feed timed out' : 'Status feed unavailable',
-      responseMs: null,
-    };
-  }
-}
 
 const LABEL: Record<Health, string> = {
   checking: 'Checking…',
   operational: 'Operational',
   degraded: 'Degraded',
-  down: 'Down',
+  down: 'Failed',
+  unknown: 'Unavailable',
 };
 
 export default function SystemStatusScreen() {
@@ -155,6 +59,7 @@ export default function SystemStatusScreen() {
 
   const [services, setServices] = useState<ServiceState[]>(() =>
     SERVICES.map((s) => ({
+      kind: s.kind,
       name: s.name,
       url: s.url,
       blurb: s.blurb,
@@ -167,7 +72,9 @@ export default function SystemStatusScreen() {
   );
   const [busy, setBusy] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<number | null>(null);
-  const [countdown, setCountdown] = useState(REFRESH_MS / 1000);
+  const [now, setNow] = useState(() => Date.now());
+  const [advisory, setAdvisory] = useState<AdvisoryState>({result:null,checkedAt:null,lastSuccess:null});
+  const advisoryRun = useRef(0);
   const busyRef = useRef(false);
 
   useEffect(() => setPageTitleInfo({ customSuffix: 'System status' }), [setPageTitleInfo]);
@@ -176,10 +83,15 @@ export default function SystemStatusScreen() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
+    const run = ++advisoryRun.current;
+    void readCloudflare().then((result)=>{
+      if(run === advisoryRun.current) setAdvisory((previous)=>recordAdvisory(previous,result,Date.now()));
+    });
+    const origin = typeof window !== 'undefined' && isWeb ? window.location.origin : undefined;
     const results = await Promise.all(
       SERVICES.map(async (cfg) => ({
         name: cfg.name,
-        r: cfg.kind === 'statuspage' ? await readStatuspage(cfg) : await probe(cfg),
+        r: cfg.kind === 'site' ? await probeAresSite(origin) : await probeHost(cfg.url),
       })),
     );
     const now = Date.now();
@@ -187,12 +99,12 @@ export default function SystemStatusScreen() {
       prev.map((s) => {
         const hit = results.find((x) => x.name === s.name);
         if (!hit) return s;
-        const history = [...s.history, hit.r.health === 'operational'].slice(-MAX_HISTORY);
+        const history = sessionHistory(s.history,hit.r.health,MAX_HISTORY);
         return { ...s, ...hit.r, lastChecked: now, history };
       }),
     );
     setUpdatedAt(now);
-    setCountdown(REFRESH_MS / 1000);
+    setNow(now);
     setBusy(false);
     busyRef.current = false;
   }, []);
@@ -200,25 +112,27 @@ export default function SystemStatusScreen() {
   useEffect(() => {
     refresh();
     const tick = setInterval(refresh, REFRESH_MS);
-    const clock = setInterval(() => setCountdown((c) => (c > 0 ? c - 1 : 0)), 1000);
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    const onVisible=()=>{ if(document.visibilityState==='visible') { setNow(Date.now()); void refresh(); } };
+    if(isWeb && typeof document !== 'undefined') document.addEventListener('visibilitychange',onVisible);
     return () => {
+      advisoryRun.current++;
+      if(isWeb && typeof document !== 'undefined') document.removeEventListener('visibilitychange',onVisible);
       clearInterval(tick);
       clearInterval(clock);
     };
   }, [refresh]);
 
-  const overall = useMemo<{ health: Health; label: string }>(() => {
-    if (services.some((s) => s.health === 'checking')) return { health: 'checking', label: 'Checking systems…' };
-    if (services.some((s) => s.health === 'down')) return { health: 'down', label: 'Service disruption' };
-    if (services.some((s) => s.health === 'degraded')) return { health: 'degraded', label: 'Partial degradation' };
-    return { health: 'operational', label: 'All systems operational' };
-  }, [services]);
+  const overall = aresOverall(services,now);
+  const globalAdvisory = advisoryView(advisory,now);
+  const providers = providerViews(advisory,now);
+  const countdown = updatedAt ? Math.min(REFRESH_MS/1000,Math.max(0,Math.ceil((updatedAt + REFRESH_MS-now)/1000))) : REFRESH_MS/1000;
 
   const fmtMs = (ms: number | null) => (ms == null ? '—' : ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
   const uptime = (h: boolean[]) => (h.length ? Math.round((h.filter(Boolean).length / h.length) * 100) : null);
   const ago = (ts: number | null) => {
     if (!ts) return 'never';
-    const s = Math.round((Date.now() - ts) / 1000);
+    const s = Math.round((now - ts) / 1000);
     if (s < 60) return `${s}s ago`;
     if (s < 3600) return `${Math.round(s / 60)}m ago`;
     return `${Math.round(s / 3600)}h ago`;
@@ -228,7 +142,7 @@ export default function SystemStatusScreen() {
     <View style={styles.content}>
       <PageHeader
         title="System status"
-        subtitle="Live reachability checks, run from your browser every two minutes."
+        subtitle="Browser checks for ARES, plus independent Cloudflare provider status."
       />
 
       <Reveal>
@@ -259,6 +173,8 @@ export default function SystemStatusScreen() {
       <View style={styles.grid}>
         {services.map((s, i) => {
           const up = uptime(s.history);
+          const stale = s.lastChecked !== null && now-s.lastChecked > STALE_MS;
+          const health = stale ? 'unknown' : s.health;
           return (
             <Reveal
               key={s.name}
@@ -270,7 +186,7 @@ export default function SystemStatusScreen() {
                 <View style={styles.cardTop}>
                   <View style={{ flex: 1, minWidth: 0 }}>
                     <Pressable
-                      onPress={() => Linking.openURL(s.url)}
+                      onPress={() => Linking.openURL(s.kind === 'site' && isWeb && typeof window !== 'undefined' ? window.location.origin : s.url)}
                       style={isWeb ? ({ cursor: 'pointer' } as any) : undefined}
                     >
                       <Text style={[styles.cardName, { color: t.c.text }]} numberOfLines={1}>
@@ -282,9 +198,9 @@ export default function SystemStatusScreen() {
                       {s.blurb}
                     </Text>
                   </View>
-                  <View style={[styles.badge, { borderColor: color(s.health), backgroundColor: t.c.bgSubtle }]}>
-                    <View style={[styles.dot, { backgroundColor: color(s.health) }]} />
-                    <Text style={[styles.badgeText, { color: color(s.health) }]}>{LABEL[s.health]}</Text>
+                  <View style={[styles.badge, { borderColor: color(health), backgroundColor: t.c.bgSubtle }]}>
+                    <View style={[styles.dot, { backgroundColor: color(health) }]} />
+                    <Text style={[styles.badgeText, { color: color(health) }]}>{stale ? 'Stale' : LABEL[health]}</Text>
                   </View>
                 </View>
 
@@ -314,8 +230,8 @@ export default function SystemStatusScreen() {
                 </View>
 
                 {!!s.detail && s.health !== 'checking' && (
-                  <Text style={[styles.detail, { color: s.health === 'operational' ? t.c.textFaint : color(s.health) }]}>
-                    {s.detail}
+                  <Text style={[styles.detail, { color: s.health === 'operational' ? t.c.textFaint : color(health) }]}>
+                    {stale ? 'Last result: '+s.detail : s.detail}
                   </Text>
                 )}
               </View>
@@ -324,17 +240,25 @@ export default function SystemStatusScreen() {
         })}
       </View>
 
+      <Reveal>
+        <View style={[styles.card, styles.provider, { borderColor:t.c.border,backgroundColor:t.c.surface }]}>
+          <View style={styles.cardTop}>
+            <View style={{flex:1,minWidth:0}}>
+              <Pressable accessibilityRole="link" onPress={()=>Linking.openURL(CLOUDFLARE_URL)}>
+                <Text style={[styles.cardName,{color:t.c.text}]}>Cloudflare provider status <Text style={{color:t.c.textFaint}}>↗</Text></Text>
+              </Pressable>
+              <Text style={[styles.cardBlurb,{color:t.c.textFaint}]}>Cloudflare’s own reports. They are not ARES uptime checks.</Text>
+            </View>
+          </View>
+          <View style={styles.metrics}>{providers.map(({name,label})=>
+            <Metric key={name} label={name} value={label} t={t} />)}
+          </View>
+          <Text style={[styles.detail,{color:t.c.textMuted}]}>Global feed: {globalAdvisory.label}{globalAdvisory.detail ? ' · '+globalAdvisory.detail : ''}</Text>
+        </View>
+      </Reveal>
       <Text style={[styles.note, { color: t.c.textFaint }]}>
-        These checks run in your browser, so a service marked down may just be blocked by your network or an
-        extension. ARES services are reached with an opaque request — we can tell the host answered, not what it
-        returned or whether a data query succeeded. Cloudflare reads the official{' '}
-        <Text
-          style={{ color: t.c.accentText, ...(isWeb ? { cursor: 'pointer' } as any : {}) }}
-          onPress={() => Linking.openURL('https://www.cloudflarestatus.com')}
-        >
-          cloudflarestatus.com
-        </Text>{' '}
-        feed. Session results reset on reload.
+        ARES checks run from your browser and can fail on a blocked network. The website check verifies delivery of a known file, not every page.
+        An API or Studio response does not verify credentials, queries, or database health. Only ARES checks count toward the session results, which reset on reload.
       </Text>
     </View>
   );
@@ -404,5 +328,6 @@ const styles = StyleSheet.create({
   metricLabel: { fontSize: 10.5, fontWeight: '600', marginBottom: 2 },
   metricValue: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   detail: { fontSize: 11.5, lineHeight: 16 },
+  provider: { marginTop: 8, height:'auto' },
   note: { fontSize: 11.5, lineHeight: 17, marginTop: 20, maxWidth: 640 },
 });

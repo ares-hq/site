@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useDarkMode } from '@/context/DarkModeContext';
 import { webTransition } from '@/components/shared/motion';
+import { usePreviewFeedback } from '@/components/shared/usePreviewFeedback';
 
 const FooterLink = ({
   label,
@@ -17,7 +18,7 @@ const FooterLink = ({
 }) => {
   const [hovered, setHovered] = useState(false);
   return (
-    <Pressable onPress={onPress} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}>
+    <Pressable accessibilityRole="link" onPress={onPress} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}>
       <Text
         style={[
           styles.link,
@@ -34,6 +35,7 @@ const FooterLink = ({
 const Footer = () => {
   const router = useRouter();
   const { isDarkMode } = useDarkMode();
+  const showFeedback = usePreviewFeedback();
 
   const linkColor = isDarkMode ? '#94A3B8' : '#6b7280';
   const linkHover = isDarkMode ? '#60A5FA' : '#3b82f6';
@@ -57,6 +59,10 @@ const Footer = () => {
         <FooterLink label="Terms & Conditions" onPress={() => router.push('/tac')} color={linkColor} hoverColor={linkHover} />
         <Text style={[styles.separator, { color: sepColor }]}>·</Text>
         <FooterLink label="Systems Status" onPress={() => router.push('/systemstatus')} color={linkColor} hoverColor={linkHover} />
+        {showFeedback && (
+          <><Text style={[styles.separator, { color: sepColor }]}>·</Text>
+            <FooterLink label="Feedback" onPress={() => router.push('/feedback' as never)} color={linkColor} hoverColor={linkHover} /></>
+        )}
       </View>
 
       <Text style={[styles.copyright, { color: isDarkMode ? '#6B7280' : '#9ca3af' }]}>

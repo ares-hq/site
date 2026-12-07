@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { constrainFloatingPoint, constrainFloatingWidth } from './floatingWatchPosition.ts';
+import { canDockFloatingWatch, canEmbedFloatingWatch, constrainFloatingPoint, constrainFloatingWidth, dockedFloatingPoint, nearestFloatingDockEdge } from './floatingWatchPosition.ts';
 
 test('keeps a dragged panel inside the visible rect including visual-viewport offset', () => {
   const viewport = { left: 30, top: 50, width: 390, height: 650 };
@@ -21,4 +21,22 @@ test('width is adjustable on mobile and desktop while a narrow viewport takes pr
   assert.equal(constrainFloatingWidth(9999, { width: 390 }), 374);
   assert.equal(constrainFloatingWidth(9999, { width: 1440 }), 630);
   assert.equal(constrainFloatingWidth(420, { width: 260 }), 244);
+});
+
+test('docks to the closer horizontal edge with offset visual viewport and clamps vertical position', () => {
+  const viewport = { left: 30, top: 24, width: 390, height: 650 };
+  assert.equal(nearestFloatingDockEdge({ left: 38, width: 290 }, viewport), 'left');
+  assert.equal(nearestFloatingDockEdge({ left: 100, width: 310 }, viewport), 'right');
+  assert.equal(nearestFloatingDockEdge({ left: 38, width: 374 }, viewport), 'right');
+  assert.deepEqual(dockedFloatingPoint('left', 400, 253, viewport), { left: 38, top: 400 });
+  assert.deepEqual(dockedFloatingPoint('right', 700, 253, viewport), { left: 188, top: 413 });
+});
+
+test('requires enough room to dock without using a hidden or undersized embed', () => {
+  assert.equal(canDockFloatingWatch({ width: 320, height: 720 }), true);
+  assert.equal(canDockFloatingWatch({ width: 239, height: 720 }), false);
+  assert.equal(canDockFloatingWatch({ width: 400, height: 279 }), false);
+  assert.equal(canEmbedFloatingWatch({ width: 202, height: 272 }), true);
+  assert.equal(canEmbedFloatingWatch({ width: 201, height: 400 }), false);
+  assert.equal(canEmbedFloatingWatch({ width: 390, height: 200 }), false);
 });

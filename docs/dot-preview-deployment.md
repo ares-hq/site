@@ -37,3 +37,7 @@ For rollback, restore the last verified deployment in `ares-dot-preview-git`. If
 | Node | 22.16.0 for this preview project, via `NODE_VERSION` |
 
 Expo reads `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` into public JavaScript. Use the intended public API URL and a browser-safe anonymous/publishable client key, never a service-role credential. After any migration, repeat the Pages and custom-domain checks above.
+
+## Feedback inbox
+
+The preview hostname enables the footer Feedback link. The preview build routes only /api/feedback through Pages Functions, and that endpoint accepts only POSTs. The preview Pages project binds the separate ares-dot-feedback D1 database as ARES_FEEDBACK. Initialize or restore the schema with scripts/preview-feedback-schema.sql. There is no public API to list messages. Review submissions from Cloudflare → Storage & databases → D1 → ares-dot-feedback → Explore Data. The form collects a category and message, not a name, email, or IP address; keep this separate from production ARES data.
