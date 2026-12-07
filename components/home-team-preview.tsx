@@ -185,9 +185,22 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
 
         <View style={styles.statsSlot}>
           {typedTeam === null ? (
-            <Text aria-live="polite" style={[styles.message, { color: colors.muted }]}>
-              {teamText.trim() ? 'Enter a valid FTC team number.' : 'OPR and ranks appear as you type.'}
-            </Text>
+            teamText.trim() ? (
+              <Text aria-live="polite" style={[styles.message, { color: colors.muted }]}>Enter a valid team number.</Text>
+            ) : (
+              <View style={styles.grid} aria-hidden accessibilityElementsHidden>
+                <View style={styles.row}>
+                  <View style={styles.metric} />
+                  {phaseFields.map(([label]) => <Text key={label} style={[styles.cell, styles.phase, { color: colors.muted }]}>{label}</Text>)}
+                </View>
+                {['OPR', 'Rank'].map((label) => (
+                  <View key={label} style={styles.row}>
+                    <Text style={[styles.metric, { color: colors.muted }]}>{label}</Text>
+                    {phaseFields.map(([phase]) => <Text key={phase} style={[styles.cell, styles.phase, { color: colors.muted }]}>—</Text>)}
+                  </View>
+                ))}
+              </View>
+            )
           ) : state.kind === 'pending' ? (
             <Text aria-live="polite" style={[styles.message, { color: colors.muted }]}>Looking up team…</Text>
           ) : state.kind === 'error' ? (
@@ -223,6 +236,7 @@ export default function HomeTeamPreview({ colors }: { colors: Colors }) {
         </View>
 
         <View style={styles.actions}>
+          {!teamText.trim() && <Text style={[styles.message, { color: colors.muted }]}>Stats appear as you type.</Text>}
           {state.kind === 'error' ? (
             <Pressable accessibilityRole="button" style={styles.action} onPress={() => setAttempt((value) => value + 1)}>
               <Text style={[styles.actionText, { color: colors.accent }]}>Retry</Text>
