@@ -74,9 +74,6 @@ input:focus, textarea:focus { outline: none; }
 html[data-keyboard-nav] input:focus-visible, html[data-keyboard-nav] textarea:focus-visible {
   box-shadow: inset 0 -1px currentColor;
 }
-@media (prefers-reduced-motion: no-preference) {
-  #ares-field-motion { transition: transform 340ms cubic-bezier(0.18, 0.65, 0.28, 1); }
-}
 @media (forced-colors: active) {
   a[href]:focus-visible, button:focus-visible, input:focus-visible,
   select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {

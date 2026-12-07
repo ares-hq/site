@@ -2,9 +2,9 @@ import { webTransition } from '@/components/shared/motion'
 import { useTheme } from '@/components/shared/theme'
 import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
-import { useEffect, useState } from 'react'
-import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg'
+import { useState } from 'react'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { HomeFlowArt } from './home-flow-art'
 import HomeRankings from './home-rankings'
 import { HomeActionLink } from './home-action-link'
 import { HomeField } from './home-field'
@@ -33,66 +33,6 @@ function WorkflowLink({ item, columns }: { item: (typeof workflows)[number]; col
         <Text style={[styles.workflowDetail, { color: c.textMuted }]}>{item.detail}</Text>
       </Pressable>
     </Link>
-  )
-}
-
-/** A lightweight original backdrop. No animation, imagery requests, or data. */
-function FieldLines() {
-  const { isDark } = useTheme()
-  useEffect(() => {
-    if (Platform.OS !== 'web') return;
-    const scene = document.getElementById('ares-home-stage');
-    const layer = document.getElementById('ares-field-motion');
-    if (!scene || !layer) return;
-    const animate = window.matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
-    let frame = 0;
-    const reset = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-      layer.style.transform = '';
-    };
-    const move = (event: PointerEvent) => {
-      if (!animate.matches || event.pointerType !== 'mouse') return;
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const bounds = scene.getBoundingClientRect();
-        const axis = (position: number, size: number) => Math.max(-1, Math.min(1, 2 * position / Math.max(1, size) - 1));
-        const x = axis(event.clientX - bounds.left, bounds.width);
-        const y = axis(event.clientY - bounds.top, bounds.height);
-        layer.style.transform = `translate3d(${Math.round(x * 13)}px, ${Math.round(y * 8)}px, 0) rotate(${(x * 0.7).toFixed(2)}deg)`;
-      });
-    };
-    scene.addEventListener('pointermove', move, { passive: true });
-    scene.addEventListener('pointerleave', reset);
-    animate.addEventListener('change', reset);
-    return () => {
-      scene.removeEventListener('pointermove', move);
-      scene.removeEventListener('pointerleave', reset);
-      animate.removeEventListener('change', reset);
-      reset();
-    };
-  }, []);
-  return (
-    <View aria-hidden accessible={false} pointerEvents="none" style={styles.art}>
-      <View nativeID="ares-field-motion" style={styles.artLayer}>
-      <Svg width="100%" height="100%" viewBox="0 0 1060 445" preserveAspectRatio="none">
-        <Defs>
-          <LinearGradient id="ares-field-light" x1="0%" y1="95%" x2="100%" y2="0%">
-            <Stop offset="0" stopColor={isDark ? '#28354e' : '#e7f3ff'} />
-            <Stop offset="0.59" stopColor={isDark ? '#304e87' : '#a2c2ff'} />
-            <Stop offset="1" stopColor={isDark ? '#544379' : '#aeaefa'} />
-          </LinearGradient>
-        </Defs>
-        <Path d="M425 445C585 397 603 146 820 0H1060V445Z" fill="url(#ares-field-light)" />
-        <Path d="M367 445C565 420 586 132 785 0H839C621 150 604 425 435 445Z"
-          fill={isDark ? '#4d71ad' : '#c8d9ff'} fillOpacity={0.44} />
-        <Path d="M583 445C761 379 791 183 1060 42V78C828 201 790 413 656 445Z"
-          fill={isDark ? '#abb9f5' : '#faf5ff'} fillOpacity={0.15} />
-        <Path d="M486 445 871 0m-277 445L979 0M491 373h569M550 305h510M609 237h451M668 169h392M727 101h333"
-          fill="none" stroke={isDark ? '#d6e5ff' : '#f8fcff'} strokeWidth={1} strokeOpacity={0.5} />
-      </Svg>
-      </View>
-    </View>
   )
 }
 
@@ -127,7 +67,7 @@ export default function LandingPage() {
     <View nativeID="ares-home" style={[styles.page, { backgroundColor: c.bg }]}>
       <View onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
         <View nativeID="ares-home-stage" style={[styles.stage, wide && styles.stageWide, { paddingHorizontal: padding }]}>
-          {wide && <FieldLines />}
+          <HomeFlowArt animated={wide} />
           <View style={[styles.hero, wide && styles.heroWide]}>
             <View style={[styles.intro, wide ? styles.introWide : styles.introStack]}>
               <View style={styles.brand} nativeID="ares-home-logo">
@@ -192,8 +132,6 @@ const styles = StyleSheet.create({
   measure: { width: '100%', maxWidth: 1160, alignSelf: 'center', paddingBottom: 46 },
   stage: { position: 'relative', marginTop: 16, paddingTop: 14, paddingBottom: 10 },
   stageWide: { minHeight: 420, marginTop: 12, paddingVertical: 49, justifyContent: 'center' },
-  art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden', borderBottomRightRadius: 13 },
-  artLayer: { position: 'absolute', top: -10, bottom: -10, left: -18, right: -18 },
   hero: { gap: 23 },
   heroWide: { flexDirection: 'row', alignItems: 'center', gap: 34 },
   intro: { minWidth: 0, gap: 13 },
