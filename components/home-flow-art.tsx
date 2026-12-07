@@ -1,169 +1,168 @@
 import { useTheme } from '@/components/shared/theme'
 import { useEffect } from 'react'
-import { Platform, StyleSheet, View } from 'react-native'
-import Svg, { ClipPath, Defs, LinearGradient, Path, Stop } from 'react-native-svg'
+import { Platform, StyleSheet, Text, View } from 'react-native'
+import Svg, { Circle, Path } from 'react-native-svg'
 
-type Curve = readonly (readonly [number, number])[]
+type Point = readonly [number, number]
+type Pointer = { u: number; v: number; weight: number }
+const rest: Pointer = { u: 0, v: 0, weight: 0 }
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+const W = 1100
+const H = 445
+const ox = 815, oy = 265, ux = 222, uy = -54, vx = 106, vy = 143
+const determinant = ux * vy - uy * vx
 
-const boundary: Curve = [[408, 455], [597, 445], [642, 278], [734, 174], [840, 55], [876, 57], [973, 51], [1084, 43], [1080, -48], [1140, -61]]
-const bands: ReadonlyArray<{ top: Curve; bottom: Curve; ink: string; opacity: number }> = [
-  { top: [[480, 447], [642, 392], [644, 280], [799, 220], [958, 160], [983, 174], [1134, 56]],
-    bottom: [[480, 447], [704, 475], [794, 342], [891, 301], [983, 262], [1082, 241], [1134, 215]],
-    ink: 'violet', opacity: .86 },
-  { top: [[466, 453], [635, 424], [681, 331], [823, 286], [960, 242], [988, 265], [1135, 146]],
-    bottom: [[466, 453], [696, 470], [802, 420], [912, 386], [1030, 349], [1106, 364], [1135, 282]],
-    ink: 'cyan', opacity: .93 },
-  { top: [[553, 447], [739, 406], [759, 327], [914, 321], [1008, 317], [1076, 260], [1134, 248]],
-    bottom: [[553, 447], [773, 475], [821, 421], [984, 409], [1052, 403], [1081, 407], [1134, 345]],
-    ink: 'rose', opacity: .74 },
+// An illustrative fitted surface, not a heatmap or a rendering of real match data.
+// Each measured point has a residual, drawn between the fit and the observation.
+const samples = [
+  { u: -.88, v: .57, residual: 26, red: false }, { u: -.56, v: .81, residual: -22, red: false },
+  { u: -.5, v: .48, residual: 36, red: true }, { u: -.26, v: .69, residual: 15, red: false },
+  { u: 0, v: .98, residual: -31, red: true }, { u: .24, v: .89, residual: 27, red: false },
+  { u: .59, v: .78, residual: -18, red: true }, { u: .63, v: -.9, residual: 21, red: false },
+  { u: .84, v: .45, residual: 36, red: true }, { u: .92, v: .04, residual: -24, red: false },
+  { u: .99, v: -.68, residual: -25, red: true },
 ]
 
-type Flow = { phase: number; x: number; y: number }
-const rest: Flow = { phase: 0, x: 0, y: 0 }
-const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n))
-
-function curve(points: Curve, flow: Flow, band: number, start = 'M') {
-  let d = ''
-  points.forEach(([x, y], i) => {
-    // The top/left opening stays clear. The ribbons deform more near the
-    // exposed right edge, where color cannot make the hero copy unreadable.
-    const gain = clamp((x - 420) / 650, 0, 1)
-    const wave = flow.phase * 1.55 + x / 147 - y / 156 + band * .56
-    const dx = (Math.sin(wave) - Math.sin(wave - flow.phase * 1.55)) * 11 * gain + flow.x * gain * 19
-    const dy = (Math.cos(wave) - Math.cos(wave - flow.phase * 1.55)) * (17 + band) * gain + flow.y * gain * 24
-    d += (i === 0 ? start : i % 3 === 1 ? 'C' : ' ') + Math.round(x + dx) + ' ' + Math.round(y + dy)
-  })
-  return d
+function project(u: number, v: number, p: Pointer): Point {
+  const fit = 29 * Math.exp(-7 * ((u + .39) ** 2 + (v + .12) ** 2)) +
+    49 * Math.exp(-5 * ((u - .51) ** 2 + (v + .55) ** 2))
+  const distance = (u - p.u) ** 2 + (v - p.v) ** 2
+  const bend = p.weight * (59 * Math.exp(-1.9 * distance) - 21 * Math.exp(-.43 * distance))
+  const x = ox + ux * u + vx * v + p.weight * p.u * (9 + 5 * v)
+  const y = oy + uy * u + vy * v - fit - bend + p.weight * (13 * p.v * u + 9 * p.u * v)
+  return [Math.round(x * 10) / 10, Math.round(y * 10) / 10]
 }
 
-const surfaces = [
-  { id: 'boundary', ink: 'base', opacity: 1, path: (f: Flow) => curve(boundary, f, 0) + 'L1170 490H396Z' },
-  ...bands.map((r, i) => ({
-    id: r.ink, ink: r.ink, opacity: r.opacity,
-    path: (f: Flow) => curve(r.top, f, i + 2) + curve([...r.bottom].reverse(), f, i + 2, 'L') + 'Z',
-  })),
+const ticks = Array.from({ length: 17 }, (_, i) => -1 + i / 8)
+const tracks = [
+  ...Array.from({ length: 9 }, (_, i) => ({ id: 'column-' + i, fixed: (i - 4) / 4, across: false })),
+  ...Array.from({ length: 9 }, (_, i) => ({ id: 'row-' + i, fixed: (i - 4) / 4, across: true })),
 ]
+const path = (points: readonly Point[]) => points.map(([x, y], i) => (i ? 'L' : 'M') + x + ' ' + y).join('')
+const trackPath = (track: (typeof tracks)[number], p: Pointer) =>
+  path(ticks.map(t => track.across ? project(t, track.fixed, p) : project(track.fixed, t, p)))
+const boundsPath = (p: Pointer) => path([
+  ...ticks.map(u => project(u, -1, p)),
+  ...ticks.map(v => project(1, v, p)),
+  ...[...ticks].reverse().map(u => project(u, 1, p)),
+  ...[...ticks].reverse().map(v => project(-1, v, p)),
+]) + 'Z'
 
-const strands = Array.from({ length: 10 }, (_, i) => {
-  const dy = i * 11
-  const points: Curve = [[444 + 12 * i, 449], [607 + i * 8, 429 + dy * .2], [671, 317 + dy * .5],
-    [798, 265 + dy * .65], [948, 203 + dy * .9], [1020, 223 + dy], [1130, 115 + dy * 1.32]]
-  return { id: 'line-' + i, path: (f: Flow) => curve(points, f, i * .31 + 1) }
-})
-
-// Final desktop silhouette is 4 paths + 10 strands. Animate only their SVG
-// coordinates, never layout, and don't ship a renderer or request artwork.
 export function HomeFlowArt({ animated }: { animated: boolean }) {
-  const { isDark } = useTheme()
+  const { c, isDark } = useTheme()
   useEffect(() => {
     if (Platform.OS !== 'web' || !animated) return
     const stage = document.getElementById('ares-home-stage')
-    const svg = document.getElementById('ares-fluid-art')
+    const svg = document.getElementById('ares-scoring-mesh')
     if (!stage || !svg) return
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)')
-    const parts = [...surfaces, ...strands].map(part => ({ part, element: svg.querySelector('#ares-flow-' + part.id) }))
-    const edge = svg.querySelector('#ares-flow-clip-edge')
-    const flow: Flow = { ...rest }
-    let targetX = 0, targetY = 0, visible = false, played = false, raf = 0, limit = 0, last = 0
-    const permitted = () => visible && !reduce.matches && fine.matches && document.visibilityState === 'visible'
-    const paint = () => {
-      for (const { part, element } of parts) element?.setAttribute('d', part.path(flow))
-      edge?.setAttribute('d', surfaces[0].path(flow))
-    }
-    const stop = () => {
-      cancelAnimationFrame(raf)
-      raf = 0
-      last = 0
-      limit = 0
-    }
-    const tick = (now: number) => {
-      raf = 0
-      if (!permitted() || now >= limit) { stop(); return }
-      if (!last || now - last >= 31) {
-        const dt = last ? Math.min(65, now - last) / 1000 : 1 / 30
-        last = now
-        flow.phase += dt
-        const follow = 1 - Math.exp(-dt * 6)
-        flow.x += (targetX - flow.x) * follow
-        flow.y += (targetY - flow.y) * follow
-        paint()
+    const lines = tracks.map(t => svg.querySelector('#ares-mesh-' + t.id))
+    const stems = samples.map((_, i) => svg.querySelector('#ares-residual-' + i))
+    const points = samples.map((_, i) => svg.querySelector('#ares-observation-' + i))
+    const bounds = svg.querySelector('#ares-mesh-boundary')
+    const indicator = svg.querySelector('#ares-mesh-probe')
+    let pending = 0
+    let current = rest
+    const permitted = () => !reduce.matches && fine.matches && document.visibilityState === 'visible'
+    const draw = () => {
+      pending = 0
+      const p = permitted() ? current : rest
+      bounds?.setAttribute('d', boundsPath(p))
+      tracks.forEach((track, i) => lines[i]?.setAttribute('d', trackPath(track, p)))
+      samples.forEach(({ u, v, residual }, i) => {
+        const fit = project(u, v, p)
+        const observed = fit[1] - residual
+        stems[i]?.setAttribute('d', path([fit, [fit[0], observed]]))
+        points[i]?.setAttribute('cx', String(fit[0]))
+        points[i]?.setAttribute('cy', String(observed))
+      })
+      if (indicator && p.weight) {
+        const [x, y] = project(p.u, p.v, p)
+        indicator.setAttribute('cx', String(x))
+        indicator.setAttribute('cy', String(y))
       }
-      raf = requestAnimationFrame(tick)
+      indicator?.setAttribute('opacity', p.weight ? '.76' : '0')
     }
-    const wake = (ms: number) => {
-      if (!permitted()) return
-      limit = Math.max(limit, performance.now() + ms)
-      if (!raf) raf = requestAnimationFrame(tick)
+    const enqueue = () => { if (!pending) pending = requestAnimationFrame(draw) }
+    const reset = () => {
+      current = rest
+      enqueue()
     }
-    const maybeIntro = () => {
-      if (!played && permitted()) {
-        played = true
-        wake(3800) // Settles without a perpetually moving homepage.
-      }
+    const pointer = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || !permitted()) return
+      const b = svg.getBoundingClientRect()
+      const x = (event.clientX - b.left) * W / Math.max(1, b.width) - ox
+      const y = (event.clientY - b.top) * H / Math.max(1, b.height) - oy
+      const u = (vy * x - vx * y) / determinant
+      const v = (-uy * x + ux * y) / determinant
+      current = { u: clamp(u, -1, 1), v: clamp(v, -1, 1), weight: 1 }
+      enqueue()
     }
-    const onPointer = (e: PointerEvent) => {
-      if (e.pointerType !== 'mouse' || !permitted()) return
-      const b = stage.getBoundingClientRect()
-      targetX = clamp(2 * (e.clientX - b.left) / Math.max(1, b.width) - 1, -1, 1)
-      targetY = clamp(2 * (e.clientY - b.top) / Math.max(1, b.height) - 1, -1, 1)
-      wake(760)
-    }
-    const leave = () => { targetX = 0; targetY = 0; if (raf) wake(650) }
-    const update = () => {
-      if (!permitted()) {
-        stop()
-        if (reduce.matches) { Object.assign(flow, rest); paint() }
-      } else maybeIntro()
-    }
-    const observer = typeof IntersectionObserver === 'function' ? new IntersectionObserver(([entry]) => {
-      visible = !!entry?.isIntersecting
-      update()
-    }, { threshold: .08 }) : null
-    if (observer) observer.observe(stage)
-    else { visible = true; maybeIntro() }
-    stage.addEventListener('pointermove', onPointer, { passive: true })
-    stage.addEventListener('pointerleave', leave)
-    reduce.addEventListener?.('change', update)
-    fine.addEventListener?.('change', update)
-    document.addEventListener('visibilitychange', update)
+    stage.addEventListener('pointermove', pointer, { passive: true })
+    stage.addEventListener('pointerleave', reset)
+    reduce.addEventListener?.('change', reset)
+    fine.addEventListener?.('change', reset)
+    document.addEventListener('visibilitychange', reset)
     return () => {
-      stop()
-      observer?.disconnect()
-      stage.removeEventListener('pointermove', onPointer)
-      stage.removeEventListener('pointerleave', leave)
-      reduce.removeEventListener?.('change', update)
-      fine.removeEventListener?.('change', update)
-      document.removeEventListener('visibilitychange', update)
+      cancelAnimationFrame(pending)
+      stage.removeEventListener('pointermove', pointer)
+      stage.removeEventListener('pointerleave', reset)
+      reduce.removeEventListener?.('change', reset)
+      fine.removeEventListener?.('change', reset)
+      document.removeEventListener('visibilitychange', reset)
     }
   }, [animated])
 
-  const tones = isDark
-    ? { base: ['#22334f', '#4563ba', '#754bb2'], violet: ['#273363', '#5c62dd', '#995cc7'], cyan: ['#3659bc', '#2b9cd6', '#72b5d8'], rose: ['#455ec7', '#7856b9', '#be67a6'] }
-    : { base: ['#e0f3ff', '#85aaff', '#a89bfc'], violet: ['#98c4ff', '#6578f2', '#a27dff'], cyan: ['#b4dcff', '#48c4f4', '#99dafa'], rose: ['#a3cafb', '#ac9dfb', '#ffadca'] }
-
+  const mesh = isDark ? '#829af5' : '#325fcb'
+  const cross = isDark ? '#64b9da' : '#277c9a'
+  const blue = isDark ? '#80c6ee' : '#225cba'
+  const red = isDark ? '#ffa3a8' : '#b73e55'
   return (
-    <View aria-hidden accessible={false} pointerEvents="none" style={[styles.art, !animated && styles.staticArt]}>
-      <Svg id="ares-fluid-art" width="100%" height="100%" viewBox="0 0 1100 445" preserveAspectRatio="none">
-        <Defs>
-          {Object.entries(tones).map(([name, stops]) => <LinearGradient key={name} id={'ares-ink-' + name} x1="0%" y1="90%" x2="100%" y2="3%">
-            <Stop offset="0" stopColor={stops[0]} />
-            <Stop offset=".57" stopColor={stops[1]} />
-            <Stop offset="1" stopColor={stops[2]} />
-          </LinearGradient>)}
-          <ClipPath id="ares-flow-edge"><Path id="ares-flow-clip-edge" d={surfaces[0].path(rest)} /></ClipPath>
-        </Defs>
-        {surfaces.map(s => <Path key={s.id} id={'ares-flow-' + s.id} d={s.path(rest)}
-          fill={`url(#ares-ink-${s.ink})`} fillOpacity={s.opacity} clipPath={s.id === 'boundary' ? undefined : 'url(#ares-flow-edge)'} />)}
-        {strands.map((s, i) => <Path key={s.id} id={'ares-flow-' + s.id} d={s.path(rest)}
-          clipPath="url(#ares-flow-edge)" fill="none" stroke={isDark ? '#a9ebff' : '#f5fcff'}
-          strokeOpacity={i % 3 === 0 ? .53 : .28} strokeWidth={i % 3 === 0 ? 1.25 : .75} />)}
-      </Svg>
+    <>
+      <View aria-hidden accessible={false} pointerEvents="none" style={[styles.art, !animated && styles.smallArt]}>
+        <Svg id="ares-scoring-mesh" width="100%" height="100%" viewBox="0 0 1100 445" preserveAspectRatio="none">
+          <Path id="ares-mesh-boundary" d={boundsPath(rest)} fill={mesh} fillOpacity={isDark ? .115 : .062}
+            stroke={mesh} strokeOpacity={.65} strokeWidth={1.5} />
+          {tracks.map((track, i) => <Path key={track.id} id={'ares-mesh-' + track.id} d={trackPath(track, rest)}
+            fill="none" stroke={track.across ? mesh : cross}
+            strokeOpacity={i % 4 === 0 ? .61 : .35} strokeWidth={i % 4 === 0 ? 1.32 : .86} />)}
+          {samples.map(({ u, v, residual, red: side }, i) => {
+            const [x, y] = project(u, v, rest)
+            const ink = side ? red : blue
+            return <Path key={'stem-' + i} id={'ares-residual-' + i} d={path([[x, y], [x, y - residual]])}
+              stroke={ink} strokeOpacity={.7} strokeWidth={1.45} strokeDasharray="2 3" />
+          })}
+          {samples.map(({ u, v, residual, red: side }, i) => {
+            const [x, y] = project(u, v, rest)
+            const ink = side ? red : blue
+            return <Circle key={'sample-' + i} id={'ares-observation-' + i} cx={x} cy={y - residual}
+              r={3.8} fill={ink} stroke={c.raised} strokeWidth={1.2} />
+          })}
+          <Circle id="ares-mesh-probe" cx={0} cy={0} r={8} fill="none" stroke={blue} strokeWidth={1.55} opacity={0} />
+        </Svg>
+      </View>
+    </>
+  )
+}
+
+export function HomeScoringCaption() {
+  const { c } = useTheme()
+  return (
+    <View style={styles.key}>
+      <Text style={[styles.formula, { color: c.text }]}>
+        <Text style={styles.caption}>OPR model </Text> · Alliance score ≈ sum of team contributions
+      </Text>
+      <Text style={[styles.note, { color: c.textMuted }]}>Illustration, not match data</Text>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden', borderBottomRightRadius: 13 },
-  staticArt: { height: 148, left: '4%', right: 0, opacity: .35 },
+  art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden' },
+  smallArt: { height: 159, left: '4%', right: 0, opacity: .55 },
+  key: { alignSelf: 'flex-end', paddingTop: 9, paddingRight: 3, gap: 1 },
+  caption: { fontSize: 11, lineHeight: 16, fontWeight: '700' },
+  formula: { fontSize: 11, lineHeight: 15 },
+  note: { fontSize: 10, lineHeight: 13 },
 })

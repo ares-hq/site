@@ -4,7 +4,7 @@ import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
 import { useState } from 'react'
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
-import { HomeFlowArt } from './home-flow-art'
+import { HomeFlowArt, HomeScoringCaption } from './home-flow-art'
 import HomeRankings from './home-rankings'
 import { HomeActionLink } from './home-action-link'
 import { HomeField } from './home-field'
@@ -86,10 +86,13 @@ export default function LandingPage() {
               <HeroActions />
             </View>
 
-            <View style={[styles.lookup, wide && styles.lookupWide, {
-              borderColor: c.borderStrong, backgroundColor: c.raised,
-            }, wide && c.bg !== '#FFFFFF' && { shadowOpacity: 0.14 }]}>
-              <HomeTeamPreview colors={colors} />
+            <View style={wide && styles.productWide}>
+              <View style={[styles.lookup, wide && styles.lookupWide, {
+                borderColor: c.borderStrong, backgroundColor: c.raised,
+              }, wide && c.bg !== '#FFFFFF' && { shadowOpacity: 0.14 }]}>
+                <HomeTeamPreview colors={colors} />
+              </View>
+              {wide && <HomeScoringCaption />}
             </View>
           </View>
         </View>
@@ -145,7 +148,8 @@ const styles = StyleSheet.create({
   primary: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 42, paddingHorizontal: 14, borderRadius: 7, marginTop: 4 },
   primaryText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
   lookup: { width: '100%', maxWidth: 560, minWidth: 0, padding: 15, borderWidth: 1, borderRadius: 10 },
-  lookupWide: { flex: 1, width: undefined, padding: 22, shadowColor: '#172343', shadowOffset: { width: 0, height: 16 }, shadowRadius: 32, shadowOpacity: 0.22 },
+  productWide: { flex: 1, minWidth: 0, maxWidth: 480 },
+  lookupWide: { padding: 21, shadowColor: '#172343', shadowOffset: { width: 0, height: 16 }, shadowRadius: 32, shadowOpacity: 0.22 },
   playbook: { marginTop: 25 },
   sectionTitle: { fontSize: 20, lineHeight: 27, fontWeight: '700', marginBottom: 12 },
   workflows: { gap: 5 },
