@@ -75,7 +75,7 @@ html[data-keyboard-nav] input:focus-visible, html[data-keyboard-nav] textarea:fo
   box-shadow: inset 0 -1px currentColor;
 }
 @media (prefers-reduced-motion: no-preference) {
-  #ares-field-motion { transition: transform 180ms ease-out; }
+  #ares-field-motion { transition: transform 340ms cubic-bezier(0.18, 0.65, 0.28, 1); }
 }
 @media (forced-colors: active) {
   a[href]:focus-visible, button:focus-visible, input:focus-visible,

@@ -21,7 +21,7 @@ const routes = {
 export default function Analytics({ onNavigate }: { onNavigate?: SidebarNavigate }) {
   return <SidebarSection label="Analytics">
     <AnalyticsGroup segment="teams" label="Teams" icon="users" onNavigate={onNavigate} />
-    <AnalyticsGroup segment="matches" label="Matches" icon="activity" onNavigate={onNavigate} />
+    <AnalyticsGroup segment="matches" label="Matches" icon="game-controller" onNavigate={onNavigate} />
     <AnalyticsGroup segment="events" label="Events" icon="calendar" onNavigate={onNavigate} />
   </SidebarSection>;
 }
@@ -29,7 +29,7 @@ export default function Analytics({ onNavigate }: { onNavigate?: SidebarNavigate
 function AnalyticsGroup({ segment, label, icon, onNavigate }: {
   segment: keyof typeof routes;
   label: string;
-  icon: 'users' | 'activity' | 'calendar';
+  icon: 'users' | 'game-controller' | 'calendar';
   onNavigate?: SidebarNavigate;
 }) {
   const path = usePathname();

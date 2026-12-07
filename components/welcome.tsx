@@ -83,8 +83,11 @@ function FieldLines() {
             <Stop offset="1" stopColor={isDark ? '#544379' : '#aeaefa'} />
           </LinearGradient>
         </Defs>
-        <Path d="M430 445 815 0H1060V445Z" fill="url(#ares-field-light)" />
-        <Path d="M378 445 763 0h52L430 445Z" fill={isDark ? '#4d71ad' : '#c8d9ff'} fillOpacity={0.43} />
+        <Path d="M425 445C585 397 603 146 820 0H1060V445Z" fill="url(#ares-field-light)" />
+        <Path d="M367 445C565 420 586 132 785 0H839C621 150 604 425 435 445Z"
+          fill={isDark ? '#4d71ad' : '#c8d9ff'} fillOpacity={0.44} />
+        <Path d="M583 445C761 379 791 183 1060 42V78C828 201 790 413 656 445Z"
+          fill={isDark ? '#abb9f5' : '#faf5ff'} fillOpacity={0.15} />
         <Path d="M486 445 871 0m-277 445L979 0M491 373h569M550 305h510M609 237h451M668 169h392M727 101h333"
           fill="none" stroke={isDark ? '#d6e5ff' : '#f8fcff'} strokeWidth={1} strokeOpacity={0.5} />
       </Svg>
