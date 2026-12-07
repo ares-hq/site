@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.9';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261206.10';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';

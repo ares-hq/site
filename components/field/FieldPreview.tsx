@@ -2,7 +2,6 @@ import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Card, CollapsibleSection } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
-import FieldScoreLedger from './FieldScoreLedger';
 import React, { useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { fieldMatchEvidence } from './fieldMatchEvidence';
@@ -73,7 +72,7 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
   const description = match.loading ? 'Loading posted scores…'
     : !overlay ? 'No mapped scoring data was posted.' : null;
   return (
-    <Card padded={false} style={{ overflow: 'hidden' }}>
+    <Card padded={false} style={styles.matchCard}>
       <View style={styles.matchViewport}>
         {phases.length > 1 && (
           <View pointerEvents="box-none" style={styles.matchPhaseControls}>
@@ -96,10 +95,9 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
           title={`${FIELD_NAMES[seasonYear]} 3D scoring view for ${match.label}`} payload={overlay} />
       </View>
       {description && <Text accessibilityLiveRegion="polite" style={[styles.matchStatus, t.font.caption, { color: t.c.textMuted }]}>{description}</Text>}
-      {!match.loading && <FieldScoreLedger rawScore={rawScore} season={seasonYear} />}
-      {overlay && <View style={styles.footer}>
+      {(grid || flowers || classifier) && <View style={styles.footer}>
           <details style={{ color: t.c.textMuted, fontSize: 12 }}>
-            <summary style={{ cursor: 'pointer' }}>Scoring data</summary>
+            <summary style={{ cursor: 'pointer' }}>Field-specific details</summary>
             <p>Recorded scoring only. The field does not show robot positions or movement.</p>
             {grid && (grid.length === 0
               ? <p>No junction pieces recorded.</p>
@@ -111,9 +109,6 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
             ))}</ul>}
             {classifier && <ul>{(['red', 'blue'] as const).map((side) => (
               <li key={side}>{side === 'red' ? 'Red' : 'Blue'} classifier slots: {classifier[side]?.map((piece, i) => `${i + 1}: ${pieceName(piece)}`).join(', ') ?? 'not reported'}</li>
-            ))}</ul>}
-            {rows.length > 0 && <ul>{rows.map(({ id, label, unit, red, blue }, i) => (
-              <li key={`${id}:${i}`}>{label}{unit === 'points' ? ' (points)' : ''}: Red {red ?? 'not reported'}, Blue {blue ?? 'not reported'}</li>
             ))}</ul>}
           </details>
       </View>}
@@ -165,7 +160,8 @@ const styles = StyleSheet.create({
   bannerAction: { minHeight: 56, paddingVertical: 10, paddingHorizontal: 12, flexDirection: 'row', gap: 10, alignItems: 'center' },
   bannerCopy: { flex: 1, minWidth: 0, gap: 3 },
   bannerLink: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 0 },
-  matchViewport: { position: 'relative', width:'100%', maxWidth:1000, alignSelf:'center' },
+  matchCard: { overflow: 'hidden', width: '100%', maxWidth: 1002, alignSelf: 'center' },
+  matchViewport: { position: 'relative', width:'100%' },
   matchPhaseControls: {
     position: 'absolute', zIndex: 1, top: 8, left: 8, right: 8,
     alignItems: 'flex-start',
@@ -173,6 +169,6 @@ const styles = StyleSheet.create({
   phaseGroup: { flexDirection:'row', flexWrap:'wrap', maxWidth:'100%', borderRadius:6, borderWidth:1, gap:1, paddingHorizontal:2 },
   phase: { minHeight:32, minWidth:28, justifyContent:'center' },
   phaseFace: { minHeight:25, paddingHorizontal:6, borderRadius:4, justifyContent:'center' },
-  matchStatus: { paddingHorizontal: 8, paddingVertical: 4 },
-  footer: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 8 },
+  matchStatus: { paddingHorizontal: 14, paddingVertical: 4 },
+  footer: { alignItems: 'flex-start', paddingHorizontal: 14, paddingVertical: 8 },
 });
