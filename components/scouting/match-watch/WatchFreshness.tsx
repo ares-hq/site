@@ -11,9 +11,10 @@ type Props = {
   online: boolean;
   visible: boolean;
   following: boolean;
+  compact?: boolean;
 };
 
-export default function WatchFreshness({ checkedAt, rows, timezone, failures, online, visible, following }: Props) {
+export default function WatchFreshness({ checkedAt, rows, timezone, failures, online, visible, following, compact = false }: Props) {
   const t = useTheme();
   const [clock,setClock] = useState(Date.now);
   useEffect(() => {
@@ -24,7 +25,7 @@ export default function WatchFreshness({ checkedAt, rows, timezone, failures, on
   },[following,online,visible]);
   const checkStale = following && checkedAt !== null && clock-checkedAt > 180_000;
   const checked = checkedAt === null ? 'Not checked yet' : new Intl.DateTimeFormat(undefined, {
-    month:'short',day:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',
+    ...(compact ? {} : { month:'short', day:'numeric', second:'2-digit' }),hour:'numeric',minute:'2-digit',
   }).format(new Date(checkedAt));
   const latest = rows[0] ? officialPostLabel(rows[0],timezone,true) : 'None in this response';
   const status = !online ? 'Device offline. Automatic checks are paused.'
@@ -35,15 +36,15 @@ export default function WatchFreshness({ checkedAt, rows, timezone, failures, on
   return (
     <View style={styles.wrap}>
       <View style={styles.times}>
-        <Text style={[styles.detail,{color:t.c.textMuted}]}><Text style={styles.label}>Last successful check:</Text> {checked}</Text>
-        <Text style={[styles.detail,{color:t.c.textMuted}]}><Text style={styles.label}>Latest FIRST post:</Text> {checkedAt === null ? 'Not checked' : latest}</Text>
+        <Text style={[styles.detail,{color:t.c.textMuted}]}><Text style={styles.label}>{compact ? 'Checked:' : 'Last successful check:'}</Text> {checked}</Text>
+        {!compact && <Text style={[styles.detail,{color:t.c.textMuted}]}><Text style={styles.label}>Latest FIRST post:</Text> {checkedAt === null ? 'Not checked' : latest}</Text>}
       </View>
       {status && <Text accessibilityLiveRegion="polite" style={[styles.status,{color:t.c.text,backgroundColor:t.c.bgSubtle}]}>
         {status}
         {rows.length > 0 ? ' Showing last-known scores.' : ''}
         {online && failures >= 3 ? ' Use Refresh scores to resume.' : ''}
       </Text>}
-      <Text style={[styles.detail,{color:t.c.textMuted}]}>FIRST posting time is separate from the ARES rankings database sync.</Text>
+      {!compact && <Text style={[styles.detail,{color:t.c.textMuted}]}>FIRST posting time is separate from the ARES rankings database sync.</Text>}
     </View>
   );
 }

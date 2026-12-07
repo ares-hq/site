@@ -1,32 +1,31 @@
-import PlatformPage, { PlatformItem, PlatformStep } from '@/components/templates/PlatformPage';
+import PlatformPage, { type PlatformItem, type PlatformStep } from '@/components/templates/PlatformPage';
 import React from 'react';
 
 const commands: PlatformItem[] = [
-  { id: 'team', title: '/team', description: 'Full FIRST profile for any team — location, sponsors, season stats and event history.', usage: '/team <team_number>', icon: 'users' },
-  { id: 'match', title: '/match', description: 'OPR-based prediction for a hypothetical matchup between two alliances.', usage: '/match <red1 red2> <blue1 blue2>', icon: 'play' },
-  { id: 'favorite', title: '/favorite', description: 'Pin a team as your server favorite. Run it again on the same team to remove it.', usage: '/favorite <team_number>', icon: 'heart' },
-  { id: 'event', title: '/event', description: 'Rankings, top OPRs and results for an event, posted right in your channel.', usage: '/event <event_code>', icon: 'calendar' },
+  { title: '/team', description: 'Find a team’s location, season stats, and event history by team number.', icon: 'users' },
+  { title: '/match', description: 'Compare two hypothetical alliances with an OPR-based estimate, not an official result.', icon: 'activity' },
+  { title: '/favorite', description: 'Save a team for quicker access in your server.', icon: 'heart' },
 ];
 
 const steps: PlatformStep[] = [
-  { title: 'Add the bot to your server', description: 'Authorize ARES for the Discord server you scout from — takes a few seconds.', icon: 'plus-circle' },
-  { title: 'Run a command anywhere', description: 'Type any slash command in a channel and ARES replies instantly with live FTC data.', icon: 'message-square' },
-  { title: 'Pin the teams you care about', description: 'Use /favorite so your alliance and rivals are one command away all season.', icon: 'bookmark' },
+  { title: 'Choose a server', description: 'Open Discord and select a server where you can add apps.' },
+  { title: 'Try /team', description: 'In a channel, type /team and follow Discord’s prompt for a team number.' },
 ];
 
 export default function DiscordBotPage() {
   return (
     <PlatformPage
-      pageKey="discord"
       badgeIcon="message-circle"
+      badgeLabel="Discord bot"
       title="ARES for Discord"
-      description="Drop the ARES bot into your scouting server and pull team profiles, event rankings and OPR-based match predictions without leaving Discord."
+      description="Look up FTC teams or compare two alliances without leaving your scouting channel."
       ctaLabel="Add to Discord"
       ctaHref="https://discord.com/oauth2/authorize?client_id=1327489137238081566"
-      itemsTitle="Commands"
+      actionNote="Opens Discord authorization."
+      itemsTitle="Slash commands"
       items={commands}
       steps={steps}
-      monoUsage
+      commandReference
     />
   );
 }

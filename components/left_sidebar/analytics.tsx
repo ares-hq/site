@@ -16,11 +16,10 @@ import Controller from '../../assets/icons/game-controller.svg';
 import IdentificationBadge from '../../assets/icons/identification-badge.svg';
 
 type AnalyticsProps = {
-  close?: () => void;
-  isMobile?: boolean;
+  onNavigate?: (destination: string) => void;
 };
 
-const Analytics = ({ close, isMobile }: AnalyticsProps) => {
+const Analytics = ({ onNavigate }: AnalyticsProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const t = useTheme();
@@ -48,8 +47,8 @@ const Analytics = ({ close, isMobile }: AnalyticsProps) => {
   const rotateEvents = fadeAnimEvents.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
 
   const go = (path: string) => {
+    onNavigate?.(path);
     router.push(path as any);
-    if (isMobile) close?.();
   };
 
   const arrowFill = t.isDark ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.25)';

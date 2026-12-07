@@ -78,14 +78,14 @@ function MatchFieldBody({ seasonYear, match }: { seasonYear: SupportedYear; matc
         {phases.length > 1 && (
           <View pointerEvents="box-none" style={styles.matchPhaseControls}>
             <View pointerEvents="box-none" accessibilityLabel="Scoring phase"
-              style={[styles.phaseGroup,{ borderColor:t.c.border, backgroundColor:t.c.surface }]}>
+              style={[styles.phaseGroup,{ borderColor:t.c.border, backgroundColor:t.c.raised }]}>
               {phases.map((item) => (
                 <Pressable key={item} accessibilityRole="button" aria-pressed={phase === item}
                   onPress={() => setSelected(item)} style={styles.phase}>
                   <View pointerEvents="none" style={[styles.phaseFace, {
                     backgroundColor: phase === item ? t.c.accentSoft : 'transparent',
                   }]}>
-                    <Text style={[t.font.caption, { fontWeight:'600', color: phase === item ? t.c.accentText : t.c.text }]}>{phaseLabel(item)}</Text>
+                    <Text style={[t.font.caption, { color: t.c.text, fontWeight: phase === item ? '700' : '500', textDecorationLine: phase === item ? 'underline' : 'none' }]}>{phaseLabel(item)}</Text>
                   </View>
                 </Pressable>
               ))}

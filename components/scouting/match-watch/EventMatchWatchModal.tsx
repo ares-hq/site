@@ -40,8 +40,9 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
   const { height, width } = useWindowDimensions();
   const code = validEventCode(eventCode);
   const title = replay ? 'Event replay' : focusLabel;
-  const panelHeight = Math.min(820, Math.max(140, height - 24));
-  const wide = width >= 1000 || (width >= 620 && height <= 570);
+  const short = height < 480;
+  const panelHeight = Math.min(780, Math.max(140, height - (short ? 12 : 24)));
+  const wide = width >= 920 || (width >= 620 && height <= 570);
   useEffect(() => {
     if (!isWeb || !visible || !code || typeof document === 'undefined') return;
     const launcher = document.activeElement;
@@ -60,20 +61,20 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
   if (!visible || !code) return null;
   return (
     <Modal transparent visible animationType="none" onRequestClose={onClose} accessibilityLabel={title}>
-      <View style={styles.overlay}>
+      <View style={[styles.overlay, short && styles.shortOverlay]}>
         <Pressable accessible={false} focusable={false} importantForAccessibility="no" onPress={onClose}
           style={[StyleSheet.absoluteFill, styles.backdrop, isWeb && webBlur]} />
         <View style={[styles.panel, { height: panelHeight, borderColor: t.c.border, backgroundColor: t.c.raised }]}>
-          <View style={[styles.header, { borderBottomColor: t.c.border }]}>
+          <View style={[styles.header, short && styles.shortHeader, { borderBottomColor: t.c.border }]}>
             <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
               <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{title}</Text>
               <Text style={[styles.sub, { color: t.c.textMuted }]}>{eventName || code} · {year}</Text>
             </View>
-            <ModalButton label="Close" icon="x" onPress={onClose} />
+            <ModalButton label="Close" icon="x" iconOnly onPress={onClose} />
           </View>
-          <View style={styles.body}>
+          <View style={[styles.body, short && styles.shortBody]}>
             <EventUpdate key={watchKey(year, code)} code={code} year={year}
-              wide={wide} replay={replay} onClose={onClose}
+              wide={wide} replay={replay} onClose={onClose} compact={short}
               videoHeight={Math.max(200, Math.floor(wide ? Math.min(panelHeight * 0.65, panelHeight - 208) : panelHeight * 0.38))} />
           </View>
         </View>
@@ -82,8 +83,8 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
   );
 }
 
-function EventUpdate({ code, year, wide, replay, videoHeight, onClose }: {
-  code: string; year: SupportedYear; wide: boolean; replay: boolean; videoHeight: number; onClose: () => void;
+function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }: {
+  code: string; year: SupportedYear; wide: boolean; replay: boolean; videoHeight: number; compact: boolean; onClose: () => void;
 }) {
   const t = useTheme();
   const [attempt, retry] = useState(0);
@@ -111,14 +112,16 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose }: {
     <View style={[styles.content, wide && !!videoId && styles.split]}>
       {videoId && <View style={[styles.column, wide && styles.videoWide]}>
         <OfficialStreamPlayer key={selected?.id ?? 'event-broadcast'} videoId={videoId} replay={replay}
-          startSeconds={selected?.startSeconds} matchLabel={selected?.label} maxPlayerHeight={videoHeight}
+          startSeconds={selected?.startSeconds} matchLabel={selected?.label} maxPlayerHeight={videoHeight} compact={compact}
           onReturn={selected ? () => setSelected(null) : undefined}
           returnLabel={result.stream ? replay ? 'Back to broadcast' : 'Back to live feed' : 'Close video'} />
       </View>}
       {!videoId && !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
         FIRST hasn’t listed a supported event stream. Match videos appear where available.
       </Text>}
-      <ScrollView accessibilityLabel="Match results" focusable style={[styles.scoreScroll, wide && !!videoId && styles.scoresWide]}
+      <ScrollView accessibilityLabel="Match results" focusable style={[styles.scoreScroll, wide && !!videoId
+        ? [styles.scoresWide, { borderLeftColor: t.c.hairline }]
+        : videoId ? [styles.scoresStacked, { borderTopColor: t.c.hairline }] : null]}
         contentContainerStyle={styles.scoreBody} keyboardShouldPersistTaps="handled">
         {replay
           ? <ReplayScores year={year} event={result.event} clips={clips} />
@@ -169,10 +172,13 @@ function EventScores({ year, event, clips }: { year: SupportedYear; event: Watch
   const canNotify = Boolean(ongoing && supportsBrowserAlerts() && ongoing.alerts !== 'unavailable');
   return (
     <View style={styles.block}>
-      <WatchFreshness rows={rows} checkedAt={checkedAt} timezone={event.timezone}
+      <View style={styles.scoreTitleRow}>
+        <Text accessibilityRole="header" style={[styles.scoreTitle, { color: t.c.text }]}>Match results</Text>
+        <ModalButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" iconOnly disabled={fetching || !local.online} onPress={() => { void check(); }} />
+      </View>
+      <WatchFreshness compact rows={rows} checkedAt={checkedAt} timezone={event.timezone}
         failures={failures} online={local.online} visible={local.visible} following={!!ongoing} />
       <View style={styles.actions}>
-        <ModalButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" disabled={fetching || !local.online} onPress={() => { void check(); }} />
         {ongoing ? <ModalButton label="Stop watch" icon="square" onPress={watch.stopWatching} /> : available && (
           <ModalButton label={watch.state ? 'Watch this instead' : 'Follow this event'} icon="activity" onPress={() => {
             watch.startWatching({ key, year, event }, { rows: local.feed.rows, checkedAt: local.feed.checkedAt });
@@ -240,8 +246,8 @@ function ScoreRows({ rows, timezone, clips }: { rows: WatchResult[]; timezone: s
   );
 }
 
-function ModalButton({ label, icon, onPress, disabled = false }: {
-  label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void; disabled?: boolean;
+function ModalButton({ label, icon, onPress, disabled = false, iconOnly = false }: {
+  label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void; disabled?: boolean; iconOnly?: boolean;
 }) {
   const t = useTheme();
   const [focus, setFocus] = useState(false);
@@ -251,8 +257,8 @@ function ModalButton({ label, icon, onPress, disabled = false }: {
       style={({ pressed }) => [styles.button, {
         backgroundColor: focus ? t.c.accentSoft : 'transparent', borderColor: focus ? t.c.accent : 'transparent', opacity: pressed || disabled ? 0.65 : 1,
       }]}>
-      <Feather name={icon} size={14} color={t.c.accentText} />
-      <Text style={[styles.label, { color: t.c.text }]}>{label}</Text>
+      <Feather name={icon} size={iconOnly ? 17 : 14} color={t.c.accentText} />
+      {!iconOnly && <Text style={[styles.label, { color: t.c.accentText }]}>{label}</Text>}
     </Pressable>
   );
 }
@@ -260,10 +266,13 @@ function ModalButton({ label, icon, onPress, disabled = false }: {
 const webBlur = { backdropFilter: 'blur(8px)', WebkitBackdropFilter: 'blur(8px)' } as ViewStyle;
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: 12 },
+  shortOverlay: { padding: 6 },
+  shortHeader: { paddingVertical: 4 },
+  shortBody: { padding: 8 },
   backdrop: { backgroundColor: 'rgba(7, 12, 22, 0.63)' },
-  panel: { width: '100%', maxWidth: 1260, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
-  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 14, borderBottomWidth: 1 },
-  title: { fontSize: 20, lineHeight: 24, fontWeight: '800' },
+  panel: { width: '100%', maxWidth: 1120, borderWidth: 1, borderRadius: 14, overflow: 'hidden' },
+  header: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: 1 },
+  title: { fontSize: 18, lineHeight: 23, fontWeight: '700' },
   label: { fontSize: 13, fontWeight: '700' },
   sub: { fontSize: 12, lineHeight: 18 },
   body: { padding: 14, flex: 1, minHeight: 0 },
@@ -271,7 +280,10 @@ const styles = StyleSheet.create({
   split: { flexDirection: 'row', alignItems: 'stretch', gap: 22 },
   column: { minWidth: 0, flexShrink: 0 },
   videoWide: { flex: 1.65 },
-  scoresWide: { flex: 1 },
+  scoresWide: { flex: 1, borderLeftWidth: 1, paddingLeft: 14 },
+  scoresStacked: { borderTopWidth: 1, paddingTop: 4 },
+  scoreTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: 44 },
+  scoreTitle: { fontSize: 15, fontWeight: '700' },
   scoreScroll: { flex: 1, minWidth: 0, minHeight: 0 },
   scoreBody: { gap: 10, paddingBottom: 4 },
   block: { gap: 7 },

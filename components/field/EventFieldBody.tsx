@@ -47,12 +47,13 @@ function Choice({ label, selected, onPress, color }: { label: string; selected: 
     onPress={onPress} style={({ pressed }) => [styles.choice, { opacity: pressed ? 0.68 : 1 }]}>
     <View style={[styles.choiceFace, {
       backgroundColor: selected ? t.c.accentSoft : t.c.surface,
-      borderColor: selected ? t.c.accent : t.c.border,
+      borderColor: selected ? t.c.borderStrong : t.c.border,
     }]}>
       {color && <View style={[styles.swatch, { backgroundColor: color }]} />}
       <Text style={[t.font.caption, {
-        color: selected ? t.c.accentText : t.c.text,
-        fontWeight: '600',
+        color: t.c.text,
+        fontWeight: selected ? '700' : '600',
+        textDecorationLine: selected ? 'underline' : 'none',
       }]}>{label}</Text>
     </View>
   </Pressable>;

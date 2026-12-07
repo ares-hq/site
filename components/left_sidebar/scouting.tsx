@@ -1,7 +1,7 @@
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
-import { type Href, usePathname, useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
   Pressable,
@@ -12,20 +12,19 @@ import {
 import Binoculars from '../../assets/icons/binoculars.svg';
 
 type ScoutingProps = {
-  close?: () => void;
-  isMobile?: boolean;
+  onNavigate?: (destination: string) => void;
 };
 
-const Scouting = ({ close, isMobile }: ScoutingProps) => {
+const Scouting = ({ onNavigate }: ScoutingProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const t = useTheme();
   const scoutSheetActive = pathname === '/scouting/ScoutSheet';
   const watchActive = pathname === '/scouting/MatchWatch';
 
-  const handleNavigate = (href: Href) => {
+  const handleNavigate = (href: '/scouting/ScoutSheet' | '/scouting/MatchWatch') => {
+    onNavigate?.(href);
     router.push(href);
-    if (isMobile) close?.();
   };
 
   return (
@@ -64,6 +63,8 @@ const SidebarItem = ({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

@@ -61,9 +61,10 @@ function InnerLayout() {
 
   const [desktopSidebarVisible, setDesktopSidebarVisible, sidebarPreferenceReady] = useSidebarPreference('desktop-visible', true);
   const [mobileSidebarVisible, setMobileSidebarVisible] = useState(false);
+  const [sidebarDestination, setSidebarDestination] = useState<string | null>(null);
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
   const isDesktop = screenWidth > 800;
-  const sidebarVisible = isDesktop ? desktopSidebarVisible : mobileSidebarVisible;
+  const sidebarVisible = isDesktop ? desktopSidebarVisible && sidebarDestination === null : mobileSidebarVisible;
   const pathname = usePathname();
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -164,6 +165,20 @@ function InnerLayout() {
     scrollViewRef.current?.scrollTo({ y: 0, animated: true });
   }, [pathname]);
 
+  // A sidebar selection hides it for that destination, not as a saved
+  // preference. Back or another route restores the normal desktop choice.
+  useEffect(() => {
+    setSidebarDestination((destination) => destination === pathname ? destination : null);
+  }, [pathname]);
+
+  const toggleDesktopSidebar = () => {
+    if (sidebarDestination !== null) {
+      setSidebarDestination(null);
+    } else {
+      setDesktopSidebarVisible(!desktopSidebarVisible);
+    }
+  };
+
   useEffect(() => {
     setMobileSidebarVisible(false);
   }, [pathname, isDesktop]);
@@ -205,14 +220,14 @@ function InnerLayout() {
     return (
       <View style={[styles2.container, { backgroundColor: theme.backgroundColor }]}>
         <StatusBar barStyle={barStyle} backgroundColor={theme.backgroundColor} />
-        {desktopSidebarVisible && (
+        {sidebarVisible && (
           <View style={[styles2.sidebar, { width: 209, backgroundColor: theme.sidebarBackground }]}>
-            <LeftSidebar isMobile={false} />
+            <LeftSidebar onNavigate={setSidebarDestination} />
           </View>
         )}
 
         <View style={[styles2.contentArea, { backgroundColor: theme.contentBackground }]}>
-          <HeaderBar toggleSidebar={() => setDesktopSidebarVisible(!desktopSidebarVisible)} sidebarVisible={sidebarVisible} currentPage={currentPage} scrolled={scrolled} />
+          <HeaderBar toggleSidebar={toggleDesktopSidebar} sidebarVisible={sidebarVisible} currentPage={currentPage} scrolled={scrolled} />
           <ScrollView
             ref={scrollViewRef}
             onScroll={handleScroll}
@@ -266,7 +281,7 @@ function InnerLayout() {
         aria-hidden={!mobileSidebarVisible}
         pointerEvents={mobileSidebarVisible ? 'auto' : 'none'}
         style={[styles.sidebar, { transform: [{ translateX: sidebarTranslateX }], backgroundColor: theme.sidebarBackground }]}>
-        {mobileSidebarVisible && <LeftSidebar close={() => setMobileSidebarVisible(false)} isMobile={true} />}
+        {mobileSidebarVisible && <LeftSidebar onNavigate={() => setMobileSidebarVisible(false)} />}
         {sidebarVisible && (
           <Animated.View style={[styles.closeButton, { opacity: overlayOpacity, backgroundColor: theme.closeButtonBackground }]}>
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sidebar" style={[styles.closeButtonTouch, { backgroundColor: theme.closeButtonTouchBackground }]} onPress={() => setMobileSidebarVisible(false)}>

@@ -3,6 +3,7 @@ import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons'
 import { Feather } from '@expo/vector-icons'
 import { Link, useRouter } from 'expo-router'
 import { useState } from 'react'
+import HomeRankings from './home-rankings'
 import { Image, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
 
 const work = [
@@ -147,6 +148,8 @@ export default function LandingPage({ darkMode = false }: { darkMode?: boolean }
             </Link>
           ))}
         </View>
+
+        <HomeRankings colors={colors} />
 
         <View style={[styles.about, { borderColor: colors.border }]}>
           <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: colors.text }]}>About ARES</Text>

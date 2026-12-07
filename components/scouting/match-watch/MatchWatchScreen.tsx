@@ -6,9 +6,10 @@ import { Card, PageHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { eventOptions, eventWindow, localCalendarDay, officialPostLabel, validEventCode, EventWindow, WatchEvent, WatchResult } from './model';
+import { officialStreamId } from './officialStream';
 import { useMatchWatch } from './useMatchWatch';
 import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
@@ -16,8 +17,9 @@ import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchW
 const api = new ApiClient();
 const PICK_KEY = 'ares:match-watch:v1';
 const PAGE_SIZE = 12;
+const MultiEventWatch = lazy(() => import('./MultiEventWatch'));
 type Selection = { year: SupportedYear; code: string | null };
-type EventIndex = { year: SupportedYear; attempt: number; events: WatchEvent[] | null };
+type EventIndex = { year: SupportedYear; attempt: number; events: WatchEvent[] | null; streams?: Map<string, string> };
 
 function readSelection(): Selection | null {
   try {
@@ -64,6 +66,7 @@ export default function MatchWatchScreen() {
   const [query, setQuery] = useState('');
   const [chooserOpen, setChooserOpen] = useState(!linkedCode);
   const [attempt, retry] = useState(0);
+  const [multiOpen, setMultiOpen] = useState(false);
   const [index, setIndex] = useState<EventIndex | null>(null);
   const { year, code } = selection;
   const activeIndex = index?.year === year && index.attempt === attempt ? index : null;
@@ -78,8 +81,18 @@ export default function MatchWatchScreen() {
 
   useEffect(() => {
     let active = true;
-    void api.fetchEvents(year).then(eventOptions).then(
-      (events) => { if (active) setIndex({ year, attempt, events }); },
+    void api.fetchEvents(year).then((response) => {
+      const events = eventOptions(response);
+      const streams = new Map<string, string>();
+      for (const row of response.events) {
+        const code = validEventCode(row?.code);
+        if (!code) continue;
+        const id = officialStreamId({ events: [row] }, code);
+        if (id && !streams.has(code)) streams.set(code, id);
+      }
+      return { events, streams };
+    }).then(
+      (result) => { if (active) setIndex({ year, attempt, ...result }); },
       () => { if (active) setIndex({ year, attempt, events: null }); },
     );
     return () => { active = false; };
@@ -98,6 +111,10 @@ export default function MatchWatchScreen() {
       return { event, status: eventWindow(event, day) };
     }).sort(sortEvents);
   }, [activeIndex]);
+  const candidates = useMemo(() => multiOpen ? ordered.flatMap(({ event }) => {
+    const videoId = activeIndex?.streams?.get(event.code);
+    return videoId ? [{ code: event.code, name: event.name, locality: event.locality, videoId }] : [];
+  }) : [], [activeIndex, multiOpen, ordered]);
   const options = useMemo(() => {
     const terms = query.trim().toLowerCase().split(/\s+/);
     return ordered.filter(({ event }) => {
@@ -122,11 +139,25 @@ export default function MatchWatchScreen() {
       <Stack.Screen options={{ title: 'Match Watch' }} />
       <PageHeader
         title="Match Watch"
-        subtitle="Official FTC results, newest first."
-        right={selected && (
-          <WatchButton label={showChooser ? 'Hide events' : 'Change event'} icon="search" onPress={() => setChooserOpen((open) => !open)} />
-        )}
+        subtitle={multiOpen ? "Watch up to four official FTC broadcasts." : "Official FTC results, newest first."}
+        right={
+          <View style={styles.watchModeActions}>
+            {selected && !multiOpen && (
+              <WatchButton label={showChooser ? 'Hide events' : 'Change event'} icon="search" onPress={() => setChooserOpen((open) => !open)} />
+            )}
+            {Platform.OS === 'web' && (
+              <WatchButton label={multiOpen ? 'Single-event watch' : 'Multi-stream'} icon={multiOpen ? 'list' : 'grid'}
+                onPress={() => setMultiOpen((open) => !open)} />
+            )}
+          </View>
+        }
       />
+      {multiOpen && (
+        <Suspense fallback={<Loading label="Loading multi-stream…" />}>
+          <MultiEventWatch key={year} candidates={candidates} year={year}
+            loading={!activeIndex} failed={activeIndex?.events === null} />
+        </Suspense>
+      )}
       {tab.state && !viewingWatched && (
         <View style={[styles.otherWatch, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
           <Text style={[styles.helper, { color: t.c.text }]}>
@@ -135,7 +166,7 @@ export default function MatchWatchScreen() {
           <WatchButton label="Stop watch" icon="square" onPress={tab.stopWatching} />
         </View>
       )}
-      <View style={[styles.columns, twoColumns && styles.desktop]}>
+      {!multiOpen && <View style={[styles.columns, twoColumns && styles.desktop]}>
         {showChooser && <Card style={[styles.directory, twoColumns && styles.desktopDirectory]}>
           <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={(newYear) => {
             if (newYear === year) return;
@@ -195,7 +226,7 @@ export default function MatchWatchScreen() {
         {code && activeIndex?.events && !selected && (
           <Text style={[styles.helper, { color: t.c.textMuted }]}>That event code isn’t listed for this season. Try a different event or year.</Text>
         )}
-      </View>
+      </View>}
     </View>
   );
 }
@@ -337,7 +368,7 @@ function Loading({ label }: { label: string }) {
 
 function WatchButton({ label, icon, onPress, disabled = false }: { label: string; icon: keyof typeof Feather.glyphMap; onPress: () => void; disabled?: boolean }) {
   const t = useTheme();
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} onPress={onPress} disabled={disabled} style={({ pressed }) => [
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }} onPress={onPress} disabled={disabled} style={({ pressed }) => [
     styles.button, { backgroundColor: pressed ? t.c.accentSoft : t.c.bgSubtle, borderColor: t.c.border, opacity: disabled ? 0.65 : 1 },
   ]}>
     <Feather name={icon} size={15} color={t.c.accentText} /><Text style={{ color: t.c.text, fontWeight: '700', fontSize: 13 }}>{label}</Text>
@@ -345,6 +376,7 @@ function WatchButton({ label, icon, onPress, disabled = false }: { label: string
 }
 
 const styles = StyleSheet.create({
+  watchModeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   page: { gap: 12, width: '100%', maxWidth: 1120, alignSelf: 'center', paddingBottom: 24 },
   columns: { flexDirection: 'column', gap: 14, width: '100%' },
   desktop: { flexDirection: 'row', alignItems: 'flex-start' },

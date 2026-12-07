@@ -12,19 +12,18 @@ import App from '../../assets/icons/app-store-logo.svg';
 import Robot from '../../assets/icons/robot.svg';
 
 type PlatformsProps = {
-  close?: () => void;
-  isMobile?: boolean;
+  onNavigate?: (destination: string) => void;
 };
 
-const Platforms = ({ close, isMobile }: PlatformsProps) => {
+const Platforms = ({ onNavigate }: PlatformsProps) => {
   const router = useRouter();
   const pathname = usePathname();
   const t = useTheme();
   const iconColor = t.c.text;
 
   const nav = (path: string) => {
+    onNavigate?.(path);
     router.push(path as any);
-    if (isMobile) close?.();
   };
 
   return (
@@ -64,6 +63,8 @@ const SidebarItem = ({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

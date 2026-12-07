@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import House from '../../assets/icons/house.svg';
 
-const Home = ({ close, isMobile }: { close?: () => void; isMobile?: boolean }) => {
+const Home = ({ onNavigate }: { onNavigate?: (destination: string) => void }) => {
   const router = useRouter();
   const pathname = usePathname();
   const t = useTheme();
@@ -19,9 +19,11 @@ const Home = ({ close, isMobile }: { close?: () => void; isMobile?: boolean }) =
   return (
     <View style={styles.sidebarWrapper}>
       <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Home"
         onPress={() => {
+          onNavigate?.('/');
           router.push('/');
-          if (isMobile) close?.();
         }}
         onHoverIn={() => setHovered(true)}
         onHoverOut={() => setHovered(false)}

@@ -1,202 +1,129 @@
 import { usePageTitleContext } from '@/app/_layout';
-import { Reveal, webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
-import { SectionHeader } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+type Icon = keyof typeof Feather.glyphMap;
+
 export type PlatformItem = {
-  id: string;
   title: string;
   description: string;
-  usage: string;
-  icon: keyof typeof Feather.glyphMap;
+  icon: Icon;
 };
 
 export type PlatformStep = {
   title: string;
   description: string;
-  icon: keyof typeof Feather.glyphMap;
 };
 
 type Props = {
-  pageKey: string;
-  badgeIcon: keyof typeof Feather.glyphMap;
+  badgeIcon: Icon;
+  badgeLabel: string;
   title: string;
   description: string;
   ctaLabel: string;
-  ctaHref: string;
+  ctaHref: `https://${string}`;
+  actionNote: string;
   itemsTitle: string;
-  items: PlatformItem[];
-  steps: PlatformStep[];
-  /** render each item's `usage` in a monospace chip (for slash commands) */
-  monoUsage?: boolean;
+  items: readonly PlatformItem[];
+  steps: readonly PlatformStep[];
+  commandReference?: boolean;
+  setupNote?: string;
 };
 
 export default function PlatformPage({
-  pageKey,
-  badgeIcon,
-  title,
-  description,
-  ctaLabel,
-  ctaHref,
-  itemsTitle,
-  items,
-  steps,
-  monoUsage = false,
+  badgeIcon, badgeLabel, title, description, ctaLabel, ctaHref, actionNote,
+  itemsTitle, items, steps, commandReference, setupNote,
 }: Props) {
   const t = useTheme();
   const { setPageTitleInfo } = usePageTitleContext();
-  useEffect(() => setPageTitleInfo({ customSuffix: undefined }), [setPageTitleInfo, pageKey]);
+  useEffect(() => setPageTitleInfo({ customSuffix: undefined }), [setPageTitleInfo, title]);
 
   return (
-    <View style={{ flex: 1 }}>
-      {/* Hero — no box; an oversized ghost glyph gives it depth */}
-      <View style={styles.heroWrap}>
-        <Feather name={badgeIcon} size={220} color={t.c.text} style={styles.heroGhost} />
-        <Reveal offset={30}>
-          <View style={styles.hero}>
-            <View style={[styles.heroIcon, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
-              <Feather name={badgeIcon} size={20} color={t.c.accent} />
-            </View>
-            <Text style={[styles.heroTitle, { color: t.c.text }]}>{title}</Text>
-            <Text style={[styles.heroDesc, { color: t.c.textMuted }]}>{description}</Text>
-            <CtaButton label={ctaLabel} onPress={() => Linking.openURL(ctaHref)} />
-          </View>
-        </Reveal>
+    <View testID="platform-page" style={styles.page}>
+      <View style={[styles.hero, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
+        <View style={styles.eyebrow}>
+          <Feather name={badgeIcon} size={15} color={t.c.accentText} accessible={false} aria-hidden />
+          <Text style={[styles.eyebrowText, { color: t.c.accentText }]}>{badgeLabel}</Text>
+        </View>
+        <Text accessibilityRole="header" aria-level={1} style={[styles.title, { color: t.c.text }]}>{title}</Text>
+        <Text style={[styles.description, { color: t.c.textMuted }]}>{description}</Text>
+        <View style={styles.actions}>
+          {Platform.OS === 'web' ? (
+            <a href={ctaHref} aria-label={ctaLabel} style={{
+              display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, boxSizing: 'border-box',
+              padding: '7px 13px', borderRadius: 8, fontSize: 13, fontWeight: 700,
+              backgroundColor: t.c.accent, color: '#fff', textDecoration: 'none', outlineOffset: 3,
+            }}>
+              {ctaLabel}<Feather name="arrow-up-right" size={15} color="#fff" accessible={false} aria-hidden />
+            </a>
+          ) : (
+            <Pressable accessibilityRole="link" accessibilityLabel={ctaLabel}
+              onPress={() => { void Linking.openURL(ctaHref).catch(() => {}); }}
+              style={({ pressed }) => [styles.action, { backgroundColor: pressed ? t.c.accentHover : t.c.accent }]}>
+              <Text style={styles.actionLabel}>{ctaLabel}</Text>
+              <Feather name="arrow-up-right" size={15} color="#fff" accessible={false} aria-hidden />
+            </Pressable>
+          )}
+          <Text style={[styles.note, { color: t.c.textMuted }]}>{actionNote}</Text>
+        </View>
       </View>
 
-      {/* Items — one flat list, staggered in as you scroll */}
-      <Reveal>
-        <SectionHeader title={itemsTitle} count={items.length} />
-      </Reveal>
-      <View style={[styles.list, { borderColor: t.c.border }]}>
-        {items.map((it, i) => (
-          <Reveal key={it.id} delay={Math.min(i, 6) * 70} offset={26}>
-            <ItemRow item={it} monoUsage={monoUsage} last={i === items.length - 1} />
-          </Reveal>
-        ))}
-      </View>
-
-      {/* Steps — a connector line runs down the numbers */}
-      <Reveal>
-        <SectionHeader title="How it works" />
-      </Reveal>
-      <View style={[styles.steps, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
-        {steps.map((s, i) => (
-          <Reveal key={s.title} delay={Math.min(i, 6) * 80} offset={20}>
-            <View style={[styles.step, { borderTopColor: t.c.hairline, borderTopWidth: i === 0 ? 0 : 1 }]}>
-              <View style={styles.stepNumCol}>
-                {i > 0 && <View style={[styles.stepLine, { backgroundColor: t.c.border }]} />}
-                <View style={[styles.stepNum, { backgroundColor: t.c.accentSoft }]}>
-                  <Text style={[styles.stepNumText, { color: t.c.accentText }]}>{i + 1}</Text>
+      <View style={styles.details}>
+        <View style={styles.reference}>
+          <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: t.c.text }]}>{itemsTitle}</Text>
+          <View style={{ borderTopWidth: 1, borderTopColor: t.c.hairline }}>
+            {items.map((item) => (
+              <View key={item.title} style={[styles.item, { borderBottomColor: t.c.hairline }]}>
+                <Feather name={item.icon} size={16} color={t.c.accentText} accessible={false} aria-hidden />
+                <View style={styles.itemCopy}>
+                  <Text style={[styles.itemTitle, { color: t.c.text }, commandReference && styles.command]}>{item.title}</Text>
+                  <Text style={[styles.note, { color: t.c.textMuted }]}>{item.description}</Text>
                 </View>
-                {i < steps.length - 1 && <View style={[styles.stepLine, { backgroundColor: t.c.border }]} />}
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.stepTitle, { color: t.c.text }]}>{s.title}</Text>
-                <Text style={[styles.stepDesc, { color: t.c.textMuted }]}>{s.description}</Text>
+            ))}
+          </View>
+        </View>
+
+        <View style={[styles.setup, { borderColor: t.c.border }]}>
+          <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: t.c.text }]}>Getting started</Text>
+          {steps.map((step, index) => (
+            <View key={step.title} style={styles.step}>
+              <Text accessible={false} aria-hidden style={[styles.stepIndex, { color: t.c.accentText }]}>{index + 1}.</Text>
+              <View style={styles.itemCopy}>
+                <Text style={[styles.itemTitle, { color: t.c.text }]}>{step.title}</Text>
+                <Text style={[styles.note, { color: t.c.textMuted }]}>{step.description}</Text>
               </View>
-              <Feather name={s.icon} size={16} color={t.c.textFaint} />
             </View>
-          </Reveal>
-        ))}
+          ))}
+          {!!setupNote && <Text style={[styles.setupNote, { color: t.c.textMuted, borderTopColor: t.c.hairline }]}>{setupNote}</Text>}
+        </View>
       </View>
     </View>
   );
 }
 
-function CtaButton({ label, onPress }: { label: string; onPress: () => void }) {
-  const t = useTheme();
-  const [hover, setHover] = useState(false);
-  return (
-    <Pressable
-      onPress={onPress}
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
-      style={[styles.cta, webTransition(), { backgroundColor: hover ? t.c.accentHover : t.c.accent }]}
-    >
-      <Text style={styles.ctaText}>{label}</Text>
-      <Feather name="arrow-right" size={14} color="#fff" />
-    </Pressable>
-  );
-}
-
-function ItemRow({ item, monoUsage, last }: { item: PlatformItem; monoUsage: boolean; last: boolean }) {
-  const t = useTheme();
-  const [hover, setHover] = useState(false);
-  return (
-    <Pressable
-      onHoverIn={() => setHover(true)}
-      onHoverOut={() => setHover(false)}
-      style={[
-        styles.itemRow,
-        webTransition('background-color'),
-        { borderBottomColor: t.c.hairline, borderBottomWidth: last ? 0 : 1 },
-        hover && { backgroundColor: t.c.rowHover },
-      ]}
-    >
-      <Feather name={item.icon} size={16} color={hover ? t.c.accent : t.c.textFaint} style={{ marginTop: 2 }} />
-      <View style={{ flex: 1, gap: 3 }}>
-        <Text style={[styles.itemTitle, { color: t.c.text }]}>{item.title}</Text>
-        <Text style={[styles.itemDesc, { color: t.c.textMuted }]}>{item.description}</Text>
-        <Text
-          style={[
-            styles.itemUsage,
-            { color: t.c.textFaint },
-            monoUsage && { fontFamily: Platform.OS === 'web' ? 'ui-monospace, SFMono-Regular, Menlo, monospace' : 'monospace' },
-          ]}
-        >
-          {item.usage}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
 const styles = StyleSheet.create({
-  heroWrap: { position: 'relative', overflow: 'hidden', marginBottom: 4 },
-  heroGhost: {
-    position: 'absolute',
-    right: -46,
-    top: -40,
-    opacity: 0.05,
-    ...(Platform.OS === 'web' ? ({ pointerEvents: 'none' } as any) : {}),
-  },
-  hero: { alignItems: 'flex-start', gap: 14, maxWidth: 640, paddingTop: 6, paddingBottom: 10 },
-  heroIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heroTitle: { fontSize: 34, fontWeight: '800', letterSpacing: -1 },
-  heroDesc: { fontSize: 14.5, lineHeight: 22, maxWidth: 560 },
-  cta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 11,
-    marginTop: 4,
-    ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
-  },
-  ctaText: { color: '#fff', fontWeight: '700', fontSize: 13.5 },
-  list: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
-  itemRow: { flexDirection: 'row', gap: 14, paddingHorizontal: 16, paddingVertical: 14 },
-  itemTitle: { fontSize: 14, fontWeight: '700' },
-  itemDesc: { fontSize: 12.5, lineHeight: 18 },
-  itemUsage: { fontSize: 11, lineHeight: 15, marginTop: 2 },
-  steps: { borderWidth: 1, borderRadius: 16, overflow: 'hidden' },
-  step: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, paddingVertical: 16 },
-  stepNumCol: { width: 26, alignItems: 'center', alignSelf: 'stretch' },
-  stepLine: { width: 2, flex: 1, minHeight: 8 },
-  stepNum: { width: 26, height: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
-  stepNumText: { fontSize: 12, fontWeight: '800' },
-  stepTitle: { fontSize: 14, fontWeight: '700' },
-  stepDesc: { fontSize: 12.5, lineHeight: 18, marginTop: 2 },
+  page: { width: '100%', maxWidth: 1060, minWidth: 0, alignSelf: 'center', gap: 22, paddingBottom: 12 },
+  hero: { borderWidth: 1, borderRadius: 14, paddingVertical: 21, paddingHorizontal: 20, gap: 11, minWidth: 0 },
+  eyebrow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  eyebrowText: { fontSize: 12, lineHeight: 17, fontWeight: '700' },
+  title: { fontSize: 34, lineHeight: 39, fontWeight: '800', letterSpacing: -0.7 },
+  description: { fontSize: 15, lineHeight: 22, maxWidth: 540 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 6, paddingTop: 3 },
+  action: { minHeight: 44, borderRadius: 8, paddingHorizontal: 13, paddingVertical: 7, alignItems: 'center', flexDirection: 'row', gap: 6 },
+  actionLabel: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  details: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 20, minWidth: 0 },
+  reference: { flexGrow: 1.45, flexBasis: 415, minWidth: 0, maxWidth: '100%', gap: 10 },
+  setup: { flexGrow: 1, flexBasis: 270, minWidth: 0, maxWidth: '100%', borderWidth: 1, borderRadius: 12, padding: 15, gap: 12 },
+  sectionTitle: { fontSize: 17, lineHeight: 22, fontWeight: '700' },
+  item: { flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 11, paddingHorizontal: 5, borderBottomWidth: StyleSheet.hairlineWidth, gap: 9 },
+  itemCopy: { flex: 1, minWidth: 0, gap: 2 },
+  itemTitle: { fontSize: 13.5, lineHeight: 18, fontWeight: '700' },
+  note: { fontSize: 13, lineHeight: 19, minWidth: 0 },
+  command: { fontFamily: Platform.OS === 'web' ? 'ui-monospace, Menlo, monospace' : 'monospace' },
+  step: { flexDirection: 'row', alignItems: 'flex-start', gap: 7 },
+  stepIndex: { fontSize: 13, lineHeight: 18, fontWeight: '700', minWidth: 17 },
+  setupNote: { borderTopWidth: 1, paddingTop: 9, fontSize: 12, lineHeight: 17 },
 });

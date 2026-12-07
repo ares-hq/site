@@ -264,11 +264,11 @@ const SearchDropdown: React.FC<Props> = ({
           webTransition('border-color, background-color'),
           {
             backgroundColor: t.c.field,
-            borderColor: focused ? t.c.accent : t.c.border,
+            borderColor: focused ? t.c.borderStrong : t.c.border,
           },
         ]}
       >
-        <Feather name="search" size={14} color={focused ? t.c.accent : t.c.textMuted} />
+        <Feather name="search" size={14} color={t.c.textMuted} />
         <TextInput
           ref={inputRef}
           value={query}

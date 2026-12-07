@@ -9,11 +9,10 @@ import Home from "./left_sidebar/home"
 
 // Types
 type SidebarProps = {
-  close?: () => void
-  isMobile?: boolean
+  onNavigate?: (destination: string) => void
 }
 
-export default function SettingsStyleSidebar({ close, isMobile }: SidebarProps) {
+export default function SettingsStyleSidebar({ onNavigate }: SidebarProps) {
   const { isDarkMode } = useDarkMode()
 
   // Theme colors
@@ -29,11 +28,11 @@ export default function SettingsStyleSidebar({ close, isMobile }: SidebarProps) 
       <ScrollView showsVerticalScrollIndicator={false}>
 
         {/* Sidebar Content */}
-        <Home close={close} isMobile={isMobile} />
+        <Home onNavigate={onNavigate} />
         {/* <View style={[styles.separator, { backgroundColor: isDarkMode ? "rgba(71, 85, 105, 0.3)" : "#f3f4f6" }]} /> */}
-        <Analytics close={close} isMobile={isMobile} />
-        <Platforms close={close} isMobile={isMobile} />
-        <Scouting close={close} isMobile={isMobile} />
+        <Analytics onNavigate={onNavigate} />
+        <Scouting onNavigate={onNavigate} />
+        <Platforms onNavigate={onNavigate} />
       </ScrollView>
 
       {/* Footer */}

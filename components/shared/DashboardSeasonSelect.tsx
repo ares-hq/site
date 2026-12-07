@@ -18,7 +18,7 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
   const [focused, setFocused] = useState(false);
   const web = Platform.OS === 'web';
   return (
-    <View style={[styles.badge, { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.accent : 'transparent' }]}>
+    <View style={[styles.badge, { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : 'transparent' }]}>
       <View style={styles.wrap}>
         <Picker
           accessibilityLabel={label}
