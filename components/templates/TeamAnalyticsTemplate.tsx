@@ -1,5 +1,6 @@
 import { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { usePageTitleContext } from '@/app/_layout';
 import DataTable from '@/components/graphs/teamTables';
 import { ErrorState } from '@/components/shared/ErrorState';
@@ -41,7 +42,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const { setPageTitleInfo } = usePageTitleContext();
 
   // State variables
-  const [selectedYear, setSelectedYear] = useState<SupportedYear>(DEFAULT_SEASON);
+  const [selectedYear, setSelectedYear, viewReady] = useTabViewState<SupportedYear>(`team-year:${dataType}`, DEFAULT_SEASON,
+    (raw, fallback) => SUPPORTED_YEARS.find((year) => year === raw) ?? fallback);
   const [teams, setTeams] = useState<TeamInfo[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -81,7 +83,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 
   const handleYearChange = useCallback((year: SupportedYear) => {
     setSelectedYear(year);
-  }, []);
+  }, [setSelectedYear]);
 
   const onRefresh = useCallback(() => {
     fetchTeams(selectedYear, true);
@@ -89,8 +91,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 
   // Initial fetch
   useEffect(() => {
-    fetchTeams(selectedYear);
-  }, [selectedYear, fetchTeams]);
+    if (viewReady) fetchTeams(selectedYear);
+  }, [selectedYear, fetchTeams, viewReady]);
 
   // Update browser tab title with season and ranking type
   useEffect(() => {

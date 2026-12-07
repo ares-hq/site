@@ -1,7 +1,9 @@
+import { exactTeamNumber } from '@/api/official-team';
 import { filterTeams } from '@/api/algorithms/filter';
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
+import { useExactOfficialTeam } from '@/components/shared/useExactOfficialTeam';
 import { matchingEvents, useSearchIndex } from '@/components/shared/useSearchIndex';
 import { useDarkMode } from '@/context/DarkModeContext';
 import { Feather } from '@expo/vector-icons';
@@ -46,7 +48,12 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
 
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
-  const { teams, events, loading, hasError, retry } = useSearchIndex(year, open);
+  const { teams, events, loading: indexLoading, hasError: indexError, retry: retryIndex } = useSearchIndex(year, open && !!query.trim());
+  const official = useExactOfficialTeam(year, query, open, teams);
+  const officialTeam = official.team;
+  const loading = indexLoading || official.loading;
+  const hasError = indexError || official.hasError;
+  const retry = () => { retryIndex(); official.retry(); };
 
   const theme = {
     overlay: 'rgba(15, 23, 42, 0.45)',
@@ -123,7 +130,8 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
 
     if (!q) return cmdRows;
 
-    const teamRows: Row[] = filterTeams(teams, q)
+    const rankedTeams = filterTeams(teams, exactTeamNumber(q)?.toString() ?? q);
+    const teamRows: Row[] = (officialTeam ? [officialTeam, ...rankedTeams.filter((team) => team.teamNumber !== officialTeam.teamNumber)] : rankedTeams)
       .slice(0, 6)
       .flatMap((tm): Row[] => tm.teamNumber == null ? [] : [{
         kind: 'team',
@@ -142,7 +150,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
       }));
 
     return [...cmdRows, ...teamRows, ...eventRows];
-  }, [query, commands, teams, events]);
+  }, [query, commands, teams, events, officialTeam]);
 
   useEffect(() => {
     setActive((a) => Math.min(a, Math.max(0, rows.length - 1)));

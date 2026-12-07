@@ -1,9 +1,11 @@
 // SearchDropdown.tsx — global team / event search used in the header.
+import { exactTeamNumber } from '@/api/official-team';
 import { filterTeams } from '@/api/algorithms/filter';
 import { routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
+import { useExactOfficialTeam } from '@/components/shared/useExactOfficialTeam';
 import { matchingEvents, useSearchIndex } from '@/components/shared/useSearchIndex';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -113,7 +115,12 @@ const SearchDropdown: React.FC<Props> = ({
   useEffect(() => {
     if (wantsIndex) setStartedYear(year);
   }, [wantsIndex, year]);
-  const { teams, events, loading: isLoading, hasError, retry } = useSearchIndex(year, wantsIndex || startedYear === year);
+  const { teams, events, loading: indexLoading, hasError: indexError, retry: retryIndex } = useSearchIndex(year, wantsIndex || startedYear === year);
+  const official = useExactOfficialTeam(year, trimmedQuery, wantsIndex, teams);
+  const officialTeam = official.team;
+  const isLoading = indexLoading || official.loading;
+  const hasError = indexError || official.hasError;
+  const retry = () => { retryIndex(); official.retry(); };
   const inputRef = useRef<TextInput>(null);
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -126,7 +133,8 @@ const SearchDropdown: React.FC<Props> = ({
   // in the same render; a timer would briefly expose the previous query's rows.
   const results = useMemo<Item[]>(() => {
     if (!trimmedQuery) return [];
-    const teamItems: Item[] = filterTeams(teams, trimmedQuery)
+    const rankedTeams = filterTeams(teams, exactTeamNumber(trimmedQuery)?.toString() ?? trimmedQuery);
+    const teamItems: Item[] = (officialTeam ? [officialTeam, ...rankedTeams.filter((team) => team.teamNumber !== officialTeam.teamNumber)] : rankedTeams)
       .slice(0, Math.ceil(maxResults * 0.6))
       .map((team) => ({
         id: `team-${team.teamNumber}`,
@@ -145,7 +153,7 @@ const SearchDropdown: React.FC<Props> = ({
         eventCode: event.eventCode,
       }));
     return [...teamItems, ...eventItems];
-  }, [trimmedQuery, teams, events, maxResults]);
+  }, [trimmedQuery, teams, events, maxResults, officialTeam]);
 
   const handleSelect = useCallback(
     (item: Item) => {

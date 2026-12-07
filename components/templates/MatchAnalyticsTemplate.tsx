@@ -24,6 +24,7 @@ import {
   tableStyles,
   TeamPill,
 } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
@@ -64,22 +65,33 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const router = useRouter();
   const { setPageTitleInfo } = usePageTitleContext();
 
-  const [year, setYear] = useState<SupportedYear>(DEFAULT_SEASON);
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>(filter);
+  const [view, setView, viewReady] = useTabViewState(`match-list:${pageTitle}`, {
+    year: DEFAULT_SEASON as SupportedYear, typeFilter: filter, page: 0, query: '',
+    sortKey: 'score' as SortKey, sortAsc: false,
+  }, (raw, fallback) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+    const data = raw as Record<string, unknown>;
+    return {
+      year: SUPPORTED_YEARS.find((year) => year === data.year) ?? fallback.year,
+      typeFilter: TYPE_OPTIONS.find(({ value }) => value === data.typeFilter)?.value ?? fallback.typeFilter,
+      page: typeof data.page === 'number' && Number.isSafeInteger(data.page) && data.page >= 0 && data.page < 500 ? data.page : fallback.page,
+      query: typeof data.query === 'string' ? data.query.slice(0, 200) : fallback.query,
+      sortKey: data.sortKey === 'date' ? 'date' : fallback.sortKey,
+      sortAsc: typeof data.sortAsc === 'boolean' ? data.sortAsc : fallback.sortAsc,
+    };
+  });
+  const { year, typeFilter, page, query, sortKey, sortAsc } = view;
+  const changeView = (patch: Partial<typeof view>) => setView((previous) => ({ ...previous, ...patch }));
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
   const [leaders, setLeaders] = useState<AlliancePerformance[]>([]);
   const [stats, setStats] = useState<SeasonMatchStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(true);
   const [pageLoading, setPageLoading] = useState(true);
-  const [page, setPage] = useState(0);
 
-  const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
   const [teamRows, setTeamRows] = useState<AlliancePerformance[] | null>(null);
   const [teamLoading, setTeamLoading] = useState(false);
   const [allTeams, setAllTeams] = useState<TeamInfo[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('score');
-  const [sortAsc, setSortAsc] = useState(false);
 
   const matchType = typeFilter === 'all' ? undefined : typeFilter;
 
@@ -87,12 +99,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const searching = q.length > 0;
 
   const sortBy = (k: SortKey) => {
-    if (sortKey === k) setSortAsc((v) => !v);
-    else {
-      setSortKey(k);
-      setSortAsc(false); // score: highest first · date: newest first
-    }
-    setPage(0);
+    changeView({ sortKey: k, sortAsc: sortKey === k ? !sortAsc : false, page: 0 });
   };
 
   useEffect(() => {
@@ -101,6 +108,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
 
   // Season aggregates (count + score distribution) for the metadata strip.
   useEffect(() => {
+    if (!viewReady) return;
     let cancelled = false;
     setStatsLoading(true);
     getSeasonMatchStats(year, { matchType }).then((s) => {
@@ -112,11 +120,11 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     return () => {
       cancelled = true;
     };
-  }, [year, matchType]);
+  }, [year, matchType, viewReady]);
 
   // One server-ordered page of performances — never pulls the whole season.
   useEffect(() => {
-    if (searching) return;
+    if (!viewReady || searching) return;
     let cancelled = false;
     setPageLoading(true);
     getSeasonMatchLeaders(year, {
@@ -134,9 +142,10 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     return () => {
       cancelled = true;
     };
-  }, [year, matchType, sortKey, sortAsc, page, searching]);
+  }, [year, matchType, sortKey, sortAsc, page, searching, viewReady]);
 
   useEffect(() => {
+    if (!viewReady) return;
     let cancelled = false;
     getAllTeams(year).then((list) => {
       if (!cancelled) setAllTeams(list ?? []);
@@ -144,7 +153,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     return () => {
       cancelled = true;
     };
-  }, [year]);
+  }, [year, viewReady]);
 
   // Smart search: any team whose number OR name *contains* the query.
   const matchedTeams = useMemo(() => {
@@ -164,7 +173,6 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     }
     let cancelled = false;
     setTeamLoading(true);
-    setPage(0);
     Promise.all(matchedTeams.slice(0, 8).map((tm) => getTeamSeasonPerformances(year, tm.teamNumber as number))).then(
       (chunks) => {
         if (cancelled) return;
@@ -214,7 +222,8 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const busy = searching ? teamLoading : pageLoading;
   const totalCount = searching ? searchRows.length : stats?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PER_PAGE));
-  const pageRows = searching ? searchRows.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE) : leaders;
+  const shownPage = Math.min(page, totalPages - 1);
+  const pageRows = searching ? searchRows.slice(shownPage * PER_PAGE, (shownPage + 1) * PER_PAGE) : leaders;
   // Only blank the table to a skeleton when there's genuinely nothing to show yet.
   // Paging / sorting / filtering keeps the current rows in place (just dimmed) so the layout never jumps.
   const showSkeleton = busy && pageRows.length === 0;
@@ -234,12 +243,12 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           placeholder="Search teams…"
           placeholderTextColor={t.c.textMuted}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(query) => changeView({ query, page: 0 })}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
         />
         {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
+          <Pressable onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
             <Feather name="x" size={12} color={t.c.textMuted} />
           </Pressable>
         )}
@@ -262,8 +271,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
               <Pressable
                 key={o.value}
                 onPress={() => {
-                  setTypeFilter(o.value);
-                  setPage(0);
+                  changeView({ typeFilter: o.value, page: 0 });
                   setTypeMenuOpen(false);
                 }}
                 style={styles.menuItem}
@@ -298,7 +306,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         ]}
       />
 
-      <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={setYear} />
+      <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={(year) => changeView({ year, page: 0 })} />
 
       {searching && matchedTeams.length > 0 && (
         <Text style={[styles.searchNote, { color: t.c.textMuted }]}>
@@ -313,9 +321,9 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         footer={
           totalCount > 0 ? (
             <TablePager
-              page={page}
+              page={shownPage}
               totalPages={totalPages}
-              onPage={setPage}
+              onPage={(page) => changeView({ page })}
               label={`${totalCount.toLocaleString()} ${searching ? 'matches' : 'performances'}`}
             />
           ) : null

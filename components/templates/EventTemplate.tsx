@@ -6,6 +6,8 @@ import { TableSkeleton } from '@/components/shared/Skeleton';
 import { MetaRow } from '@/components/shared/MetaRow';
 import { webTransition } from '@/components/shared/motion';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TablePager, TableRow, TableShell, tableStyles } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
+import { restoreEventView } from './event-view-state';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
@@ -47,6 +49,12 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 const eventsCache = new Map<string, { data: EventListEntry[]; timestamp: number }>();
 const ALL_STATUSES = ['upcoming', 'ongoing', 'completed'] as const;
 type EventStatus = (typeof ALL_STATUSES)[number];
+const initialEventView = {
+    selectedYear: DEFAULT_SEASON as SupportedYear,
+    searchQuery: '', page: 0,
+    eventSort: 'date' as 'name' | 'status' | 'date', eventSortAsc: false,
+    selectedMonth: 'All', statusFilters: [...ALL_STATUSES], country: '', region: '',
+};
 type EventLoad = { year: SupportedYear; events: EventListEntry[]; timestamp: number } | null;
 const shortDateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
@@ -72,30 +80,24 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     const router = useRouter();
 
     // State
-    const [selectedYear, setSelectedYear] = useState<SupportedYear>(DEFAULT_SEASON);
+    const [view, setView, viewReady] = useTabViewState(`event-list:${pageTitle}`, initialEventView,
+        (stored, fallback) => restoreEventView(stored, fallback, SUPPORTED_YEARS, MONTHS));
+    const { selectedYear, searchQuery, page, eventSort, eventSortAsc, selectedMonth, statusFilters, country, region } = view;
+    const changeView = (patch: Partial<typeof initialEventView>) => setView((previous) => ({ ...previous, ...patch }));
     const [loaded, setLoaded] = useState<EventLoad>(null);
     const requestId = useRef(0);
-    const [searchQuery, setSearchQuery] = useState('');
     const [searchFocused, setSearchFocused] = useState(false);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [page, setPage] = useState(0);
-    const [eventSort, setEventSort] = useState<'name' | 'status' | 'date'>('date');
-    const [eventSortAsc, setEventSortAsc] = useState(false);
 
     // Dropdown Visibility
     const [statusDropdownVisible, setStatusDropdownVisible] = useState(false);
     const [monthDropdownVisible, setMonthDropdownVisible] = useState(false);
     
-    // Filters
-    const [selectedMonth, setSelectedMonth] = useState('All');
-    const [statusFilters, setStatusFilters] = useState<EventStatus[]>([...ALL_STATUSES]);
-    const [country, setCountry] = useState('');
-    const [region, setRegion] = useState('');
 
     const events = useMemo(() => loaded?.year === selectedYear ? loaded.events : [], [loaded, selectedYear]);
-    const showLoading = loading || refreshing || (loaded?.year !== selectedYear && !error);
+    const showLoading = !viewReady || loading || refreshing || (loaded?.year !== selectedYear && !error);
     const lastUpdated = loaded?.year === selectedYear ? new Date(loaded.timestamp) : null;
 
     const fetchEvents = useCallback(async (year: SupportedYear, isRefresh = false) => {
@@ -129,9 +131,10 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     }, [locationFilters]);
 
     useEffect(() => {
+        if (!viewReady) return;
         void fetchEvents(selectedYear);
         return () => { requestId.current += 1; };
-    }, [fetchEvents, selectedYear]);
+    }, [fetchEvents, selectedYear, viewReady]);
 
     useEffect(() => {
         setPageTitleInfo({ customSuffix: `(${GAME_NAMES[selectedYear] || selectedYear})` });
@@ -200,14 +203,9 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
 
     const hasFilters = !!(searchQuery || country || region || selectedMonth !== 'All' || statusFilters.length !== ALL_STATUSES.length);
     const clearFilters = () => {
-        setSearchQuery('');
-        setCountry('');
-        setRegion('');
-        setStatusFilters([...ALL_STATUSES]);
-        setSelectedMonth('All');
+        changeView({ searchQuery: '', country: '', region: '', statusFilters: [...ALL_STATUSES], selectedMonth: 'All', page: 0 });
         setStatusDropdownVisible(false);
         setMonthDropdownVisible(false);
-        setPage(0);
     };
 
     const sortedEvents = useMemo(() => {
@@ -229,9 +227,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     }, [sortedEvents, currentPage]);
 
     const sortEventsBy = (k: 'name' | 'status' | 'date') => {
-        if (eventSort === k) setEventSortAsc((v) => !v);
-        else { setEventSort(k); setEventSortAsc(k === 'name' || k === 'status'); }
-        setPage(0);
+        changeView({ eventSort: k, eventSortAsc: eventSort === k ? !eventSortAsc : k !== 'date', page: 0 });
     };
 
 
@@ -266,10 +262,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                     requestId.current += 1;
                     setLoading(true);
                     setError(null);
-                    setSelectedYear(year);
-                    setCountry('');
-                    setRegion('');
-                    setPage(0);
+                    changeView({ selectedYear: year, country: '', region: '', page: 0 });
                 }} />
 
                 {(
@@ -290,12 +283,12 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         placeholderTextColor={t.c.textMuted}
                                         value={searchQuery}
                                         accessibilityLabel="Search events"
-                                        onChangeText={(value) => { setSearchQuery(value); setPage(0); }}
+                                        onChangeText={(value) => changeView({ searchQuery: value, page: 0 })}
                                         onFocus={() => setSearchFocused(true)}
                                         onBlur={() => setSearchFocused(false)}
                                     />
                                     {searchQuery.length > 0 && (
-                                        <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setSearchQuery(''); setPage(0); }} hitSlop={8}>
+                                        <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => changeView({ searchQuery: '', page: 0 })} hitSlop={8}>
                                             <Feather name="x" size={12} color={t.c.textMuted} />
                                         </Pressable>
                                     )}
@@ -306,7 +299,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                             accessibilityLabel="Country"
                                             selectedValue={country}
                                             enabled={!showLoading && !error && countries.length > 0}
-                                            onValueChange={(value) => { setCountry(value); setRegion(''); setPage(0); }}
+                                            onValueChange={(value) => changeView({ country: value, region: '', page: 0 })}
                                             style={[styles.picker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
                                         >
                                             <Picker.Item label="All countries" value="" />
@@ -316,7 +309,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                             accessibilityLabel="State or region"
                                             selectedValue={region}
                                             enabled={!showLoading && !error && regions.length > 0}
-                                            onValueChange={(value) => { setRegion(value); setPage(0); }}
+                                            onValueChange={(value) => changeView({ region: value, page: 0 })}
                                             style={[styles.picker, { backgroundColor: t.c.field, borderColor: t.c.border, color: t.c.text }]}
                                         >
                                             <Picker.Item label="All regions" value="" />
@@ -336,7 +329,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, right: 0, width: 150 }]}>
                                             <ScrollView style={{ maxHeight: 260 }}>
                                                 {MONTHS.map(m => (
-                                                    <TouchableOpacity key={m} accessibilityRole="button" accessibilityState={{ selected: selectedMonth === m }} aria-pressed={selectedMonth === m} style={styles.menuItem} onPress={() => { setSelectedMonth(m); setMonthDropdownVisible(false); setPage(0); }}>
+                                                    <TouchableOpacity key={m} accessibilityRole="button" accessibilityState={{ selected: selectedMonth === m }} aria-pressed={selectedMonth === m} style={styles.menuItem} onPress={() => { changeView({ selectedMonth: m, page: 0 }); setMonthDropdownVisible(false); }}>
                                                         <Text style={{ fontWeight: selectedMonth === m ? '600' : '400', color: t.c.text, fontSize: 13 }}>{m}</Text>
                                                         {selectedMonth === m && <Check height={13} width={13} fill={t.c.accent} />}
                                                     </TouchableOpacity>
@@ -358,7 +351,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                             {ALL_STATUSES.map(s => (
                                                 <TouchableOpacity key={s} accessibilityRole="checkbox" accessibilityState={{ checked: statusFilters.includes(s) }} aria-checked={statusFilters.includes(s)} style={styles.menuItem} onPress={() => {
                                                     const next = statusFilters.includes(s) ? statusFilters.filter(v => v !== s) : [...statusFilters, s];
-                                                    if (next.length > 0) { setStatusFilters(next); setPage(0); }
+                                                    if (next.length > 0) changeView({ statusFilters: next, page: 0 });
                                                 }}>
                                                     <Text style={{ fontWeight: statusFilters.includes(s) ? '600' : '400', color: t.c.text, fontSize: 13, textTransform: 'capitalize' }}>{s}</Text>
                                                     {statusFilters.includes(s) && <Check height={13} width={13} fill={t.c.accent} />}
@@ -382,7 +375,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                             <TablePager
                                 page={currentPage}
                                 totalPages={totalPages}
-                                onPage={setPage}
+                                onPage={(page) => changeView({ page })}
                                 label={`${filteredEvents.length} event${filteredEvents.length === 1 ? '' : 's'}`}
                             />
                         ) : undefined}

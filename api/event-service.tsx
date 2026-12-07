@@ -1,3 +1,4 @@
+import { readEventRegistration, type EventRegistration } from "./event-registration-roster";
 import { isPostedEventResult } from "./event-results-state";
 import { calculateTeamOPR } from "./algorithms/calcOPR";
 import { extractTeamNumbers, processMatches } from "./match-processor";
@@ -59,14 +60,14 @@ function calculateTeamStats(matches: any[], team: number) {
 
 // --- Main Exported Functions ---
 
-const loadEventSources = (eventCode: string, season: SupportedYear) => {
-  const api = new ApiClient();
+const loadEventSources = (eventCode: string, season: SupportedYear, dashboardApi?: ApiClient) => {
+  const api = dashboardApi ?? new ApiClient();
   return Promise.all([
     api.fetchEvents(season, eventCode),
     api.fetchMatches(season, eventCode),
     api.fetchQualScores(season, eventCode),
     api.fetchPlayoffScores(season, eventCode),
-    api.fetchTeams(season, eventCode),
+    dashboardApi ? api.fetchEventRosterPage(season, eventCode) : api.fetchTeams(season, eventCode),
   ]);
 };
 
@@ -96,19 +97,23 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
 }
 
 export type EventDashboardData =
-  | { kind: 'event'; event: EventInfo; schedule: { dateStart: unknown; dateEnd: unknown; timezone: unknown }; results: 'posted' | 'awaiting' | 'unavailable' }
+  | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: { dateStart: unknown; dateEnd: unknown; timezone: unknown }; results: 'posted' | 'awaiting' | 'unavailable' }
   | { kind: 'not-found' | 'unavailable' };
 
 export async function getEventDashboardData(eventCode: string, season: SupportedYear): Promise<EventDashboardData> {
-  const sources = await loadEventSources(eventCode, season);
-  const [eventRes, matchesRes] = sources;
+  const api = new ApiClient();
+  const sources = await loadEventSources(eventCode, season, api);
+  const [eventRes, matchesRes, , , teamsRes] = sources;
   if (!Array.isArray(eventRes?.events)) return { kind: 'unavailable' };
   const metadata = eventRes.events.find((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase());
   if (!metadata) {
     return { kind: 'not-found' };
   }
   const event = buildEvent(eventCode, season, sources, true);
-  return { kind: 'event', event, schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results: !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting' };
+  const results = !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting';
+  const roster = await readEventRegistration(teamsRes, results === 'posted' ? undefined
+    : (page) => api.fetchEventRosterPage(season, eventCode, page));
+  return { kind: 'event', event, roster, schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results };
 }
 
 export async function getFirstAPI(events: string[], team: number, season: SupportedYear): Promise<EventInfo[]> {

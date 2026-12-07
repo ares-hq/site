@@ -2,6 +2,7 @@ import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
 import { usePathname, useRouter } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
+import { useSidebarPreference } from './preferences';
 import {
   Animated,
   Pressable,
@@ -24,9 +25,9 @@ const Analytics = ({ close, isMobile }: AnalyticsProps) => {
   const pathname = usePathname();
   const t = useTheme();
 
-  const [teamsExpanded, setTeamsExpanded] = useState(() => pathname.includes('/analytics/teams'));
-  const [matchesExpanded, setMatchesExpanded] = useState(() => pathname.includes('/analytics/matches'));
-  const [eventsExpanded, setEventsExpanded] = useState(() => pathname.includes('/analytics/events'));
+  const [teamsExpanded, setTeamsExpanded] = useSidebarPreference('teams-expanded', pathname.startsWith('/analytics/teams'));
+  const [matchesExpanded, setMatchesExpanded] = useSidebarPreference('matches-expanded', pathname.startsWith('/analytics/matches'));
+  const [eventsExpanded, setEventsExpanded] = useSidebarPreference('events-expanded', pathname.startsWith('/analytics/events'));
 
   const fadeAnim = useRef(new Animated.Value(teamsExpanded ? 1 : 0)).current;
   const fadeAnimMatch = useRef(new Animated.Value(matchesExpanded ? 1 : 0)).current;
@@ -71,7 +72,8 @@ const Analytics = ({ close, isMobile }: AnalyticsProps) => {
             <IdentificationBadge width={18} height={18} fill={groupActive('teams') ? t.c.accent : t.c.text} />
           </View>
         }
-        onPress={() => setTeamsExpanded((v) => !v)}
+        expanded={teamsExpanded}
+        onPress={() => setTeamsExpanded(!teamsExpanded)}
       />
 
       {teamsExpanded && (
@@ -98,7 +100,8 @@ const Analytics = ({ close, isMobile }: AnalyticsProps) => {
             <Controller width={18} height={18} fill={groupActive('matches') ? t.c.accent : t.c.text} />
           </View>
         }
-        onPress={() => setMatchesExpanded((v) => !v)}
+        expanded={matchesExpanded}
+        onPress={() => setMatchesExpanded(!matchesExpanded)}
       />
 
       {matchesExpanded && (
@@ -125,7 +128,8 @@ const Analytics = ({ close, isMobile }: AnalyticsProps) => {
             <Calendar width={18} height={18} fill={groupActive('events') ? t.c.accent : t.c.text} />
           </View>
         }
-        onPress={() => setEventsExpanded((v) => !v)}
+        expanded={eventsExpanded}
+        onPress={() => setEventsExpanded(!eventsExpanded)}
       />
 
       {eventsExpanded && (
@@ -144,12 +148,14 @@ const SidebarItem = ({
   icon,
   active = false,
   parentActive = false,
+  expanded,
   onPress,
 }: {
   label: string;
   icon?: React.ReactNode;
   active?: boolean;
   parentActive?: boolean;
+  expanded?: boolean;
   onPress?: () => void;
 }) => {
   const t = useTheme();
@@ -158,6 +164,10 @@ const SidebarItem = ({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      aria-expanded={expanded}
       onPress={onPress}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}

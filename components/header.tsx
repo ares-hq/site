@@ -18,13 +18,14 @@ const webChrome = isWeb
 
 type HeaderBarProps = {
   toggleSidebar: () => void;
+  sidebarVisible: boolean;
   currentPage?: string;
   onLayout?: (width: number) => void;
   /** true once the page content has been scrolled away from the top */
   scrolled?: boolean;
 };
 
-const TopNavbar = ({ toggleSidebar, currentPage, onLayout, scrolled = false }: HeaderBarProps) => {
+const TopNavbar = ({ toggleSidebar, sidebarVisible, currentPage, onLayout, scrolled = false }: HeaderBarProps) => {
   const [showRoute, setShowRoute] = useState(true);
   const { isDarkMode } = useDarkMode();
 
@@ -57,7 +58,7 @@ const TopNavbar = ({ toggleSidebar, currentPage, onLayout, scrolled = false }: H
     >
       <View style={styles.container}>
         <View style={styles.leftSide}>
-          <LeftSide toggleSidebar={toggleSidebar} pageTitle={currentPage ?? ''} showRoute={showRoute} />
+          <LeftSide toggleSidebar={toggleSidebar} sidebarVisible={sidebarVisible} pageTitle={currentPage ?? ''} showRoute={showRoute} />
         </View>
         <View style={styles.rightSide}>
           <RightSide />

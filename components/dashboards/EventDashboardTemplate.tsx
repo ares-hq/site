@@ -1,3 +1,5 @@
+import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
+import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
 import EventSummary from '@/components/dashboards/EventSummary';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
@@ -15,6 +17,7 @@ import { dashboardEventWindow, type EventWindow } from '@/components/scouting/ma
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableRow, TableShell } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader } from '@/components/shared/ui';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
@@ -98,7 +101,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
   const loading = eventData === null;
   const seasonAvg = average?.year === seasonYear ? average.value : null;
-  const [sortKey, setSortKey] = useState<SortKey>('opr');
+  const [sortKey, setSortKey] = useTabViewState<SortKey>(`event-rankings:${seasonYear + ':' + eventCode}`, 'opr',
+    (value) => value === 'avg' || value === 'wins' || value === 'auto' || value === 'tele' || value === 'endgame' ? value : 'opr');
   const [watchOpen, setWatchOpen] = useState(false);
   useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
 
@@ -232,12 +236,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const placeholder = checking ? 'Loading seasons…'
     : catalogFailed ? 'Season list unavailable' : verified.length ? 'Choose season' : 'No indexed seasons';
   const seasonTrigger = seasonEventCode ? (
-    <Picker
-      accessibilityLabel="Event season"
+    <DashboardSeasonSelect
+      label="Event season"
+      display={currentVerified ? GAME_NAMES[seasonYear] : placeholder}
       enabled={checking || verified.length > 0 || catalogFailed || Boolean(catalogNote)}
-      selectedValue={currentVerified ? String(seasonYear) : 'status'}
-      dropdownIconColor={t.c.textMuted}
-      onValueChange={(value) => {
+      value={currentVerified ? String(seasonYear) : 'status'}
+      onChange={(value) => {
         if (value === 'retry') {
           setSeasonAttempt((n) => n + 1);
           return;
@@ -246,14 +250,13 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         if (season === undefined || season === seasonYear) return;
         router.push({ pathname: '/analytics/events/[eventCode]', params: { eventCode: seasonEventCode, year: String(season) } });
       }}
-      style={[styles.seasonPicker, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}
     >
       {!currentVerified && <Picker.Item value="status" label={placeholder} enabled={false} />}
       {verified.map((season) => <Picker.Item key={season} value={String(season)} label={GAME_NAMES[season]} />)}
       {checking && currentVerified && <Picker.Item value="pending" label="Loading seasons…" enabled={false} />}
       {catalogFailed && <Picker.Item value="retry" label="Retry season list" />}
       {catalogNote && <Picker.Item value="catalog-note" label={catalogNote} enabled={false} />}
-    </Picker>
+    </DashboardSeasonSelect>
   ) : null;
   const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
   const replay = phase === 'past';
@@ -344,7 +347,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       ) : (
         <Text style={[t.font.small, { color: t.c.textMuted }]}>
           {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
-          {eventInfo.teamCount > 0 ? ` ${eventInfo.teamCount} teams on the roster.` : ''}
         </Text>
       )}
       {activeEventCode && <View style={styles.sectionActions}>
@@ -352,9 +354,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />
       </View>}
 
+      {eventData?.kind === 'event' && resultStatus !== 'posted' &&
+        <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} />}
+
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
-      <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
+      {resultStatus === 'posted' && <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
         <TableShell
           footer={
             sortedRows.length > 0 ? (
@@ -386,7 +391,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           </TableHead>
 
           {sortedRows.length === 0 ? (
-            <TableEmpty icon="inbox" text={resultStatus === 'unavailable' ? 'Rankings are unavailable while the score feed is offline.' : 'Rankings will appear after qualification scores are posted.'} />
+            <TableEmpty icon="inbox" text="Rankings will appear after qualification scores are posted."  />
           ) : (
             sortedRows.map((r, i) => (
               <TableRow
@@ -418,7 +423,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             ))
           )}
         </TableShell>
-      </CollapsibleSection>
+      </CollapsibleSection>}
 
       {activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
 
@@ -555,10 +560,6 @@ const styles = StyleSheet.create({
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
-  seasonPicker: {
-    minHeight: 34, width: 138, paddingHorizontal: 8, borderWidth: 1, borderRadius: 10,
-    fontSize: 12, fontWeight: '600',
-  },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rankTeamName: { fontSize: 11.5, flexShrink: 1 },

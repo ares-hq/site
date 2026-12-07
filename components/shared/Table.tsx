@@ -63,6 +63,8 @@ export function HeadCell({
   return (
     <Wrap
       onPress={onPress}
+      accessibilityRole={sortable ? 'button' : undefined}
+      accessibilityLabel={sortable ? active ? `${label}, sorted ${dir === 'asc' ? 'ascending' : 'descending'}` : `Sort by ${label}` : undefined}
       style={[
         styles.headCell,
         width != null ? { width } : { flex },

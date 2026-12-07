@@ -2,6 +2,7 @@ import CommandPalette from '@/components/CommandPalette';
 import Footer from '@/components/footer';
 import HeaderBar from '@/components/header';
 import LeftSidebar from '@/components/leftSidebar';
+import { useSidebarPreference } from '@/components/left_sidebar/preferences';
 import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
 import { DarkModeProvider, useDarkMode } from '@/context/DarkModeContext';
 import { useFonts } from 'expo-font';
@@ -58,8 +59,11 @@ function InnerLayout() {
     InterRegular: require('@/assets/fonts/Inter/static/Inter_18pt-Thin.ttf'),
   });
 
-  const [sidebarVisible, setSidebarVisible] = useState(false);
+  const [desktopSidebarVisible, setDesktopSidebarVisible, sidebarPreferenceReady] = useSidebarPreference('desktop-visible', true);
+  const [mobileSidebarVisible, setMobileSidebarVisible] = useState(false);
   const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
+  const isDesktop = screenWidth > 800;
+  const sidebarVisible = isDesktop ? desktopSidebarVisible : mobileSidebarVisible;
   const pathname = usePathname();
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
@@ -121,9 +125,8 @@ function InnerLayout() {
   };
   
   const currentPage = routeLabels[pathname?.split('/').pop() || ''] || '';
-  const sidebarTranslateX = useRef(new Animated.Value(sidebarVisible ? 0 : -209)).current;
-  const overlayOpacity = useRef(new Animated.Value(sidebarVisible ? 1 : 0)).current;
-  const sidebarWidth = useRef(new Animated.Value(180)).current;
+  const sidebarTranslateX = useRef(new Animated.Value(-209)).current;
+  const overlayOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     const pathSegments = pathname?.split('/').filter(Boolean) || [];
@@ -144,8 +147,6 @@ function InnerLayout() {
     }
   }, [pathname, customSuffix]);
 
-  const isDesktop = screenWidth > 800;
-
   const onRefresh = async () => {
     setRefreshing(true);
     router.replace(pathname as any);
@@ -164,33 +165,27 @@ function InnerLayout() {
   }, [pathname]);
 
   useEffect(() => {
-    if (isDesktop) {
-      Animated.timing(sidebarWidth, {
-        toValue: sidebarVisible ? 209 : 0,
-        duration: 200,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [sidebarVisible, isDesktop]);
+    setMobileSidebarVisible(false);
+  }, [pathname, isDesktop]);
 
   useEffect(() => {
-    if (!isDesktop) {
-      Animated.parallel([
-        Animated.timing(sidebarTranslateX, {
-          toValue: sidebarVisible ? 0 : -209,
-          duration: 200,
-          useNativeDriver: false,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: sidebarVisible ? 1 : 0,
-          duration: 200,
-          useNativeDriver: false,
-        }),
-      ]).start();
-    }
-  }, [sidebarVisible, isDesktop]);
+    const animation = Animated.parallel([
+      Animated.timing(sidebarTranslateX, {
+        toValue: mobileSidebarVisible && !isDesktop ? 0 : -209,
+        duration: 200,
+        useNativeDriver: false,
+      }),
+      Animated.timing(overlayOpacity, {
+        toValue: mobileSidebarVisible && !isDesktop ? 1 : 0,
+        duration: 200,
+        useNativeDriver: false,
+      }),
+    ]);
+    animation.start();
+    return () => animation.stop();
+  }, [mobileSidebarVisible, isDesktop, sidebarTranslateX, overlayOpacity]);
 
-  if (!fontsLoaded || isLoading) {
+  if (!fontsLoaded || isLoading || (isDesktop && !sidebarPreferenceReady)) {
     return <View style={[styles.loadingContainer, { backgroundColor: theme.backgroundColor }]} />;
   }
 
@@ -210,12 +205,14 @@ function InnerLayout() {
     return (
       <View style={[styles2.container, { backgroundColor: theme.backgroundColor }]}>
         <StatusBar barStyle={barStyle} backgroundColor={theme.backgroundColor} />
-        <Animated.View style={[styles2.sidebar, { width: sidebarWidth, backgroundColor: theme.sidebarBackground }]}>
-          {sidebarVisible && <LeftSidebar close={() => setSidebarVisible(false)} isMobile={false} />}
-        </Animated.View>
+        {desktopSidebarVisible && (
+          <View style={[styles2.sidebar, { width: 209, backgroundColor: theme.sidebarBackground }]}>
+            <LeftSidebar isMobile={false} />
+          </View>
+        )}
 
         <View style={[styles2.contentArea, { backgroundColor: theme.contentBackground }]}>
-          <HeaderBar toggleSidebar={() => setSidebarVisible(!sidebarVisible)} currentPage={currentPage} scrolled={scrolled} />
+          <HeaderBar toggleSidebar={() => setDesktopSidebarVisible(!desktopSidebarVisible)} sidebarVisible={sidebarVisible} currentPage={currentPage} scrolled={scrolled} />
           <ScrollView
             ref={scrollViewRef}
             onScroll={handleScroll}
@@ -240,7 +237,7 @@ function InnerLayout() {
     <View style={[styles.container, { backgroundColor: theme.backgroundColor }]}>
       <StatusBar barStyle={barStyle} backgroundColor={theme.backgroundColor} />
       <View style={[styles.contentArea, { backgroundColor: theme.backgroundColor }]}>
-        <HeaderBar toggleSidebar={() => setSidebarVisible(!sidebarVisible)} currentPage={currentPage} scrolled={scrolled} />
+        <HeaderBar toggleSidebar={() => setMobileSidebarVisible((visible) => !visible)} sidebarVisible={sidebarVisible} currentPage={currentPage} scrolled={scrolled} />
         <ScrollView
           ref={scrollViewRef}
           onScroll={handleScroll}
@@ -259,15 +256,20 @@ function InnerLayout() {
 
       {sidebarVisible && (
         <Animated.View style={[styles.blurOverlay, { opacity: overlayOpacity }]}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => setSidebarVisible(false)} activeOpacity={1} />
+          <TouchableOpacity style={{ flex: 1 }} onPress={() => setMobileSidebarVisible(false)} activeOpacity={1} />
         </Animated.View>
       )}
 
-      <Animated.View style={[styles.sidebar, { transform: [{ translateX: sidebarTranslateX }], backgroundColor: theme.sidebarBackground }]}>
-        <LeftSidebar close={() => setSidebarVisible(false)} isMobile={true} />
+      <Animated.View
+        accessibilityElementsHidden={!mobileSidebarVisible}
+        importantForAccessibility={mobileSidebarVisible ? 'auto' : 'no-hide-descendants'}
+        aria-hidden={!mobileSidebarVisible}
+        pointerEvents={mobileSidebarVisible ? 'auto' : 'none'}
+        style={[styles.sidebar, { transform: [{ translateX: sidebarTranslateX }], backgroundColor: theme.sidebarBackground }]}>
+        {mobileSidebarVisible && <LeftSidebar close={() => setMobileSidebarVisible(false)} isMobile={true} />}
         {sidebarVisible && (
           <Animated.View style={[styles.closeButton, { opacity: overlayOpacity, backgroundColor: theme.closeButtonBackground }]}>
-            <TouchableOpacity style={[styles.closeButtonTouch, { backgroundColor: theme.closeButtonTouchBackground }]} onPress={() => setSidebarVisible(false)}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Close sidebar" style={[styles.closeButtonTouch, { backgroundColor: theme.closeButtonTouchBackground }]} onPress={() => setMobileSidebarVisible(false)}>
               <Cancel width={16} height={16} fill={theme.iconFill} />
             </TouchableOpacity>
           </Animated.View>

@@ -11,6 +11,7 @@ import Star from '../../assets/icons/star.svg';
 
 type LeftSideProps = {
   toggleSidebar: () => void;
+  sidebarVisible: boolean;
   pageTitle: string;
   showRoute: boolean;
 };
@@ -20,15 +21,23 @@ const disallowedPages = ['index', 'tac', 'privacy', 'systemstatus'];
 const HoverIcon = ({
   children,
   onPress,
+  label,
+  expanded,
 }: {
   children: React.ReactNode;
   onPress?: () => void;
+  label?: string;
+  expanded?: boolean;
 }) => {
   const [hovered, setHovered] = useState(false);
   const { isDarkMode } = useDarkMode();
 
   return (
     <Pressable
+      accessibilityRole={label ? 'button' : undefined}
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      aria-expanded={expanded}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       onPress={onPress}
@@ -48,7 +57,7 @@ const HoverIcon = ({
   );
 };
 
-const LeftSide = ({ toggleSidebar, pageTitle, showRoute }: LeftSideProps) => {
+const LeftSide = ({ toggleSidebar, sidebarVisible, pageTitle, showRoute }: LeftSideProps) => {
   const { isDarkMode } = useDarkMode();
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [userId, setUserId] = useState<string | null>(null);
@@ -86,7 +95,7 @@ const LeftSide = ({ toggleSidebar, pageTitle, showRoute }: LeftSideProps) => {
   return (
     <View style={styles.container}>
       <View style={styles.icons}>
-        <HoverIcon onPress={toggleSidebar}>
+        <HoverIcon onPress={toggleSidebar} label="Toggle sidebar" expanded={sidebarVisible}>
           <Sidebar width={15} height={15} fill={isDarkMode ? '#fff' : '#000'} />
         </HoverIcon>
       </View>
