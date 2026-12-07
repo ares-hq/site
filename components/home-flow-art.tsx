@@ -1,7 +1,7 @@
 import { useTheme } from '@/components/shared/theme'
 import { useEffect } from 'react'
 import { Platform, StyleSheet, Text, View } from 'react-native'
-import Svg, { Circle, Path } from 'react-native-svg'
+import Svg, { Path } from 'react-native-svg'
 
 type Point = readonly [number, number]
 type Pointer = { u: number; v: number; weight: number }
@@ -9,7 +9,7 @@ const rest: Pointer = { u: 0, v: 0, weight: 0 }
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 const W = 1100
 const H = 445
-const ox = 815, oy = 265, ux = 222, uy = -54, vx = 106, vy = 143
+const ox = 798, oy = 228, ux = 193, uy = -53, vx = 90, vy = 121
 const determinant = ux * vy - uy * vx
 
 // An illustrative fitted surface, not a heatmap or a rendering of real match data.
@@ -41,6 +41,7 @@ const tracks = [
 const path = (points: readonly Point[]) => points.map(([x, y], i) => (i ? 'L' : 'M') + x + ' ' + y).join('')
 const trackPath = (track: (typeof tracks)[number], p: Pointer) =>
   path(ticks.map(t => track.across ? project(t, track.fixed, p) : project(track.fixed, t, p)))
+const marker = (x: number, y: number) => path([[x, y - 4], [x + 4, y], [x, y + 4], [x - 4, y]]) + 'Z'
 const boundsPath = (p: Pointer) => path([
   ...ticks.map(u => project(u, -1, p)),
   ...ticks.map(v => project(1, v, p)),
@@ -61,56 +62,95 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
     const stems = samples.map((_, i) => svg.querySelector('#ares-residual-' + i))
     const points = samples.map((_, i) => svg.querySelector('#ares-observation-' + i))
     const bounds = svg.querySelector('#ares-mesh-boundary')
-    const indicator = svg.querySelector('#ares-mesh-probe')
     let pending = 0
-    let current = rest
+    let lastFrame = 0
+    let current: Pointer = { ...rest }
+    let goal: Pointer = rest
     const permitted = () => !reduce.matches && fine.matches && document.visibilityState === 'visible'
-    const draw = () => {
-      pending = 0
-      const p = permitted() ? current : rest
+
+    const draw = (p: Pointer) => {
       bounds?.setAttribute('d', boundsPath(p))
       tracks.forEach((track, i) => lines[i]?.setAttribute('d', trackPath(track, p)))
       samples.forEach(({ u, v, residual }, i) => {
         const fit = project(u, v, p)
         const observed = fit[1] - residual
         stems[i]?.setAttribute('d', path([fit, [fit[0], observed]]))
-        points[i]?.setAttribute('cx', String(fit[0]))
-        points[i]?.setAttribute('cy', String(observed))
+        points[i]?.setAttribute('d', marker(fit[0], observed))
       })
-      if (indicator && p.weight) {
-        const [x, y] = project(p.u, p.v, p)
-        indicator.setAttribute('cx', String(x))
-        indicator.setAttribute('cy', String(y))
-      }
-      indicator?.setAttribute('opacity', p.weight ? '.76' : '0')
     }
-    const enqueue = () => { if (!pending) pending = requestAnimationFrame(draw) }
-    const reset = () => {
-      current = rest
-      enqueue()
+
+    const clear = () => {
+      cancelAnimationFrame(pending)
+      pending = 0
+      lastFrame = 0
+      current = { ...rest }
+      goal = rest
+      draw(current)
+    }
+    const step = (now: number) => {
+      pending = 0
+      if (!permitted()) { clear(); return }
+      const elapsed = lastFrame ? Math.min(50, now - lastFrame) : 16.67
+      lastFrame = now
+      const follow = 1 - Math.exp(-elapsed / 82)
+      current = {
+        u: current.u + (goal.u - current.u) * follow,
+        v: current.v + (goal.v - current.v) * follow,
+        weight: current.weight + (goal.weight - current.weight) * follow,
+      }
+      if (Math.max(Math.abs(goal.u - current.u), Math.abs(goal.v - current.v), Math.abs(goal.weight - current.weight)) < .004) {
+        current = goal.weight ? { ...goal } : { ...rest }
+        lastFrame = 0
+        draw(current)
+        return
+      }
+      draw(current)
+      pending = requestAnimationFrame(step)
+    }
+    const enqueue = () => { if (!pending && permitted()) pending = requestAnimationFrame(step) }
+    const release = () => {
+      if (!permitted()) { clear(); return }
+      // Let the bend relax at its last position, rather than jumping to the
+      // centre or restarting if the user moves back during the transition.
+      goal = { u: current.u, v: current.v, weight: 0 }
+      if (current.weight > 0 || pending) enqueue()
     }
     const pointer = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse' || !permitted()) return
       const b = svg.getBoundingClientRect()
-      const x = (event.clientX - b.left) * W / Math.max(1, b.width) - ox
-      const y = (event.clientY - b.top) * H / Math.max(1, b.height) - oy
-      const u = (vy * x - vx * y) / determinant
-      const v = (-uy * x + ux * y) / determinant
-      current = { u: clamp(u, -1, 1), v: clamp(v, -1, 1), weight: 1 }
+      const sx = (event.clientX - b.left) * W / Math.max(1, b.width)
+      const sy = (event.clientY - b.top) * H / Math.max(1, b.height)
+      if (sx < 445 || sx > W || sy < 0 || sy > H) { release(); return }
+      const x = sx - ox, y = sy - oy
+      goal = {
+        u: clamp((vy * x - vx * y) / determinant, -1, 1),
+        v: clamp((-uy * x + ux * y) / determinant, -1, 1),
+        weight: 1,
+      }
+      if (current.weight < .004) current = { ...goal, weight: 0 }
       enqueue()
     }
+
     stage.addEventListener('pointermove', pointer, { passive: true })
-    stage.addEventListener('pointerleave', reset)
-    reduce.addEventListener?.('change', reset)
-    fine.addEventListener?.('change', reset)
-    document.addEventListener('visibilitychange', reset)
+    stage.addEventListener('pointerenter', pointer, { passive: true })
+    stage.addEventListener('pointerdown', pointer, { passive: true })
+    stage.addEventListener('pointerleave', release)
+    stage.addEventListener('pointercancel', release)
+    window.addEventListener('blur', release)
+    reduce.addEventListener?.('change', clear)
+    fine.addEventListener?.('change', clear)
+    document.addEventListener('visibilitychange', clear)
     return () => {
       cancelAnimationFrame(pending)
       stage.removeEventListener('pointermove', pointer)
-      stage.removeEventListener('pointerleave', reset)
-      reduce.removeEventListener?.('change', reset)
-      fine.removeEventListener?.('change', reset)
-      document.removeEventListener('visibilitychange', reset)
+      stage.removeEventListener('pointerenter', pointer)
+      stage.removeEventListener('pointerdown', pointer)
+      stage.removeEventListener('pointerleave', release)
+      stage.removeEventListener('pointercancel', release)
+      window.removeEventListener('blur', release)
+      reduce.removeEventListener?.('change', clear)
+      fine.removeEventListener?.('change', clear)
+      document.removeEventListener('visibilitychange', clear)
     }
   }, [animated])
 
@@ -136,10 +176,9 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
           {samples.map(({ u, v, residual, red: side }, i) => {
             const [x, y] = project(u, v, rest)
             const ink = side ? red : blue
-            return <Circle key={'sample-' + i} id={'ares-observation-' + i} cx={x} cy={y - residual}
-              r={3.8} fill={ink} stroke={c.raised} strokeWidth={1.2} />
+            return <Path key={'sample-' + i} id={'ares-observation-' + i} d={marker(x, y - residual)}
+              fill={ink} stroke={c.raised} strokeWidth={1.2} />
           })}
-          <Circle id="ares-mesh-probe" cx={0} cy={0} r={8} fill="none" stroke={blue} strokeWidth={1.55} opacity={0} />
         </Svg>
       </View>
     </>

@@ -8,7 +8,6 @@ import { HomeFlowArt, HomeScoringCaption } from './home-flow-art'
 import HomeRankings from './home-rankings'
 import { HomeActionLink } from './home-action-link'
 import { HomeField } from './home-field'
-import HomeTeamPreview from './home-team-preview'
 
 const workflows = [
   { label: 'Team rankings', detail: 'Compare teams by scoring contribution across autonomous, teleop, and endgame.', icon: 'bar-chart-2', href: '/analytics/teams/tranks' },
@@ -76,25 +75,17 @@ export default function LandingPage() {
                 <Text style={[styles.wordmark, { color: c.text }]}>Ares</Text>
               </View>
               <Text accessibilityRole="header" aria-level={1} style={[styles.title, {
-                color: c.text, fontSize: wide ? 66 : tablet ? 55 : 43, lineHeight: wide ? 68 : tablet ? 60 : 47,
+                color: c.text, fontSize: available >= 1030 ? 66 : tablet ? 55 : 43, lineHeight: available >= 1030 ? 68 : tablet ? 60 : 47,
               }]}>
                 Know the field before you play.
               </Text>
               <Text style={[styles.introText, { color: c.textMuted }]}>
-                Look up a team, follow a tournament, and build your alliance shortlist for First Tech Challenge.
+                Compare teams, follow tournaments, and plan your alliance for First Tech Challenge.
               </Text>
               <HeroActions />
             </View>
-
-            <View style={wide && styles.productWide}>
-              <View style={[styles.lookup, wide && styles.lookupWide, {
-                borderColor: c.borderStrong, backgroundColor: c.raised,
-              }, wide && c.bg !== '#FFFFFF' && { shadowOpacity: 0.14 }]}>
-                <HomeTeamPreview colors={colors} />
-              </View>
-              {wide && <HomeScoringCaption />}
-            </View>
           </View>
+          {wide && <View style={styles.scoringNote}><HomeScoringCaption /></View>}
         </View>
 
         <View style={{ paddingHorizontal: padding }}>
@@ -138,7 +129,7 @@ const styles = StyleSheet.create({
   hero: { gap: 23 },
   heroWide: { flexDirection: 'row', alignItems: 'center', gap: 34 },
   intro: { minWidth: 0, gap: 13 },
-  introWide: { flex: 1.2 },
+  introWide: { width: '48%', maxWidth: 590 },
   introStack: { maxWidth: 570 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
   logo: { width: 27, height: 27, borderRadius: 5 },
@@ -147,9 +138,7 @@ const styles = StyleSheet.create({
   introText: { fontSize: 16, lineHeight: 24, maxWidth: 315 },
   primary: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 11, minHeight: 42, paddingHorizontal: 14, borderRadius: 7, marginTop: 4 },
   primaryText: { fontSize: 14, lineHeight: 20, fontWeight: '700' },
-  lookup: { width: '100%', maxWidth: 560, minWidth: 0, padding: 15, borderWidth: 1, borderRadius: 10 },
-  productWide: { flex: 1, minWidth: 0, maxWidth: 480 },
-  lookupWide: { padding: 21, shadowColor: '#172343', shadowOffset: { width: 0, height: 16 }, shadowRadius: 32, shadowOpacity: 0.22 },
+  scoringNote: { position: 'absolute', right: 28, bottom: 3 },
   playbook: { marginTop: 25 },
   sectionTitle: { fontSize: 20, lineHeight: 27, fontWeight: '700', marginBottom: 12 },
   workflows: { gap: 5 },
