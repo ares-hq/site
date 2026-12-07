@@ -124,10 +124,25 @@ function InnerLayout() {
     }
   }, [isDarkMode, theme.backgroundColor]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') document.documentElement.setAttribute('data-keyboard-nav', '');
+    };
+    const pointer = () => document.documentElement.removeAttribute('data-keyboard-nav');
+    window.addEventListener('keydown', keyboard, true);
+    window.addEventListener('pointerdown', pointer, true);
+    return () => {
+      window.removeEventListener('keydown', keyboard, true);
+      window.removeEventListener('pointerdown', pointer, true);
+      pointer();
+    };
+  }, []);
+
   const routeLabels: Record<string, string> = {
-    index: 'Home', canopy: 'CANOPY', age: 'AGE', intothedeep: 'DIVE', energize: 'ENERGIZE',
-    forward: 'FORWARD', gameChangers: 'GAMECHANGERS', inshow: 'INSHOW',
-    rise: 'RISE', discord: 'Discord', app: 'App', ScoutSheet: 'ScoutSheet',
+    index: 'Home', canopy: 'Canopy', age: 'Age', intothedeep: 'Dive', energize: 'Energize',
+    forward: 'Forward', gameChangers: 'Game Changers', inshow: 'In Show',
+    rise: 'Rise', discord: 'Discord', app: 'App', ScoutSheet: 'ScoutSheet',
     tranks: 'Teams', tauto: 'Auto', ttele: 'TeleOp', tendgame: 'Endgame',
     mranks: 'Matches', qual: 'Qualifiers', finals: 'Finals', premier: 'Premier',
     tac: 'Terms & Conditions', privacy: 'Privacy Policy', systemstatus: 'Systems Status',

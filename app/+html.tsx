@@ -63,11 +63,26 @@ const baseStyles = `
 html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body { overscroll-behavior-y: none; }
 button, input, select, textarea { font-family: inherit; }
-/* Keyboard focus stays visible without tinting the entire control. */
-a[href]:focus-visible, button:focus-visible, input:focus-visible,
- select:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+/* A keyboard stop gets one edge marker. Text fields clicked or tapped keep
+   just their caret and normal border, even when the browser marks them focus-visible. */
+a[href]:focus-visible, button:focus-visible, select:focus-visible,
+ [role="button"]:focus-visible, [role="link"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px currentColor;
+}
+input:focus, textarea:focus { outline: none; }
+html[data-keyboard-nav] input:focus-visible, html[data-keyboard-nav] textarea:focus-visible {
+  box-shadow: inset 0 -1px currentColor;
+}
+#ares-home a[href]:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+@media (forced-colors: active) {
+  a[href]:focus-visible, button:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {
+    border-bottom: 2px solid Highlight;
+  }
 }
 ::selection { background: rgba(59, 130, 246, 0.25); }
 @media (prefers-reduced-motion: reduce) {

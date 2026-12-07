@@ -1,8 +1,10 @@
+import { webTransition } from '@/components/shared/motion'
 import { useTheme } from '@/components/shared/theme'
 import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import Svg, { Circle, Path, Rect } from 'react-native-svg'
 import HomeRankings from './home-rankings'
 import HomeTeamPreview from './home-team-preview'
 
@@ -19,41 +21,64 @@ function WorkflowLink({ item, first }: { item: (typeof work)[number]; first: boo
     <Link href={item.href} asChild>
       <Pressable accessibilityRole="link" accessibilityLabel={item.label} accessibilityHint={item.detail}
         onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
-        style={StyleSheet.flatten([styles.workflow, !first && { borderTopWidth: 1, borderColor: c.border },
+        style={StyleSheet.flatten([styles.workflow, webTransition('background-color'), !first && { borderTopWidth: 1, borderColor: c.border },
           hover && { backgroundColor: c.rowHover }])}>
         <View aria-hidden style={styles.workflowIcon}><Feather name={item.icon} size={19} color={c.accentText} /></View>
         <View style={styles.workflowText}>
           <Text style={[styles.workflowTitle, { color: c.accentText }]}>{item.label}</Text>
           <Text style={[styles.workflowDetail, { color: c.textMuted }]}>{item.detail}</Text>
         </View>
-        <Feather name="arrow-up-right" size={15} color={c.textMuted} aria-hidden />
+        <Feather name="chevron-right" size={15} color={c.textMuted} aria-hidden />
       </Pressable>
     </Link>
+  )
+}
+
+// A small, decorative top-down FTC field motif, not season or scoring data.
+function FieldMotif() {
+  const { c } = useTheme()
+  return (
+    <View aria-hidden accessible={false} pointerEvents="none" style={styles.field}>
+      <Svg width={246} height={150} viewBox="0 0 246 150">
+        <Rect x={12} y={9} width={222} height={132} rx={8} fill={c.bgSubtle} stroke={c.borderStrong} />
+        <Path d="M49 10v130m37-130v130m37-130v130m37-130v130m37-130v130M13 42h220M13 75h220M13 108h220" stroke={c.border} />
+        <Path d="M13 10h72L13 55Z" fill={c.accent} fillOpacity={0.13} stroke={c.accentText} strokeOpacity={0.38} />
+        <Path d="M233 140h-72l72-45Z" fill={c.danger} fillOpacity={0.12} stroke={c.danger} strokeOpacity={0.38} />
+        <Circle cx={123} cy={75} r={18} fill={c.bg} stroke={c.borderStrong} strokeWidth={1.4} />
+        <Path d="M112 75h22m-11-11v22M31 114h18v12H31zM197 24h18v12h-18z" fill="none" stroke={c.textMuted} strokeOpacity={0.7} />
+      </Svg>
+    </View>
   )
 }
 
 export default function LandingPage() {
   const { c } = useTheme()
   const [available, setAvailable] = useState(0)
+  const [logoUnavailable, setLogoUnavailable] = useState(false)
   const wide = available >= 840
   const padding = available >= 840 ? 36 : available >= 540 ? 26 : 16
   const colors = { background: c.bg, text: c.text, muted: c.textMuted, border: c.border, accent: c.accentText }
 
   return (
-    <View style={[styles.page, { backgroundColor: c.bg }]}>
+    <View nativeID="ares-home" style={[styles.page, { backgroundColor: c.bg }]}>
       <View onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
         <View style={{ paddingHorizontal: padding }}>
-          <View style={[styles.intro, { marginTop: wide ? 38 : 24 }]}>
-            <View style={styles.kicker}>
-              <View aria-hidden style={[styles.mark, { backgroundColor: c.accentText }]} />
-              <Text style={[styles.eyebrow, { color: c.textMuted }]}>FIRST Tech Challenge analytics</Text>
+          <View style={[styles.masthead, wide && styles.mastheadWide]}>
+            <View style={styles.intro}>
+              <View style={styles.brand} nativeID="ares-home-logo">
+                {!logoUnavailable && <Image accessible={false} aria-hidden style={styles.logo} resizeMode="contain"
+                  source={require('@/assets/images/ARES-Logo-Blue.png')} onError={() => setLogoUnavailable(true)} />}
+                <Text style={[styles.wordmark, { color: c.text }]}>Ares</Text>
+                <Text style={[styles.product, { color: c.textMuted }]}>Robotics scouting</Text>
+              </View>
+              <Text accessibilityRole="header" aria-level={1} style={[styles.title, { color: c.text, fontSize: wide ? 49 : 36, lineHeight: wide ? 55 : 41 }]}>
+                Teams and tournaments
+              </Text>
+              <Text style={[styles.introText, { color: c.textMuted }]}>
+                Team stats, match results, and scouting tools for First Tech Challenge.
+              </Text>
             </View>
-            <Text accessibilityRole="header" aria-level={1} style={[styles.title, { color: c.text, fontSize: wide ? 49 : 36, lineHeight: wide ? 55 : 41 }]}>
-              FTC teams and events
-            </Text>
-            <Text style={[styles.introText, { color: c.textMuted }]}>
-              Check a team’s stats, find a tournament, or plan your next alliance.
-            </Text>
+            {wide && <FieldMotif />}
           </View>
 
           <View style={[styles.workbench, wide && styles.workbenchWide, { borderColor: c.border }]}>
@@ -72,13 +97,13 @@ export default function LandingPage() {
             </View>
 
             <View style={[styles.about, wide && styles.aboutWide, { borderColor: c.border }]}>
-              <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: c.text }]}>About ARES</Text>
+              <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: c.text }]}>About Ares</Text>
               <Text style={[styles.aboutBody, { color: c.textMuted }]}>
-                ARES pairs official FIRST event results with scoring estimates and scouting tools. Field overlays show reported scoring areas, not robot paths.
+                Ares pairs official First event results with scoring estimates and scouting tools. Field overlays show reported scoring areas, not robot paths.
               </Text>
-              <Link href="https://ftc-events.firstinspires.org/" style={[styles.aboutLink, { color: c.accentText }]}>Official FIRST results</Link>
+              <Link href="https://ftc-events.firstinspires.org/" style={[styles.aboutLink, { color: c.accentText }]}>Official First results</Link>
               <View style={[styles.platforms, { borderColor: c.border }]}>
-                <Text accessibilityRole="header" aria-level={3} style={[styles.sectionTitle, { color: c.text }]}>Other ways to use ARES</Text>
+                <Text accessibilityRole="header" aria-level={3} style={[styles.sectionTitle, { color: c.text }]}>Other ways to use Ares</Text>
                 <Link href="/platforms/app" style={[styles.aboutLink, { color: c.accentText }]}>Mobile app</Link>
                 <Link href="/platforms/discord" style={[styles.aboutLink, { color: c.accentText }]}>Discord bot</Link>
               </View>
@@ -93,10 +118,14 @@ export default function LandingPage() {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   measure: { width: '100%', maxWidth: 1152, alignSelf: 'center', paddingBottom: 46 },
-  intro: { marginBottom: 24, gap: 9 },
-  kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mark: { width: 12, height: 3, borderRadius: 2 },
-  eyebrow: { fontSize: 13, fontWeight: '600' },
+  masthead: { marginTop: 23, marginBottom: 23 },
+  mastheadWide: { minHeight: 150, marginTop: 25, flexDirection: 'row', alignItems: 'center', gap: 32 },
+  intro: { flex: 1, minWidth: 0, gap: 9 },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  logo: { width: 29, height: 29, borderRadius: 5 },
+  wordmark: { fontSize: 18, fontWeight: '700' },
+  product: { fontSize: 13, marginLeft: 5 },
+  field: { alignSelf: 'center', marginRight: 1, flexShrink: 0 },
   title: { fontWeight: '700', letterSpacing: -1.1 },
   introText: { fontSize: 15, lineHeight: 23, maxWidth: 460 },
   workbench: { borderWidth: 1, borderRadius: 10, overflow: 'hidden' },

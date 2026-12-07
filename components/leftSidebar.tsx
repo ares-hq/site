@@ -38,7 +38,7 @@ export default function SettingsStyleSidebar({ onNavigate }: SidebarProps) {
       {/* Footer */}
       <View style={styles.footer}>
         <Text style={[styles.footerText, { color: colors.footerColor }]}>
-          ARES Dashboard
+          Ares dashboard
         </Text>
       </View>
     </View>

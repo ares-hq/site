@@ -23,7 +23,7 @@ export default function Home({ onNavigate }: { onNavigate?: (destination: string
           }}
           onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
           style={StyleSheet.flatten([styles.item, webTransition('background-color'), {
-            backgroundColor: active ? c.accentSoft : hovered ? c.rowHover : 'transparent',
+            backgroundColor: hovered && !active ? c.rowHover : 'transparent',
           }])}>
           <View aria-hidden style={styles.icon}>
             <House width={17} height={17} fill={active ? c.accentText : c.textMuted} />
