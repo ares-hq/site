@@ -52,10 +52,13 @@ const boundsPath = (p: Pointer) => path([
 export function HomeFlowArt({ animated }: { animated: boolean }) {
   const { c, isDark } = useTheme()
   useEffect(() => {
-    if (Platform.OS !== 'web' || !animated) return
+    if (Platform.OS !== 'web') return
     const stage = document.getElementById('ares-home-stage')
     const svg = document.getElementById('ares-scoring-mesh')
     if (!stage || !svg) return
+    const container = document.getElementById('ares-home-width')
+    if (!container) return
+    let wide = container.clientWidth >= 830
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)')
     const fine = window.matchMedia('(hover: hover) and (pointer: fine)')
     const lines = tracks.map(t => svg.querySelector('#ares-mesh-' + t.id))
@@ -66,7 +69,7 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
     let lastFrame = 0
     let current: Pointer = { ...rest }
     let goal: Pointer = rest
-    const permitted = () => !reduce.matches && fine.matches && document.visibilityState === 'visible'
+    const permitted = () => wide && !reduce.matches && fine.matches && document.visibilityState === 'visible'
 
     const draw = (p: Pointer) => {
       bounds?.setAttribute('d', boundsPath(p))
@@ -131,6 +134,11 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
       enqueue()
     }
 
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(([entry]) => {
+      wide = entry.contentRect.width >= 830
+      if (!wide) clear()
+    }) : null
+    observer?.observe(container)
     stage.addEventListener('pointermove', pointer, { passive: true })
     stage.addEventListener('pointerenter', pointer, { passive: true })
     stage.addEventListener('pointerdown', pointer, { passive: true })
@@ -141,6 +149,7 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
     fine.addEventListener?.('change', clear)
     document.addEventListener('visibilitychange', clear)
     return () => {
+      observer?.disconnect()
       cancelAnimationFrame(pending)
       stage.removeEventListener('pointermove', pointer)
       stage.removeEventListener('pointerenter', pointer)
@@ -160,7 +169,7 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
   const red = isDark ? '#ffa3a8' : '#b73e55'
   return (
     <>
-      <View aria-hidden accessible={false} pointerEvents="none" style={[styles.art, !animated && styles.smallArt]}>
+      <View nativeID="ares-home-art" aria-hidden accessible={false} pointerEvents="none" style={[styles.art, !animated && styles.smallArt]}>
         <Svg id="ares-scoring-mesh" width="100%" height="100%" viewBox="0 0 1100 445" preserveAspectRatio="none">
           <Path id="ares-mesh-boundary" d={boundsPath(rest)} fill={mesh} fillOpacity={isDark ? .115 : .062}
             stroke={mesh} strokeOpacity={.65} strokeWidth={1.5} />

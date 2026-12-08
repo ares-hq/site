@@ -270,7 +270,7 @@ const SearchDropdown: React.FC<Props> = ({
           },
         ]}
       >
-        <Feather name="search" size={14} color={t.c.textMuted} />
+        <View style={styles.inputIcon} aria-hidden><Feather name="search" size={14} color={t.c.textMuted} /></View>
         <TextInput
           ref={inputRef}
           value={query}
@@ -410,6 +410,7 @@ const SearchDropdown: React.FC<Props> = ({
 const styles = StyleSheet.create({
   wrap: { position: 'relative', width: 256, zIndex: 99999 },
   wrapCompact: { width: '100%' },
+  inputIcon: { width: 14, height: 17, justifyContent: 'center', flexShrink: 0 },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',

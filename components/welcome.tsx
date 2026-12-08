@@ -3,11 +3,13 @@ import { useTheme } from '@/components/shared/theme'
 import { Feather } from '@expo/vector-icons'
 import { Link } from 'expo-router'
 import { useState } from 'react'
-import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Image, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { HomeFlowArt, HomeScoringCaption } from './home-flow-art'
 import HomeRankings from './home-rankings'
 import { HomeActionLink } from './home-action-link'
 import { HomeField } from './home-field'
+
+const web = Platform.OS === 'web'
 
 const workflows = [
   { label: 'Team rankings', detail: 'Compare teams by scoring contribution across autonomous, teleop, and endgame.', icon: 'bar-chart-2', href: '/analytics/teams/tranks' },
@@ -24,10 +26,10 @@ function WorkflowLink({ item, columns }: { item: (typeof workflows)[number]; col
         onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
         style={StyleSheet.flatten([styles.workflow, columns && styles.workflowColumn, webTransition('background-color'),
           { borderColor: c.border, backgroundColor: hover ? c.rowHover : 'transparent' }])}>
-        <Feather name={item.icon} size={20} color={c.accentText} aria-hidden />
+        <View style={styles.workflowIcon} aria-hidden><Feather name={item.icon} size={20} color={c.accentText} /></View>
         <View style={styles.workflowHead}>
           <Text style={[styles.workflowTitle, { color: c.text }]}>{item.label}</Text>
-          <Feather name="chevron-right" size={16} color={c.accentText} aria-hidden />
+          <View style={styles.workflowArrow} aria-hidden><Feather name="chevron-right" size={16} color={c.accentText} /></View>
         </View>
         <Text style={[styles.workflowDetail, { color: c.textMuted }]}>{item.detail}</Text>
       </Pressable>
@@ -64,18 +66,18 @@ export default function LandingPage() {
 
   return (
     <View nativeID="ares-home" style={[styles.page, { backgroundColor: c.bg }]}>
-      <View onLayout={({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
-        <View nativeID="ares-home-stage" style={[styles.stage, wide && styles.stageWide, { paddingHorizontal: padding }]}>
+      <View nativeID="ares-home-width" onLayout={web ? undefined : ({ nativeEvent }) => setAvailable(nativeEvent.layout.width)} style={styles.measure}>
+        <View nativeID="ares-home-stage" style={[styles.stage, wide && styles.stageWide, !web && { paddingHorizontal: padding }]}>
           <HomeFlowArt animated={wide} />
           <View style={[styles.hero, wide && styles.heroWide]}>
-            <View style={[styles.intro, wide ? styles.introWide : styles.introStack]}>
+            <View nativeID="ares-home-intro" style={[styles.intro, wide ? styles.introWide : styles.introStack]}>
               <View style={styles.brand} nativeID="ares-home-logo">
                 {!logoUnavailable && <Image accessible={false} aria-hidden style={styles.logo} resizeMode="contain"
                   source={require('@/assets/images/ARES-Logo-Blue.png')} onError={() => setLogoUnavailable(true)} />}
                 <Text style={[styles.wordmark, { color: c.text }]}>Ares</Text>
               </View>
-              <Text accessibilityRole="header" aria-level={1} style={[styles.title, {
-                color: c.text, fontSize: available >= 1030 ? 66 : tablet ? 55 : 43, lineHeight: available >= 1030 ? 68 : tablet ? 60 : 47,
+              <Text nativeID="ares-home-title" accessibilityRole="header" aria-level={1} style={[styles.title, { color: c.text }, !web && {
+                fontSize: available >= 1030 ? 66 : tablet ? 55 : 43, lineHeight: available >= 1030 ? 68 : tablet ? 60 : 47,
               }]}>
                 Know the field before you play.
               </Text>
@@ -85,23 +87,23 @@ export default function LandingPage() {
               <HeroActions />
             </View>
           </View>
-          {wide && <View style={styles.scoringNote}><HomeScoringCaption /></View>}
+          {(web || wide) && <View nativeID="ares-home-note" style={styles.scoringNote}><HomeScoringCaption /></View>}
         </View>
 
-        <View style={{ paddingHorizontal: padding }}>
+        <View nativeID="ares-home-body" style={web ? undefined : { paddingHorizontal: padding }}>
           <View style={styles.playbook}>
             <Text accessibilityRole="header" aria-level={2} style={[styles.sectionTitle, { color: c.text }]}>Your tournament toolkit</Text>
-            <View style={[styles.workflows, tablet && styles.workflowsWide]}>
+            <View nativeID="ares-home-workflows" style={[styles.workflows, tablet && styles.workflowsWide]}>
               {workflows.map((item) => <WorkflowLink key={item.href} item={item} columns={tablet} />)}
             </View>
           </View>
 
-          <View style={[styles.lower, wide && styles.lowerWide]}>
-            <View style={wide ? styles.rankingsWide : styles.stackSection}>
+          <View nativeID="ares-home-lower" style={[styles.lower, wide && styles.lowerWide]}>
+            <View nativeID="ares-home-rankings" style={wide ? styles.rankingsWide : styles.stackSection}>
               <HomeRankings colors={colors} />
             </View>
 
-            <View style={[styles.about, wide && styles.aboutWide, { borderColor: c.border }]}>
+            <View nativeID="ares-home-about" style={[styles.about, wide && styles.aboutWide, { borderColor: c.border }]}>
               <Text accessibilityRole="header" aria-level={2} style={[styles.aboutTitle, { color: c.text }]}>About Ares</Text>
               <Text style={[styles.aboutBody, { color: c.textMuted }]}>
                 Event results come from First. Ares calculates the scoring estimates and field overlays. The overlays show reported scoring areas, not robot paths.
@@ -114,7 +116,7 @@ export default function LandingPage() {
               </View>
             </View>
           </View>
-          <HomeField wide={wide} />
+          <HomeField />
         </View>
       </View>
     </View>
@@ -145,6 +147,8 @@ const styles = StyleSheet.create({
   workflowsWide: { flexDirection: 'row', gap: 22 },
   workflowColumn: { flex: 1 },
   workflow: { minWidth: 0, gap: 7, paddingVertical: 12, paddingHorizontal: 7, borderTopWidth: 1 },
+  workflowIcon: { width: 20, height: 23, justifyContent: 'center' },
+  workflowArrow: { width: 16, height: 19, justifyContent: 'center' },
   workflowHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
   workflowTitle: { fontSize: 16, fontWeight: '700', lineHeight: 21 },
   workflowDetail: { fontSize: 13, lineHeight: 19, maxWidth: 280 },

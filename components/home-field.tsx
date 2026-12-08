@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 
-export function HomeField({ wide }: { wide: boolean }) {
+export function HomeField() {
   const { c, isDark } = useTheme()
   const [open, setOpen] = useState(false)
   const [hover, setHover] = useState(false)
@@ -19,7 +19,7 @@ export function HomeField({ wide }: { wide: boolean }) {
   }
 
   return (
-    <View style={[styles.section, wide && styles.sideBySide, { borderColor: c.border, backgroundColor: c.bgSubtle }]}>
+    <View nativeID="ares-home-field" style={[styles.section, { borderColor: c.border, backgroundColor: c.bgSubtle }]}>
       <View style={styles.copy}>
         <Text accessibilityRole="header" aria-level={2} style={[styles.title, { color: c.text }]}>See the field in 3D</Text>
         <Text style={[styles.detail, { color: c.textMuted }]}>
@@ -32,7 +32,7 @@ export function HomeField({ wide }: { wide: boolean }) {
           <Feather name="arrow-right" size={14} color={c.accentText} aria-hidden />
         </Pressable>
       </View>
-      {wide && <View aria-hidden accessible={false} pointerEvents="none" style={styles.diagram}>
+      <View nativeID="ares-home-field-diagram" aria-hidden accessible={false} pointerEvents="none" style={styles.diagram}>
         <Svg width={248} height={131} viewBox="0 0 248 131">
           <Path d="m4 86 105-64 135 39L138 124Z" fill={isDark ? '#303950' : '#e8eeff'} stroke={isDark ? '#6883b6' : '#8798bf'} strokeWidth={1.4} />
           <Path d="m25 73 135 39M46 60l135 39M67 48l135 39M88 35l135 39M31 94l105-64M58 102l105-64M85 109l105-64m-78 72 105-64"
@@ -41,7 +41,7 @@ export function HomeField({ wide }: { wide: boolean }) {
           <Path d="m244 61-42 26-54-16 42-26Z" fill={c.danger} fillOpacity={0.17} />
           <Path d="m109 22 0-14 135 39v14M4 86V72L109 8M138 124v-14l106-63M4 72l134 38" fill="none" stroke={isDark ? '#92a7d1' : '#6f84ae'} strokeOpacity={0.64} />
         </Svg>
-      </View>}
+      </View>
       <Modal visible={open} transparent animationType="none" onRequestClose={dismiss}
         onShow={() => document.getElementById('home-field-close')?.focus()}>
         <View style={[styles.scrim, { backgroundColor: c.overlay }]}>
@@ -64,7 +64,6 @@ export function HomeField({ wide }: { wide: boolean }) {
 
 const styles = StyleSheet.create({
   section: { borderWidth: 1, borderRadius: 9, padding: 18, marginTop: 26, gap: 12 },
-  sideBySide: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 24 },
   copy: { flexShrink: 1, gap: 6 },
   title: { fontSize: 22, fontWeight: '700', lineHeight: 28 },
   detail: { fontSize: 14, lineHeight: 21, maxWidth: 395 },
