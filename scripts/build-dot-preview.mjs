@@ -15,10 +15,17 @@ export function makePreviewHeaders(bundleEntries) {
     '  Referrer-Policy: strict-origin-when-cross-origin',
   ];
 
-  // Do not give non-fingerprinted output a year-long TTL if Expo changes its layout.
-  if (bundleEntries.length > 0 &&
+  // A new bundle requested against the previous deployment may receive an
+  // HTML fallback. Never cache that fallback as immutable: apply the long TTL
+  // only to exact filenames known to exist in this deployment.
+  const path = '/' + EXPO_WEB_JS;
+  sections.push('', path + '/*', '  Cache-Control: no-store');
+  // Cloudflare Pages allows 100 rules total; leave space for the two above.
+  if (bundleEntries.length > 0 && bundleEntries.length <= 98 &&
       bundleEntries.every((entry) => entry.isFile() && FINGERPRINTED_JS.test(entry.name))) {
-    sections.push('', '/' + EXPO_WEB_JS + '/*', '  Cache-Control: public, max-age=31536000, immutable');
+    for (const entry of bundleEntries) {
+      sections.push('', path + '/' + entry.name, '  ! Cache-Control', '  Cache-Control: public, max-age=31536000, immutable');
+    }
   }
   return sections.join('\n') + '\n';
 }
@@ -42,7 +49,7 @@ function buildPreview() {
   }
   const headers = makePreviewHeaders(bundles);
   if (!headers.includes('immutable')) {
-    console.warn('Using Cloudflare default caching: Expo did not emit a fingerprinted web JavaScript directory.');
+    console.warn('Using no-store for preview JavaScript: no safe exact bundle rules were emitted.');
   }
   // Preview-only output. Ordinary production exports do not copy this from public/.
   writeFileSync(join(output, '_headers'), headers, { flag: 'wx' });

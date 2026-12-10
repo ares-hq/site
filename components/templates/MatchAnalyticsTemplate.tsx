@@ -45,7 +45,8 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 
 const PER_PAGE = 50;
 const PHONE_RANK_WIDTH = 38;
-const PHONE_SCORE_WIDTH = 66;
+const PHONE_SCORE_WIDTH = 58;
+const PHONE_DATE_WIDTH = 58;
 
 type SortKey = 'score' | 'date';
 type TypeFilter = 'all' | 'QUALIFICATION' | 'PLAYOFF';
@@ -66,6 +67,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const t = useTheme();
   const { width } = useWindowDimensions();
   const phone = width < 560;
+  const narrowPhone = width < 360;
   const router = useRouter();
   const { setPageTitleInfo } = usePageTitleContext();
 
@@ -314,6 +316,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
       )}
 
       <TableShell
+        style={narrowPhone ? styles.narrowWell : undefined}
         controls={controls}
         footer={
           totalCount > 0 ? (
@@ -326,7 +329,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           ) : null
         }
       >
-        <TableHead>
+        <TableHead style={narrowPhone ? styles.narrowInset : undefined}>
           <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} />
           <HeadCell
             label="Score"
@@ -338,11 +341,11 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
             onPress={() => sortBy('score')}
           />
           {phone ? (
-            <View style={styles.phoneHeadDetails}>
+            <>
               <HeadCell label="Alliance" />
-              <HeadCell label="Date" width={58} align="right" sortable active={sortKey === 'date'}
+              <HeadCell label="Date" width={PHONE_DATE_WIDTH} align="right" sortable active={sortKey === 'date'}
                 dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
-            </View>
+            </>
           ) : <>
             <HeadCell label="Alliance" flex={2.6} />
             <HeadCell label="Type" flex={1} align="right" />
@@ -386,6 +389,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
                 key={`${p.matchCode}-${p.alliance}-${rank}`}
                 first={i === 0}
                 last={i === pageRows.length - 1}
+                style={narrowPhone ? styles.narrowInset : undefined}
                 onPress={p.eventCode ? () => openEvent(p.eventCode, p.matchCode) : undefined}
               >
                 <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint" style={phone ? styles.phoneRank : undefined}>
@@ -393,10 +397,15 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
                 </Cell>
                 <Cell flex={0.8} width={phone ? PHONE_SCORE_WIDTH : undefined} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
                 {phone ? (
-                  <CellView style={styles.phoneDetails}>
-                    <View style={styles.phoneTeams}>{pills}</View>
-                    <Text style={[styles.phoneMeta, { color: t.c.textMuted }]}>{typeLabel} · {dateLabel}</Text>
-                  </CellView>
+                  <>
+                    <CellView style={styles.phoneAlliance}>
+                      <View style={styles.phoneTeams}>{pills}</View>
+                    </CellView>
+                    <CellView width={PHONE_DATE_WIDTH} style={styles.phoneDate}>
+                      <Text numberOfLines={1} style={[styles.phoneDateText, { color: t.c.textMuted }]}>{dateLabel}</Text>
+                      <Text numberOfLines={1} style={[styles.phoneType, { color: t.c.textFaint }]}>{typeLabel}</Text>
+                    </CellView>
+                  </>
                 ) : <>
                   <CellView flex={2.6}>{pills}</CellView>
                   <CellView flex={1} align="right">
@@ -423,10 +432,13 @@ const styles = StyleSheet.create({
   summary: { fontSize: 13, lineHeight: 19, marginTop: 6, maxWidth: 620 },
   searchNote: { fontSize: 12, fontWeight: '500', marginBottom: 10 },
   phoneRank: { paddingHorizontal: 4, fontSize: 10.5 },
-  phoneHeadDetails: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
-  phoneDetails: { flexDirection: 'column', alignItems: 'stretch', gap: 3, paddingVertical: 6 },
-  phoneTeams: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
-  phoneMeta: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
+  narrowWell: { paddingHorizontal: 10 },
+  narrowInset: { paddingHorizontal: 6 },
+  phoneAlliance: { paddingHorizontal: 5, paddingVertical: 6 },
+  phoneTeams: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  phoneDate: { flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center', gap: 2, paddingVertical: 5 },
+  phoneDateText: { fontSize: 11.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
+  phoneType: { fontSize: 10, lineHeight: 12 },
   badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, borderWidth: 1 },
   badgeText: { fontSize: 10, fontWeight: '700' },
   menu: {

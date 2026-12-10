@@ -34,9 +34,9 @@ export function TableShell({
   );
 }
 
-export function TableHead({ children }: { children: React.ReactNode }) {
+export function TableHead({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
-  return <View style={[styles.headRow, { borderBottomColor: t.c.border }]}>{children}</View>;
+  return <View style={[styles.headRow, { borderBottomColor: t.c.border }, style]}>{children}</View>;
 }
 
 export function HeadCell({
@@ -91,12 +91,14 @@ export function TableRow({
   last = false,
   active = false,
   children,
+  style,
 }: {
   onPress?: () => void;
   first?: boolean;
   last?: boolean;
   active?: boolean;
   children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
   return (
@@ -109,6 +111,7 @@ export function TableRow({
         // No corner rounding here — these rows live inside a padded, bordered TableShell well.
         !last && { borderBottomWidth: 1, borderBottomColor: t.c.border },
         { backgroundColor: hovered || active ? t.c.border : 'transparent' },
+        style,
       ]}
     >
       {children}
