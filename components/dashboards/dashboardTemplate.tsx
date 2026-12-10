@@ -31,6 +31,7 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View
 } from 'react-native';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
@@ -54,6 +55,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { setPageTitleInfo } = usePageTitleContext();
+  const { width } = useWindowDimensions();
+  const stackSeason = width < 520;
   const teamParam = Array.isArray(params.teamnumber) ? params.teamnumber[0] : params.teamnumber;
 
   const requestKey = `${seasonYear}:${teamParam ?? ''}`;
@@ -295,8 +298,9 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <View style={{ flex: 1 }} onLayout={handleLayout}>
         <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
           subtitle={team.location && team.location !== 'N/A' ? team.location : undefined}
+          stackRight={stackSeason}
           right={
-            <DashboardSeasonSelect label="Team season" display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+            <DashboardSeasonSelect label="Team season" fitLabel={stackSeason} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
               onChange={(value) => {
                 const year = availableYears.find((item) => String(item) === value);
                 if (year === undefined || year === seasonYear) return;
@@ -377,12 +381,13 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <PageHeader
         title={`${teamInfo?.teamNumber} ${teamInfo?.teamName}`}
         subtitle={subtitleBits}
+        stackRight={stackSeason}
         right={
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             {Number(teamParam) === 14584 && (
               <Image source={require('../../assets/images/2023PioneerPatch.png')} style={{ width: 30, height: 30, resizeMode: 'contain' }} />
             )}
-            <DashboardSeasonSelect label="Team season" display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+            <DashboardSeasonSelect label="Team season" fitLabel={stackSeason} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
               onChange={(value) => {
                 const itemValue = availableYears.find((year) => String(year) === value);
                 if (itemValue === undefined || itemValue === seasonYear) return;

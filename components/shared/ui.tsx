@@ -144,15 +144,17 @@ export function PageHeader({
   title,
   subtitle,
   right,
+  stackRight = false,
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  stackRight?: boolean;
 }) {
   const t = useTheme();
   return (
-    <View style={styles.pageHeader}>
-      <View style={{ flex: 1, minWidth: 200 }}>
+    <View style={[styles.pageHeader, stackRight && styles.pageHeaderStacked]}>
+      <View style={stackRight ? styles.pageHeaderFullTitle : styles.pageHeaderTitle}>
         <Text style={[t.font.display as TextStyle, { color: t.c.text }]}>{title}</Text>
         {!!subtitle && (
           <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, marginTop: 4 }]}>{subtitle}</Text>
@@ -261,6 +263,9 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 16,
   },
+  pageHeaderStacked: { flexDirection: 'column', justifyContent: 'flex-start', flexWrap: 'nowrap', gap: 6 },
+  pageHeaderFullTitle: { width: '100%', minWidth: 0 },
+  pageHeaderTitle: { flex: 1, minWidth: 200 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

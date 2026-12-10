@@ -4,11 +4,12 @@ import { Picker } from '@react-native-picker/picker';
 import { type ReactNode, useState } from 'react';
 import { Platform, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
-export default function DashboardSeasonSelect({ label, display, value, enabled = true, onChange, children }: {
+export default function DashboardSeasonSelect({ label, display, value, enabled = true, fitLabel = false, onChange, children }: {
   label: string;
   display: string;
   value: string;
   enabled?: boolean;
+  fitLabel?: boolean;
   onChange: (value: string) => void;
   children: ReactNode;
 }) {
@@ -17,6 +18,7 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
   const faceWidth = width < 420 ? 115 : width < 640 ? 142 : 190;
   const [focused, setFocused] = useState(false);
   const web = Platform.OS === 'web';
+  const caret = <Caret width={12} height={12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />;
   return (
     <View style={[styles.badge, { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : 'transparent' }]}>
       <View style={styles.wrap}>
@@ -27,13 +29,13 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
           onValueChange={(next) => onChange(String(next))}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          style={web ? styles.webPicker : [styles.nativePicker, { color: t.c.text, width: faceWidth }]}
+          style={web ? styles.webPicker : [styles.nativePicker, { color: t.c.text, width: fitLabel ? Math.max(faceWidth, 176) : faceWidth }]}
         >
           {children}
         </Picker>
-        {web && <View pointerEvents="none" style={[styles.face, { width: faceWidth }]} accessible={false} aria-hidden={true}>
-          <Text numberOfLines={1} style={[styles.text, { color: t.c.text }]}>{display}</Text>
-          <Caret width={12} height={12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />
+        {web && <View pointerEvents="none" style={[styles.face, fitLabel ? styles.fitFace : { width: faceWidth }]} accessible={false} aria-hidden={true}>
+          <Text numberOfLines={fitLabel ? undefined : 1} style={[styles.text, fitLabel ? styles.fitLabel : styles.truncatedLabel, { color: t.c.text }]}>{display}</Text>
+          {fitLabel ? <View style={styles.caret}>{caret}</View> : caret}
         </View>}
       </View>
     </View>
@@ -46,5 +48,9 @@ const styles = StyleSheet.create({
   webPicker: { borderWidth: 0, backgroundColor: 'transparent', opacity: 0, position: 'absolute', height: '100%', width: '100%', zIndex: 10 },
   nativePicker: { height: 36 },
   face: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7 },
-  text: { flex: 1, fontSize: 12, fontWeight: '600' },
+  text: { fontSize: 12, fontWeight: '600' },
+  truncatedLabel: { flex: 1 },
+  fitFace: { maxWidth: '100%' },
+  fitLabel: { flexShrink: 1, minWidth: 0 },
+  caret: { flexShrink: 0 },
 });
