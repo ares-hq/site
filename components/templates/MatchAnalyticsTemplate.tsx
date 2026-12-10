@@ -30,7 +30,7 @@ import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: 'Skystone',
@@ -44,6 +44,8 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 };
 
 const PER_PAGE = 50;
+const PHONE_RANK_WIDTH = 38;
+const PHONE_SCORE_WIDTH = 66;
 
 type SortKey = 'score' | 'date';
 type TypeFilter = 'all' | 'QUALIFICATION' | 'PLAYOFF';
@@ -62,6 +64,8 @@ type Props = {
 
 export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Props) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const phone = width < 560;
   const router = useRouter();
   const { setPageTitleInfo } = usePageTitleContext();
 
@@ -323,30 +327,34 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         }
       >
         <TableHead>
-          <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} />
+          <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} />
           <HeadCell
             label="Score"
             flex={0.8}
+            width={phone ? PHONE_SCORE_WIDTH : undefined}
             sortable
             active={sortKey === 'score'}
             dir={sortAsc ? 'asc' : 'desc'}
             onPress={() => sortBy('score')}
           />
-          <HeadCell label="Alliance" flex={2.6} />
-          <HeadCell label="Type" flex={1} align="right" />
-          <HeadCell
-            label="Date"
-            flex={1.15}
-            align="right"
-            sortable
-            active={sortKey === 'date'}
-            dir={sortAsc ? 'asc' : 'desc'}
-            onPress={() => sortBy('date')}
-          />
+          {phone ? (
+            <View style={styles.phoneHeadDetails}>
+              <HeadCell label="Alliance" />
+              <HeadCell label="Date" width={58} align="right" sortable active={sortKey === 'date'}
+                dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
+            </View>
+          ) : <>
+            <HeadCell label="Alliance" flex={2.6} />
+            <HeadCell label="Type" flex={1} align="right" />
+            <HeadCell label="Date" flex={1.15} align="right" sortable active={sortKey === 'date'}
+              dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
+          </>}
         </TableHead>
 
         {showSkeleton ? (
-          <TableSkeleton label={searching ? 'Searching matches' : 'Loading match rankings'} columns={[
+          <TableSkeleton label={searching ? 'Searching matches' : 'Loading match rankings'} columns={phone ? [
+            { flex: 0.45 }, { flex: 0.9 }, { flex: 2, secondary: true },
+          ] : [
             { flex: 0.5 }, { flex: 0.8 }, { flex: 2.6, secondary: true },
             { flex: 1, align: 'right' }, { flex: 1.15, align: 'right' },
           ]} />
@@ -367,6 +375,12 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
             const rank = page * PER_PAGE + i;
             const t1 = p.team1;
             const t2 = p.team2;
+            const typeLabel = p.matchType === 'QUALIFICATION' ? 'Qual' : p.matchType === 'PLAYOFF' ? 'Play' : 'Prac';
+            const dateLabel = p.date ? new Date(p.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—';
+            const pills = t1 || t2 ? [t1, t2].map((team, index) => team && (
+              <TeamPill key={index} teamNumber={team.teamNumber} side={p.alliance} compact={phone}
+                highlight={searching && matchedNums.has(team.teamNumber)} onPress={() => openTeam(team.teamNumber)} />
+            )) : <Text style={{ color: t.c.textFaint, fontSize: 12 }}>—</Text>;
             return (
               <TableRow
                 key={`${p.matchCode}-${p.alliance}-${rank}`}
@@ -374,42 +388,24 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
                 last={i === pageRows.length - 1}
                 onPress={p.eventCode ? () => openEvent(p.eventCode, p.matchCode) : undefined}
               >
-                <Cell flex={0.5} numeric tone="faint">{searching ? (p.win ? 'W' : 'L') : rank + 1}</Cell>
-                <Cell flex={0.8} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
-                <CellView flex={2.6}>
-                  {t1 || t2 ? (
-                    <>
-                      {t1 && (
-                        <TeamPill
-                          teamNumber={t1.teamNumber}
-                          side={p.alliance}
-                          highlight={searching && matchedNums.has(t1.teamNumber)}
-                          onPress={() => openTeam(t1.teamNumber)}
-                        />
-                      )}
-                      {t2 && (
-                        <TeamPill
-                          teamNumber={t2.teamNumber}
-                          side={p.alliance}
-                          highlight={searching && matchedNums.has(t2.teamNumber)}
-                          onPress={() => openTeam(t2.teamNumber)}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <Text style={{ color: t.c.textFaint, fontSize: 12 }}>—</Text>
-                  )}
-                </CellView>
-                <CellView flex={1} align="right">
-                  <View style={[styles.badge, { borderColor: t.c.border }]}>
-                    <Text style={[styles.badgeText, { color: t.c.textFaint }]}>
-                      {p.matchType === 'QUALIFICATION' ? 'Qual' : p.matchType === 'PLAYOFF' ? 'Play' : 'Prac'}
-                    </Text>
-                  </View>
-                </CellView>
-                <Cell flex={1.15} align="right" tone="faint" style={{ fontSize: 11.5 }}>
-                  {p.date ? new Date(p.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
+                <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint" style={phone ? styles.phoneRank : undefined}>
+                  {searching ? (p.win ? 'W' : 'L') : rank + 1}
                 </Cell>
+                <Cell flex={0.8} width={phone ? PHONE_SCORE_WIDTH : undefined} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
+                {phone ? (
+                  <CellView style={styles.phoneDetails}>
+                    <View style={styles.phoneTeams}>{pills}</View>
+                    <Text style={[styles.phoneMeta, { color: t.c.textMuted }]}>{typeLabel} · {dateLabel}</Text>
+                  </CellView>
+                ) : <>
+                  <CellView flex={2.6}>{pills}</CellView>
+                  <CellView flex={1} align="right">
+                    <View style={[styles.badge, { borderColor: t.c.border }]}>
+                      <Text style={[styles.badgeText, { color: t.c.textFaint }]}>{typeLabel}</Text>
+                    </View>
+                  </CellView>
+                  <Cell flex={1.15} align="right" tone="faint" style={{ fontSize: 11.5 }}>{dateLabel}</Cell>
+                </>}
               </TableRow>
             );
           })}
@@ -426,6 +422,11 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 17 },
   summary: { fontSize: 13, lineHeight: 19, marginTop: 6, maxWidth: 620 },
   searchNote: { fontSize: 12, fontWeight: '500', marginBottom: 10 },
+  phoneRank: { paddingHorizontal: 4, fontSize: 10.5 },
+  phoneHeadDetails: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
+  phoneDetails: { flexDirection: 'column', alignItems: 'stretch', gap: 3, paddingVertical: 6 },
+  phoneTeams: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
+  phoneMeta: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
   badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, borderWidth: 1 },
   badgeText: { fontSize: 10, fontWeight: '700' },
   menu: {
