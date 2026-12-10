@@ -68,9 +68,9 @@ export function OracleStatusPanel({ now }: { now: number }) {
   return (
     <View style={[s.panel, { borderColor: t.c.border, backgroundColor: t.c.surface }]}>
       <View style={s.header}>
-        <Text style={[s.heading, { color: t.c.text }]}>Oracle refreshes</Text>
+        <Text style={[s.heading, { color: t.c.text }]}>DB refreshes</Text>
         <Text style={[s.meta, { color: t.c.textFaint }]}>
-          {loading ? 'Checking…' : latest ? `Oracle reported ${shortDuration((now - latest.observedAt) / 1000)} ago` : 'Live telemetry unavailable'}
+          {loading ? 'Checking…' : latest ? `DB reported ${shortDuration((now - latest.observedAt) / 1000)} ago` : 'Live telemetry unavailable'}
         </Text>
       </View>
       {RUNS.map(({ key, label, schedule }) => {
@@ -107,7 +107,7 @@ export function OracleStatusPanel({ now }: { now: number }) {
             </View>}
             <View style={s.details}>
               <Text style={[s.meta, { color: t.c.textMuted }]}>
-                {next ? next > now ? `Next in ${shortDuration((next - now) / 1000)} · ${fmt(next)}` : 'Next run due · waiting for Oracle' : `Scheduled: ${schedule}`}
+                {next ? next > now ? `Next in ${shortDuration((next - now) / 1000)} · ${fmt(next)}` : 'Next run due · waiting for the DB' : `Scheduled: ${schedule}`}
               </Text>
               {last && <Text style={[s.meta, { color: t.c.textFaint }]}>{last}</Text>}
             </View>
