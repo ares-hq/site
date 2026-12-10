@@ -23,14 +23,19 @@ const samples = [
   { u: .99, v: -.68, residual: -25, red: true },
 ]
 
+export function projectScoringSurface(u: number, v: number, height: number, dx = 0, dy = 0): Point {
+  const x = ox + ux * u + vx * v + dx;
+  const y = oy + uy * u + vy * v - height + dy;
+  return [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+}
+
 function project(u: number, v: number, p: Pointer): Point {
   const fit = 29 * Math.exp(-7 * ((u + .39) ** 2 + (v + .12) ** 2)) +
     49 * Math.exp(-5 * ((u - .51) ** 2 + (v + .55) ** 2))
   const distance = (u - p.u) ** 2 + (v - p.v) ** 2
   const bend = p.weight * (59 * Math.exp(-1.9 * distance) - 21 * Math.exp(-.43 * distance))
-  const x = ox + ux * u + vx * v + p.weight * p.u * (9 + 5 * v)
-  const y = oy + uy * u + vy * v - fit - bend + p.weight * (13 * p.v * u + 9 * p.u * v)
-  return [Math.round(x * 10) / 10, Math.round(y * 10) / 10]
+  return projectScoringSurface(u, v, fit + bend,
+    p.weight * p.u * (9 + 5 * v), p.weight * (13 * p.v * u + 9 * p.u * v));
 }
 
 const ticks = Array.from({ length: 17 }, (_, i) => -1 + i / 8)
@@ -39,6 +44,7 @@ const tracks = [
   ...Array.from({ length: 9 }, (_, i) => ({ id: 'row-' + i, fixed: (i - 4) / 4, across: true })),
 ]
 const path = (points: readonly Point[]) => points.map(([x, y], i) => (i ? 'L' : 'M') + x + ' ' + y).join('')
+export { path as scoringMeshPath };
 const trackPath = (track: (typeof tracks)[number], p: Pointer) =>
   path(ticks.map(t => track.across ? project(t, track.fixed, p) : project(track.fixed, t, p)))
 const marker = (x: number, y: number) => path([[x, y - 4], [x + 4, y], [x, y + 4], [x - 4, y]]) + 'Z'

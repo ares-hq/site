@@ -19,7 +19,7 @@ export default function EventScoringModel({ data }: { data: EventScoringData }) 
       : 'Not enough varied alliance pairings to estimate individual contributions yet.';
   const matchOrder = useMemo(() => fit ? [...new Set(fit.samples.map(row => row.match))] : [], [fit]);
   const [chosen, setChosen] = useState<number | null>(null);
-  const selected = chosen !== null && matchOrder.includes(chosen) ? chosen : fit?.match;
+  const selected = chosen !== null && matchOrder.includes(chosen) ? chosen : matchOrder[0];
   const index = matchOrder.indexOf(selected ?? -1);
   const rows = fit?.samples.filter(row => row.match === selected) ?? [];
   const max = Math.max(1, ...rows.flatMap(row => [row.observed, row.fitted]));
