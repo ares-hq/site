@@ -1,3 +1,4 @@
+import { withUnrankedRegistrations } from '@/api/registration-rankings';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
 import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
 import EventSummary from '@/components/dashboards/EventSummary';
@@ -219,11 +220,15 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     };
   }, [eventInfo]);
 
+  const registration = eventData?.kind === 'event' ? eventData.roster : null;
   const sortedRows = useMemo(() => {
     const rows = [...metrics.rows];
     rows.sort((a, b) => (sortKey === 'wins' ? b.wins - a.wins || b.opr - a.opr : b[sortKey] - a[sortKey]));
-    return rows;
-  }, [metrics.rows, sortKey]);
+    return withUnrankedRegistrations(rows, registration?.teams ?? [], (row) => row.teamNumber, (team) => ({
+      teamNumber: team.number, teamName: team.name, played: 0, opr: 0, auto: 0, tele: 0, endgame: 0, wins: 0, losses: 0, avg: 0,
+    }));
+  }, [metrics.rows, registration, sortKey]);
+  const onlyRegistered = sortedRows.length - metrics.rows.length;
 
   const indexed = catalog && seasonEventCode ? indexedEventSeasons(catalog, seasonEventCode, AVAILABLE_SEASONS) : null;
   const verified = AVAILABLE_SEASONS.filter((season) =>
@@ -375,7 +380,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             sortedRows.length > 0 ? (
               <View style={[styles.tableFooter, { borderTopColor: t.c.border }]}>
                 <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
-                  {sortedRows.length} team{sortedRows.length === 1 ? '' : 's'} with qualification scores
+                  {metrics.rows.length} with qualification scores{onlyRegistered ? ' · ' + onlyRegistered + ' registered without scores' : ''}{registration?.status === 'partial' ? ' · Partial FIRST roster' : ''}
                 </Text>
               </View>
             ) : null
@@ -410,18 +415,18 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 last={i === sortedRows.length - 1}
                 onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
               >
-                {!compactRank && <Cell width={40} align="right" numeric tone="faint">{i + 1}</Cell>}
+                {!compactRank && <Cell width={40} align="right" numeric tone="faint">{r.played ? i + 1 : '—'}</Cell>}
                 <CellView flex={1.7}>
                   {compactRank ? (
                     <View style={styles.compactRankTeam}>
                       <View style={styles.compactRankHeading}>
-                        <Text style={[t.font.caption, { color: t.c.textMuted }]}>{i + 1}.</Text>
+                        <Text style={[t.font.caption, { color: t.c.textMuted }]}>{r.played ? (i + 1) + '.' : '—'}</Text>
                         <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
                       </View>
                       <Text style={[styles.rankTeamName, { color: t.c.text }]} numberOfLines={2}>{r.teamName}</Text>
                       <View style={styles.compactPhaseRow}>
                         {([['Auto', r.auto], ['Tele', r.tele], ['End', r.endgame]] as const).map(([phaseLabel, value]) => (
-                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {value.toFixed(0)}</Text>
+                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {r.played ? value.toFixed(0) : '—'}</Text>
                         ))}
                       </View>
                     </View>
@@ -432,20 +437,20 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                     </>
                   )}
                 </CellView>
-                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.opr.toFixed(1)}</Cell>
+                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.played ? r.opr.toFixed(1) : '—'}</Cell>
                 {!compactRank && (wideCols ? (
                   <>
-                    <Cell width={54} align="right" numeric tone="muted">{r.auto.toFixed(1)}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.tele.toFixed(1)}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.endgame.toFixed(1)}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.auto.toFixed(1) : '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.tele.toFixed(1) : '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.endgame.toFixed(1) : '—'}</Cell>
                   </>
                 ) : (
                   <Cell width={110} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
-                    {r.auto.toFixed(0)} / {r.tele.toFixed(0)} / {r.endgame.toFixed(0)}
+                    {r.played ? [r.auto, r.tele, r.endgame].map(n => n.toFixed(0)).join(' / ') : '—'}
                   </Cell>
                 ))}
-                <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.wins}-{r.losses}</Cell>
-                {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.avg.toFixed(1)}</Cell>}
+                <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.played ? r.wins + '-' + r.losses : '—'}</Cell>
+                {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.played ? r.avg.toFixed(1) : '—'}</Cell>}
               </TableRow>
             ))
           )}
