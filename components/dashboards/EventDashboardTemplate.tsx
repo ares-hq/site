@@ -364,6 +364,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       {eventData?.kind === 'event' && resultStatus !== 'posted' &&
         <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} />}
 
+      {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
+        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={eventData.roster} />}
+
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
       {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings">
@@ -457,7 +460,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         </TableShell>
       </CollapsibleSection>}
 
-      {activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
+      {phase !== 'upcoming' && activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
 
       <CollapsibleSection title="Match Results" count={eventInfo.matches.length} storageKey="event-matches">
         {activeEventCode && (
