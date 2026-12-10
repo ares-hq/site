@@ -259,11 +259,13 @@ export function TeamPill({
   onPress,
   side,
   highlight = false,
+  compact = false,
 }: {
   teamNumber?: number;
   onPress?: () => void;
   side?: 'red' | 'blue';
   highlight?: boolean;
+  compact?: boolean;
 }) {
   const t = useTheme();
   if (!teamNumber) return null;
@@ -278,6 +280,7 @@ export function TeamPill({
         const m = highlight ? MARK : hovered ? MARK_HOVER : null;
         return [
           styles.teamPill,
+          compact && styles.teamPillCompact,
           webTransition(),
           {
             backgroundColor: m ? m.bg[k] : sideBg ?? t.c.bgSubtle,
@@ -423,6 +426,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
+  teamPillCompact: { paddingHorizontal: 6, gap: 3 },
   pillDot: { width: 4, height: 4, borderRadius: 2 },
   teamPillText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });
