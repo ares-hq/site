@@ -68,7 +68,7 @@ button, input, select, textarea { font-family: inherit; }
 #ares-home-width { container: ares-home / inline-size; }
 #ares-home-stage, #ares-home-body { padding-inline: 16px; }
 #ares-home-title { font-size: 43px; line-height: 47px; }
-#ares-home-note, #ares-home-field-diagram { display: none; }
+#ares-home-note { display: none; }
 @container ares-home (min-width: 540px) {
   #ares-home-stage, #ares-home-body { padding-inline: 23px; }
 }
@@ -82,7 +82,7 @@ button, input, select, textarea { font-family: inherit; }
   #ares-home-body { padding-inline: 30px; }
   #ares-home-intro { width: 48%; max-width: 590px; }
   #ares-home-art { height: auto; left: 0; opacity: 1; }
-  #ares-home-note, #ares-home-field-diagram { display: flex; }
+  #ares-home-note { display: flex; }
   #ares-home-lower { flex-direction: row; align-items: flex-start; gap: 40px; }
   #ares-home-rankings { flex: 1.65 1 0%; min-width: 0; width: auto; }
   #ares-home-about { flex: 1 1 0%; min-width: 0; margin-top: 32px; }

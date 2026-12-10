@@ -98,6 +98,11 @@ export function dashboardEventWindow(schedule: { dateStart: unknown; dateEnd: un
   return 'unknown';
 }
 
+export function canShowNextMatch(schedule: Parameters<typeof dashboardEventWindow>[0], now = new Date()) {
+  const phase = dashboardEventWindow(schedule, now);
+  return phase === 'upcoming' || phase === 'scheduled now';
+}
+
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/i;
 function sourceTime(value: unknown): number | null {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/i.test(value)) return null;

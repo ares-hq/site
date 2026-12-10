@@ -1,4 +1,4 @@
-import type { SupportedYear } from '@/api/utils/types';
+import type { EventSchedule, SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -6,8 +6,9 @@ import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 import {
   asTeamNumber, formatScheduleTime, inspectSchedule, nextUp, scheduleChange, scheduleTeams, type ScheduledMatch,
 } from './nextUpModel';
+import { canShowNextMatch } from './model';
 
-type Props = { code: string; season: SupportedYear; eventName?: string; teamNumber?: number };
+type Props = { code: string; season: SupportedYear; eventName?: string; teamNumber?: number; schedule: EventSchedule };
 type Feed = {
   qual: ScheduledMatch[] | null;
   playoff: ScheduledMatch[] | null;
@@ -26,13 +27,7 @@ function getStorage() {
   }
 }
 
-function eventTimeZone(raw: unknown, code: string) {
-  if (!raw || typeof raw !== 'object' || !('events' in raw) || !Array.isArray(raw.events)) return null;
-  const event = raw.events.find((item) => typeof item?.code === 'string' && item.code.toUpperCase() === code);
-  return typeof event?.timezone === 'string' ? event.timezone : null;
-}
-
-async function loadFeed(code: string, season: SupportedYear, signal: AbortSignal): Promise<Feed> {
+async function loadFeed(code: string, season: SupportedYear, timezone: string | null, signal: AbortSignal): Promise<Feed> {
   const raw = async (path: string): Promise<unknown> => {
     try {
       const apiKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
@@ -43,49 +38,48 @@ async function loadFeed(code: string, season: SupportedYear, signal: AbortSignal
       return null;
     }
   };
-  const [qual, playoff, details] = await Promise.all([
+  const [qual, playoff] = await Promise.all([
     raw(`schedule/${encodeURIComponent(code)}/qual/hybrid`),
     raw(`schedule/${encodeURIComponent(code)}/playoff/hybrid`),
-    raw(`events?eventCode=${encodeURIComponent(code)}`),
   ]);
-  return { qual: inspectSchedule(qual, 'qual'), playoff: inspectSchedule(playoff, 'playoff'), timezone: eventTimeZone(details, code) };
+  return { qual: inspectSchedule(qual, 'qual'), playoff: inspectSchedule(playoff, 'playoff'), timezone };
 }
 
-export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Props) {
+export function EventNextUp({ code: rawCode, season, eventName, teamNumber, schedule }: Props) {
   const t = useTheme();
   const code = rawCode.trim().toUpperCase();
   const validCode = /^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code);
+  const timezone = typeof schedule.timezone === 'string' ? schedule.timezone : null;
   const scope = `${season}:${code}`;
   const storageKey = `ares:next-up:v1:${scope}`;
   const [expanded, setExpanded] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [now, setNow] = useState(Date.now);
+  const available = validCode && canShowNextMatch(schedule, new Date(now));
   const [data, setData] = useState(INITIAL_LOAD);
   const [draft, setDraft] = useState('');
   const [follow, setFollow] = useState<{ scope: string; number: number | null }>({ scope: '', number: null });
-  const [storageAvailable, setStorageAvailable] = useState(true);
   const fixedTeam = asTeamNumber(teamNumber);
   const followed = fixedTeam ?? (follow.scope === scope ? follow.number : null);
   const feed = data.scope === scope ? data.feed : null;
   const loading = expanded && (data.scope !== scope || data.loading);
 
   useEffect(() => {
-    if (fixedTeam) return;
+    if (!available || fixedTeam) return;
     const storage = getStorage();
     let saved: number | null = null;
     try { saved = asTeamNumber(storage?.getItem(storageKey)); } catch { /* private storage can deny reads */ }
     setFollow({ scope, number: saved });
     setDraft('');
-    setStorageAvailable(Boolean(storage));
-  }, [scope, storageKey, fixedTeam]);
+  }, [available, scope, storageKey, fixedTeam]);
 
   useEffect(() => {
-    if (!expanded || !validCode) return;
+    if (!expanded || !available) return;
     let ignore = false;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 14_000);
     setData((previous) => ({ scope, feed: previous.scope === scope ? previous.feed : null, loading: true }));
-    void loadFeed(code, season, controller.signal).then((next) => {
+    void loadFeed(code, season, timezone, controller.signal).then((next) => {
       if (!ignore) setData({ scope, feed: next, loading: false });
     }).finally(() => clearTimeout(timeout));
     return () => {
@@ -93,14 +87,14 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Pr
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [code, expanded, refresh, scope, season, validCode]);
+  }, [available, code, expanded, refresh, scope, season, timezone]);
 
   useEffect(() => {
-    if (!expanded) return;
+    if (!available) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
-  }, [expanded]);
+  }, [available]);
 
   const matches = useMemo(() => [...(feed?.qual ?? []), ...(feed?.playoff ?? [])], [feed]);
   const teams = useMemo(() => scheduleTeams(matches), [matches]);
@@ -135,23 +129,20 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Pr
     try {
       if (team == null) storage?.removeItem(storageKey);
       else storage?.setItem(storageKey, String(team));
-      setStorageAvailable(Boolean(storage));
-    } catch {
-      setStorageAvailable(false);
-    }
+    } catch { /* Keep the in-page selection when storage is unavailable. */ }
     setDraft('');
   };
 
-  if (!validCode) return null;
-  const buttonTitle = fixedTeam ? `Team ${fixedTeam}` : followed ? `Following ${followed}` : 'Follow team';
+  if (!available) return null;
+  const buttonTitle = fixedTeam ? `Team ${fixedTeam}` : followed ? `Following ${followed}` : 'Choose team';
   const eventContext = eventName ? ` at ${eventName}` : '';
   return (
     <View style={[styles.panel, { borderColor: t.c.border }]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Next up${eventContext}: ${buttonTitle}`}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Next match${eventContext}: ${buttonTitle}`}
         onPress={() => setExpanded((value) => !value)}
         style={({ pressed }) => [styles.titleButton, { backgroundColor: pressed ? t.c.surfaceHover : t.c.surface }]}>
         <Feather name="clock" size={15} color={t.c.textMuted} />
-        <Text style={[t.font.bodyStrong, styles.flex, { color: t.c.text }]}>Next up</Text>
+        <Text style={[t.font.bodyStrong, styles.flex, { color: t.c.text }]}>Next match</Text>
         <Text style={[t.font.caption, { color: t.c.accentText }]}>{buttonTitle}</Text>
         <Feather name={expanded ? 'chevron-up' : 'chevron-down'} size={15} color={t.c.textMuted} />
       </Pressable>
@@ -176,7 +167,7 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Pr
             ) : !matches.length ? (
               <Text style={[t.font.small, { color: t.c.textMuted }]}>No matches have been published for this event yet.</Text>
             ) : result == null ? (
-              <Text style={[t.font.small, { color: t.c.textMuted }]}>Follow a team to see its next scheduled match.</Text>
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>Choose a team.</Text>
             ) : 'match' in result ? (
               <>
                 <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{result.match.label}</Text>
@@ -215,10 +206,10 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Pr
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: !canFollow }}
               disabled={!canFollow} onPress={() => { if (canFollow) setTeam(canFollow); }}
               style={[styles.action, { borderColor: t.c.border, opacity: canFollow ? 1 : 0.5 }]}>
-              <Text style={[t.font.caption, { color: t.c.accentText }]}>Follow</Text>
+              <Text style={[t.font.caption, { color: t.c.accentText }]}>Set team</Text>
             </Pressable></>}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }}
-              accessibilityLabel="Refresh official schedules" onPress={() => setRefresh((value) => value + 1)}
+              accessibilityLabel="Refresh schedule" onPress={() => setRefresh((value) => value + 1)}
               disabled={loading} style={[styles.action, { borderColor: t.c.border, opacity: loading ? 0.5 : 1 }]}>
               <Feather name="refresh-cw" size={14} color={t.c.accentText} />
             </Pressable>
@@ -231,10 +222,6 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber }: Pr
               </Text>
             </Pressable>
           ))}
-          <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-            {!fixedTeam && (storageAvailable ? 'Saved in this browser for this event. ' : 'Saved while this page stays open. ')}
-            Scheduled times aren’t live estimates. No notifications.
-          </Text>
         </View>
       )}
     </View>

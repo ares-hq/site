@@ -33,7 +33,7 @@ export function HomeField() {
         </Pressable>
       </View>
       <View nativeID="ares-home-field-diagram" aria-hidden accessible={false} pointerEvents="none" style={styles.diagram}>
-        <Svg width={248} height={131} viewBox="0 0 248 131">
+        <Svg width="100%" height="100%" viewBox="0 0 248 131">
           <Path d="m4 86 105-64 135 39L138 124Z" fill={isDark ? '#303950' : '#e8eeff'} stroke={isDark ? '#6883b6' : '#8798bf'} strokeWidth={1.4} />
           <Path d="m25 73 135 39M46 60l135 39M67 48l135 39M88 35l135 39M31 94l105-64M58 102l105-64M85 109l105-64m-78 72 105-64"
             fill="none" stroke={isDark ? '#6883b6' : '#8798bf'} strokeOpacity={0.58} />
@@ -69,7 +69,7 @@ const styles = StyleSheet.create({
   detail: { fontSize: 14, lineHeight: 21, maxWidth: 395 },
   open: { minHeight: 44, flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, borderRadius: 6, paddingHorizontal: 7, marginLeft: -7 },
   buttonText: { fontSize: 14, fontWeight: '700' },
-  diagram: { flexShrink: 0 },
+  diagram: { width: '100%', maxWidth: 248, aspectRatio: 248 / 131, flexShrink: 0, alignSelf: 'center' },
   scrim: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 12 },
   modal: { width: '100%', maxWidth: 930, maxHeight: '92%', borderWidth: 1, borderRadius: 10, overflow: 'hidden' },
   modalHeader: { minHeight: 50, paddingHorizontal: 13, borderBottomWidth: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

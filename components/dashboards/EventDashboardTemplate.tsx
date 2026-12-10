@@ -295,7 +295,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             onPress={() => setWatchOpen(true)}
           />
         )}
-        {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} />}
         {seasonTrigger}
       </View>
     );
@@ -473,7 +472,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             )}
           </View>
         )}
-        {activeEventCode && <EventNextUp key={`${seasonYear}:${activeEventCode}`} code={activeEventCode} season={seasonYear} eventName={eventInfo.name} />}
+        {activeEventCode && eventData?.kind === 'event' && <EventNextUp key={`${seasonYear}:${activeEventCode}`}
+          code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
         {resultStatus === 'posted'
           ? <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
           : <TableShell><TableEmpty icon="clock" text={resultStatus === 'awaiting'

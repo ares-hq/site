@@ -72,6 +72,7 @@ export interface EventInfo {
   matches: MatchInfo[];
   achievements: string;
   type?: string; // Event type (Premier, Championship, etc.)
+  schedule?: EventSchedule;
 }
 
 export interface MatchTypeAverages {
@@ -121,6 +122,8 @@ export interface BasicEventInfo {
   rawDate: string;
   type?: string;
 }
+
+export type EventSchedule = { dateStart: unknown; dateEnd: unknown; timezone: unknown };
 
 export interface SeasonPerformanceSummary {
   season: SupportedYear;

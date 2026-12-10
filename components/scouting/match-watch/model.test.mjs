@@ -90,3 +90,13 @@ test('retains official per-match video links, without turning link additions int
   assert.deepEqual(changedResults(feed(qualification), withVideo), { added: 0, corrected: 0 });
   assert.equal(feed({ ...qualification, video: 'https://youtu.be/SCh2JYfOJfY' })[0].videoURL, undefined);
 });
+
+test('Next match is only offered for verified upcoming or in-window events', async () => {
+  const { canShowNextMatch } = await import('./model.ts');
+  const days = { dateStart: '2026-11-14', dateEnd: '2026-11-15', timezone: 'Asia/Shanghai' };
+  assert.equal(canShowNextMatch(days, new Date('2026-11-13T15:59:59Z')), true);
+  assert.equal(canShowNextMatch(days, new Date('2026-11-15T15:59:59Z')), true);
+  assert.equal(canShowNextMatch(days, new Date('2026-11-15T16:00:00Z')), false);
+  assert.equal(canShowNextMatch({ ...days, timezone: null }, new Date('2026-11-15T16:00:00Z')), false);
+  assert.equal(canShowNextMatch({ ...days, dateStart: null }, new Date('2026-11-15T16:00:00Z')), false);
+});

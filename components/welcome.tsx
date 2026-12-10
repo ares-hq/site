@@ -24,11 +24,10 @@ function WorkflowLink({ item, columns }: { item: (typeof workflows)[number]; col
     <Link href={item.href} asChild>
       <Pressable accessibilityRole="link" accessibilityLabel={item.label} accessibilityHint={item.detail}
         onHoverIn={() => setHover(true)} onHoverOut={() => setHover(false)}
-        style={StyleSheet.flatten([styles.workflow, columns && styles.workflowColumn, webTransition('background-color'),
-          { borderColor: c.border, backgroundColor: hover ? c.rowHover : 'transparent' }])}>
+        style={StyleSheet.flatten([styles.workflow, columns && styles.workflowColumn, { borderColor: c.border }])}>
         <View style={styles.workflowIcon} aria-hidden><Feather name={item.icon} size={20} color={c.accentText} /></View>
         <View style={styles.workflowHead}>
-          <Text style={[styles.workflowTitle, { color: c.text }]}>{item.label}</Text>
+          <Text style={[styles.workflowTitle, { color: hover ? c.accentText : c.text }]}>{item.label}</Text>
           <View style={styles.workflowArrow} aria-hidden><Feather name="chevron-right" size={16} color={c.accentText} /></View>
         </View>
         <Text style={[styles.workflowDetail, { color: c.textMuted }]}>{item.detail}</Text>

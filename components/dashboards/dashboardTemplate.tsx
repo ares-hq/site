@@ -15,6 +15,7 @@ import PerformanceOverview from '@/components/dashboards/PerformanceOverview';
 import InfoBlock from '@/components/teamInfo/infoBlock';
 import MatchResultRow from '@/components/teamInfo/MatchResultRow';
 import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
+import { dashboardEventWindow } from '@/components/scouting/match-watch/model';
 import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { useTheme } from '@/components/shared/theme';
@@ -343,8 +344,10 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   }
 
   const { teamInfo, matches, eventData, upcomingEvents, matchTypeAverages, wins, highestScore, averageOPR } = state;
+  const playedEventCodes = new Set(eventData.map((event) => event.eventCode.toUpperCase()));
   const allEvents: { event: EventInfo; kind: 'upcoming' | 'completed' }[] = [
-    ...upcomingEvents.map((event) => ({ event, kind: 'upcoming' as const })),
+    ...upcomingEvents.filter((event) => !playedEventCodes.has(event.eventCode.toUpperCase()))
+      .map((event) => ({ event, kind: 'upcoming' as const })),
     ...eventData.map((event) => ({ event, kind: 'completed' as const })),
   ];
   const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
@@ -481,14 +484,10 @@ function EventRow({
     else setHl(n);
   };
 
-  const status = (() => {
-    const d = new Date(event.date);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (d < today) return { label: 'Completed', color: t.c.success };
-    if (d.toDateString() === today.toDateString()) return { label: 'Live', color: '#F59E0B' };
-    return { label: 'Upcoming', color: t.c.accent };
-  })();
+  const phase = event.schedule ? dashboardEventWindow(event.schedule) : 'unknown';
+  const status = phase === 'past' ? { label: 'Completed', color: t.c.success }
+    : phase === 'scheduled now' ? { label: 'Live', color: '#F59E0B' }
+    : phase === 'upcoming' ? { label: 'Upcoming', color: t.c.accent } : null;
 
   const stats = [
     event.place ? { k: 'Place', v: event.place } : null,
@@ -523,9 +522,9 @@ function EventRow({
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Text style={[styles.eventName, { color: t.c.text }]} numberOfLines={1}>{event.name}</Text>
-            <View style={[styles.eventStatus, { borderColor: status.color }]}>
+            {status && <View style={[styles.eventStatus, { borderColor: status.color }]}>
               <Text style={{ color: status.color, fontSize: 10.5, fontWeight: '700' }}>{status.label}</Text>
-            </View>
+            </View>}
             {awards.length > 0 && (
               <View style={styles.awardBadge}>
                 <Feather name="award" size={11} color={t.isDark ? '#FBBF24' : '#B45309'} />
@@ -561,8 +560,8 @@ function EventRow({
               ))}
             </View>
           )}
-          <EventNextUp key={`${seasonYear}:${event.eventCode}:${teamNumber}`} code={event.eventCode}
-            season={seasonYear} eventName={event.name} teamNumber={teamNumber} />
+          {event.schedule && <EventNextUp key={`${seasonYear}:${event.eventCode}:${teamNumber}`} code={event.eventCode}
+            season={seasonYear} eventName={event.name} teamNumber={teamNumber} schedule={event.schedule} />}
           {teamMatches.length > 0 ? (
             teamMatches.map((m, i) => (
               <MatchResultRow

@@ -96,7 +96,7 @@ export default function HomeRankings({ colors }: { colors: Colors }) {
         <HomeActionLink href="/analytics/teams/tranks" label="All team rankings" />
       </View>
       <Text style={[styles.description, { color: colors.muted }]}>
-        {seasonLabel} season · OPR estimates scoring contribution.
+        {seasonLabel} season
       </Text>
       {load.kind === 'pending' && (
         <View accessibilityRole="progressbar" accessibilityLabel="Loading team rankings" accessibilityState={{ busy: true }} style={styles.table}>

@@ -3,7 +3,7 @@ import { isPostedEventResult } from "./event-results-state";
 import { calculateTeamOPR } from "./algorithms/calcOPR";
 import { extractTeamNumbers, processMatches } from "./match-processor";
 import { ApiClient } from "./utils/api-client";
-import { EventInfo, SupportedYear } from "./utils/types";
+import { EventInfo, EventSchedule, SupportedYear } from "./utils/types";
 import { formatOrdinal } from "./utils/utils";
 
 /**
@@ -97,7 +97,7 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
 }
 
 export type EventDashboardData =
-  | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: { dateStart: unknown; dateEnd: unknown; timezone: unknown }; results: 'posted' | 'awaiting' | 'unavailable' }
+  | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: EventSchedule; results: 'posted' | 'awaiting' | 'unavailable' }
   | { kind: 'not-found' | 'unavailable' };
 
 export async function getEventDashboardData(eventCode: string, season: SupportedYear): Promise<EventDashboardData> {
@@ -142,18 +142,19 @@ export async function getFirstAPI(events: string[], team: number, season: Suppor
     const stats = calculateTeamStats(teamMatches, team);
     const opr = calculateTeamOPR(allProcessed.filter(m => m.matchType === 'QUALIFICATION'), team);
     
-    console.error(eventR)
+    const metadata = eventR.events?.find((row: any) => typeof row?.code === 'string' && row.code.toUpperCase() === code.toUpperCase());
     return {
       ...stats,
       OPR: opr,
-      name: eventR.events?.[0]?.name,
-      date: new Date(eventR.events?.[0]?.dateStart).toDateString(),
+      name: metadata?.name ?? code,
+      date: new Date(metadata?.dateStart).toDateString(),
+      schedule: metadata ? { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone } : undefined,
       place: formatOrdinal(rankR.rankings?.[0]?.rank),
       achievements: awardR.awards?.map((a: any) => a.name).join(' • ') || 'None',
       matches: teamMatches,
       eventCode: code,
       teamCount: extractTeamNumbers(allMatches).size,
-      location: eventR.events?.[0]?.venue
+      location: metadata?.venue
     } as EventInfo;
   }));
 

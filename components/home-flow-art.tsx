@@ -198,10 +198,7 @@ export function HomeScoringCaption() {
   const { c } = useTheme()
   return (
     <View style={styles.key}>
-      <Text style={[styles.formula, { color: c.text }]}>
-        <Text style={styles.caption}>OPR model </Text> · Alliance score ≈ sum of team contributions
-      </Text>
-      <Text style={[styles.note, { color: c.textMuted }]}>Illustration, not match data</Text>
+      <Text style={[styles.note, { color: c.textMuted }]}>Scoring model illustration</Text>
     </View>
   )
 }
@@ -209,8 +206,6 @@ export function HomeScoringCaption() {
 const styles = StyleSheet.create({
   art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden' },
   smallArt: { height: 159, left: '4%', right: 0, opacity: .55 },
-  key: { alignSelf: 'flex-end', paddingTop: 9, paddingRight: 3, gap: 1 },
-  caption: { fontSize: 11, lineHeight: 16, fontWeight: '700' },
-  formula: { fontSize: 11, lineHeight: 15 },
-  note: { fontSize: 10, lineHeight: 13 },
+  key: { alignSelf: 'flex-end', paddingTop: 9, paddingRight: 3 },
+  note: { fontSize: 11, lineHeight: 15 },
 })
