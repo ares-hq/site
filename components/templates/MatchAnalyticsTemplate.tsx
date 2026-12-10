@@ -44,7 +44,7 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 };
 
 const PER_PAGE = 50;
-const PHONE_RANK_WIDTH = 34;
+const PHONE_RANK_WIDTH = 38;
 const PHONE_SCORE_WIDTH = 66;
 
 type SortKey = 'score' | 'date';
@@ -388,7 +388,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
                 last={i === pageRows.length - 1}
                 onPress={p.eventCode ? () => openEvent(p.eventCode, p.matchCode) : undefined}
               >
-                <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint">
+                <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint" style={phone ? styles.phoneRank : undefined}>
                   {searching ? (p.win ? 'W' : 'L') : rank + 1}
                 </Cell>
                 <Cell flex={0.8} width={phone ? PHONE_SCORE_WIDTH : undefined} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
@@ -422,6 +422,7 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 17 },
   summary: { fontSize: 13, lineHeight: 19, marginTop: 6, maxWidth: 620 },
   searchNote: { fontSize: 12, fontWeight: '500', marginBottom: 10 },
+  phoneRank: { paddingHorizontal: 4, fontSize: 10.5 },
   phoneHeadDetails: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center' },
   phoneDetails: { flexDirection: 'column', alignItems: 'stretch', gap: 3, paddingVertical: 6 },
   phoneTeams: { flexDirection: 'row', flexWrap: 'wrap', gap: 4 },
