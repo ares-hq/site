@@ -49,10 +49,10 @@ const boundsPath = (p: Pointer) => path([
   ...[...ticks].reverse().map(v => project(-1, v, p)),
 ]) + 'Z'
 
-export function HomeFlowArt({ animated }: { animated: boolean }) {
+export function HomeFlowArt({ animated, embedded = false }: { animated: boolean; embedded?: boolean }) {
   const { c, isDark } = useTheme()
   useEffect(() => {
-    if (Platform.OS !== 'web') return
+    if (embedded || Platform.OS !== 'web') return
     const stage = document.getElementById('ares-home-stage')
     const svg = document.getElementById('ares-scoring-mesh')
     if (!stage || !svg) return
@@ -161,7 +161,7 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
       fine.removeEventListener?.('change', clear)
       document.removeEventListener('visibilitychange', clear)
     }
-  }, [animated])
+  }, [animated, embedded])
 
   const mesh = isDark ? '#829af5' : '#325fcb'
   const cross = isDark ? '#64b9da' : '#277c9a'
@@ -169,23 +169,25 @@ export function HomeFlowArt({ animated }: { animated: boolean }) {
   const red = isDark ? '#ffa3a8' : '#b73e55'
   return (
     <>
-      <View nativeID="ares-home-art" aria-hidden accessible={false} pointerEvents="none" style={[styles.art, !animated && styles.smallArt]}>
-        <Svg id="ares-scoring-mesh" width="100%" height="100%" viewBox="0 0 1100 445" preserveAspectRatio="none">
-          <Path id="ares-mesh-boundary" d={boundsPath(rest)} fill={mesh} fillOpacity={isDark ? .115 : .062}
+      <View nativeID={embedded ? 'ares-event-scoring-art' : 'ares-home-art'} aria-hidden accessible={false} pointerEvents="none"
+        style={embedded ? styles.embeddedArt : [styles.art, !animated && styles.smallArt]}>
+        <Svg id={embedded ? undefined : 'ares-scoring-mesh'} width="100%" height="100%"
+          viewBox={embedded ? '495 32 606 386' : '0 0 1100 445'} preserveAspectRatio={embedded ? 'xMidYMid meet' : 'none'}>
+          <Path id={embedded ? undefined : 'ares-mesh-boundary'} d={boundsPath(rest)} fill={mesh} fillOpacity={isDark ? .115 : .062}
             stroke={mesh} strokeOpacity={.65} strokeWidth={1.5} />
-          {tracks.map((track, i) => <Path key={track.id} id={'ares-mesh-' + track.id} d={trackPath(track, rest)}
+          {tracks.map((track, i) => <Path key={track.id} id={embedded ? undefined : 'ares-mesh-' + track.id} d={trackPath(track, rest)}
             fill="none" stroke={track.across ? mesh : cross}
             strokeOpacity={i % 4 === 0 ? .61 : .35} strokeWidth={i % 4 === 0 ? 1.32 : .86} />)}
           {samples.map(({ u, v, residual, red: side }, i) => {
             const [x, y] = project(u, v, rest)
             const ink = side ? red : blue
-            return <Path key={'stem-' + i} id={'ares-residual-' + i} d={path([[x, y], [x, y - residual]])}
+            return <Path key={'stem-' + i} id={embedded ? undefined : 'ares-residual-' + i} d={path([[x, y], [x, y - residual]])}
               stroke={ink} strokeOpacity={.7} strokeWidth={1.45} strokeDasharray="2 3" />
           })}
           {samples.map(({ u, v, residual, red: side }, i) => {
             const [x, y] = project(u, v, rest)
             const ink = side ? red : blue
-            return <Path key={'sample-' + i} id={'ares-observation-' + i} d={marker(x, y - residual)}
+            return <Path key={'sample-' + i} id={embedded ? undefined : 'ares-observation-' + i} d={marker(x, y - residual)}
               fill={ink} stroke={c.raised} strokeWidth={1.2} />
           })}
         </Svg>
@@ -205,6 +207,7 @@ export function HomeScoringCaption() {
 
 const styles = StyleSheet.create({
   art: { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, overflow: 'hidden' },
+  embeddedArt: { width: '100%', aspectRatio: 606 / 386, maxHeight: 252 },
   smallArt: { height: 159, left: '4%', right: 0, opacity: .55 },
   key: { alignSelf: 'flex-end', paddingTop: 9, paddingRight: 3 },
   note: { fontSize: 11, lineHeight: 15 },

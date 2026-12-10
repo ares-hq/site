@@ -500,7 +500,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       </CollapsibleSection>}
 
       {eventData?.kind === 'event' && (
-        <CollapsibleSection title="Scoring model illustration" storageKey="event-scoring-model" defaultCollapsed>
+        <CollapsibleSection title="Scoring model illustration" storageKey="event-scoring-model">
           <EventScoringModel data={eventData.scoringModel} />
         </CollapsibleSection>
       )}
