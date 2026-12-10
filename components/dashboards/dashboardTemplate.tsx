@@ -55,7 +55,8 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const params = useLocalSearchParams();
   const { setPageTitleInfo } = usePageTitleContext();
   const { width } = useWindowDimensions();
-  const stackSeason = width < 520;
+  const inlineTeamHeader = width < 520;
+  const titleSize = inlineTeamHeader ? (width < 360 ? 21 : width < 420 ? 23 : 25) : undefined;
   const teamParam = Array.isArray(params.teamnumber) ? params.teamnumber[0] : params.teamnumber;
 
   const requestKey = `${seasonYear}:${teamParam ?? ''}`;
@@ -297,9 +298,9 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <View style={{ flex: 1 }} onLayout={handleLayout}>
         <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
           subtitle={team.location && team.location !== 'N/A' ? team.location : undefined}
-          stackRight={stackSeason}
+          inlineTitleSize={titleSize}
           right={
-            <DashboardSeasonSelect label="Team season" fitLabel={stackSeason} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+            <DashboardSeasonSelect label="Team season" fitLabel={inlineTeamHeader} compactInline={inlineTeamHeader} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
               onChange={(value) => {
                 const year = availableYears.find((item) => String(item) === value);
                 if (year === undefined || year === seasonYear) return;
@@ -369,13 +370,13 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <PageHeader
         title={`${teamInfo?.teamNumber} ${teamInfo?.teamName}`}
         subtitle={subtitleBits}
-        stackRight={stackSeason}
+        inlineTitleSize={titleSize}
         right={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: inlineTeamHeader ? 4 : 8, flexShrink: 0 }}>
             {Number(teamParam) === 14584 && (
-              <Image source={require('../../assets/images/2023PioneerPatch.png')} style={{ width: 30, height: 30, resizeMode: 'contain' }} />
+              <Image source={require('../../assets/images/2023PioneerPatch.png')} style={{ width: inlineTeamHeader ? 20 : 30, height: inlineTeamHeader ? 20 : 30, resizeMode: 'contain' }} />
             )}
-            <DashboardSeasonSelect label="Team season" fitLabel={stackSeason} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+            <DashboardSeasonSelect label="Team season" fitLabel={inlineTeamHeader} compactInline={inlineTeamHeader} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
               onChange={(value) => {
                 const itemValue = availableYears.find((year) => String(year) === value);
                 if (itemValue === undefined || itemValue === seasonYear) return;
