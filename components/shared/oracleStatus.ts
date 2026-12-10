@@ -7,6 +7,19 @@ export const OBSERVATION_MAX_AGE_MS = 90_000;
 export const ORACLE_RELEASES = 'https://github.com/ares-hq/ares';
 export type JobKey = typeof RUNS[number]['key'];
 export type JobState = 'idle' | 'running' | 'waiting' | 'failed' | 'unknown';
+export const PROGRESS_LABEL = {
+  starting: 'Preparing the run',
+  solving: 'Calculating event OPR',
+  prior: 'Checking earlier events',
+  verifying: 'Verifying results',
+  publishing: 'Publishing results',
+  completed: 'Event calculations complete',
+  failed: 'Run stopped',
+} as const;
+export type ProgressPhase = keyof typeof PROGRESS_LABEL;
+export type OprProgress = {
+  phase: ProgressPhase; attempted: number; total: number; solved: number; skipped: number;
+};
 export type OracleJob = {
   job: JobKey;
   state: JobState;
@@ -19,12 +32,24 @@ export type OracleJob = {
   releaseTag: string | null;
   releaseCommit: string | null;
   installedAt: number | null;
+  progress: OprProgress | null;
 };
 
 function timestamp(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT/.test(value)) return null;
   const n = Date.parse(value);
   return Number.isFinite(n) ? n : null;
+}
+
+function parseProgress(row: Record<string, unknown>): OprProgress | null {
+  const { progress_phase: phase, events_attempted: attempted, events_total: total,
+    events_solved: solved, events_skipped: skipped } = row;
+  const validCount = (v: unknown): v is number =>
+    typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v <= 10_000;
+  if (typeof phase !== 'string' || !Object.hasOwn(PROGRESS_LABEL, phase) ||
+      !validCount(attempted) || !validCount(total) || !validCount(solved) || !validCount(skipped) ||
+      attempted > total || attempted !== solved + skipped) return null;
+  return { phase: phase as ProgressPhase, attempted, total, solved, skipped };
 }
 
 export function parseOracleJobs(raw: unknown): Partial<Record<JobKey, OracleJob>> {
@@ -47,6 +72,7 @@ export function parseOracleJobs(raw: unknown): Partial<Record<JobKey, OracleJob>
       releaseTag: typeof row.release_tag === 'string' && /^build-\d{1,12}$/.test(row.release_tag) ? row.release_tag : null,
       releaseCommit: typeof row.release_commit === 'string' && /^[a-f0-9]{40}$/.test(row.release_commit) ? row.release_commit : null,
       installedAt: timestamp(row.installed_at),
+      progress: parseProgress(row),
     };
   }
   return out;

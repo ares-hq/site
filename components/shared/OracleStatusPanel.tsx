@@ -1,13 +1,14 @@
 import { supabase } from '@/api/dashboardInfo';
 import { useTheme } from '@/components/shared/theme';
 import {
-  estimatedProgress, isFresh, ORACLE_RELEASES, parseOracleJobs, RUNS, shortDuration,
+  estimatedProgress, isFresh, ORACLE_RELEASES, parseOracleJobs, PROGRESS_LABEL, RUNS, shortDuration,
   type JobKey, type OracleJob,
 } from '@/components/shared/oracleStatus';
 import React, { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const JOB_LABEL = { idle: 'Idle', running: 'Running', waiting: 'Waiting', failed: 'Last run failed', unknown: 'Unavailable' };
+const PROGRESS_FIELDS = 'progress_phase,events_attempted,events_total,events_solved,events_skipped';
 const FIELDS = 'job,state,observed_at,next_run_at,started_at,finished_at,last_result,expected_seconds,release_tag,release_commit,installed_at';
 type Snapshot = Partial<Record<JobKey, OracleJob>>;
 
@@ -19,6 +20,7 @@ export function OracleStatusPanel({ now }: { now: number }) {
     let current = true;
     let request: AbortController | null = null;
     let timeout: ReturnType<typeof setTimeout> | undefined;
+    let retryProgressAt = 0;
     const hidden = () => Platform.OS === 'web' && typeof document !== 'undefined' && document.hidden;
     const poll = async () => {
       if (!current || request || hidden()) return;
@@ -26,9 +28,16 @@ export function OracleStatusPanel({ now }: { now: number }) {
       request = controller;
       timeout = setTimeout(() => controller.abort(), 8000);
       try {
-        const { data, error } = await supabase.from('oracle_pipeline_status')
-          .select(FIELDS).in('job', ['recent', 'full']).limit(2).abortSignal(controller.signal);
-        if (current && !error) setSnapshot(parseOracleJobs(data));
+        const read = (fields: string) => supabase.from('oracle_pipeline_status')
+          .select(fields).in('job', ['recent', 'full']).limit(2).abortSignal(controller.signal);
+        const includeProgress = Date.now() >= retryProgressAt;
+        let result = await read(includeProgress ? `${FIELDS},${PROGRESS_FIELDS}` : FIELDS);
+        if (includeProgress && (result.error?.code === '42703' || result.error?.code === 'PGRST204')) {
+          // The status feed can deploy before the optional counters migration.
+          retryProgressAt = Date.now() + 60_000;
+          result = await read(FIELDS);
+        }
+        if (current && !result.error) setSnapshot(parseOracleJobs(result.data));
       } catch {
         // Keep the last observation; the display explicitly marks it stale.
       } finally {
@@ -76,7 +85,9 @@ export function OracleStatusPanel({ now }: { now: number }) {
       {RUNS.map(({ key, label, schedule }) => {
         const job = snapshot[key];
         const fresh = !!job && isFresh(job, now);
-        const progress = job ? estimatedProgress(job, now) : null;
+        const estimate = job ? estimatedProgress(job, now) : null;
+        const counts = job?.progress ?? null;
+        const percent = counts && counts.total > 0 ? Math.round(counts.attempted / counts.total * 100) : null;
         const active = fresh && job.state === 'running';
         const last = job?.finishedAt ? `${job.lastResult === 'failed' ? 'Last failed' : job.lastResult === 'success' ? 'Last completed' : 'Last ended'} ${fmt(job.finishedAt)}` : null;
         const next = fresh && job.nextRunAt !== null ? job.nextRunAt : null;
@@ -89,20 +100,26 @@ export function OracleStatusPanel({ now }: { now: number }) {
               </Text>
             </View>
             {active && <View style={s.run}>
-              {progress && <View
-                accessibilityRole="progressbar"
-                accessibilityLabel={`${label}, estimated progress`}
-                accessibilityValue={{ min: 0, max: 100, now: progress.percent }}
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={progress.percent}
-                style={[s.track, { backgroundColor: t.c.hairline }]}
-              >
-                <View style={[s.bar, { backgroundColor: t.c.accentText, width: `${progress.percent}%` }]} />
-              </View>}
-              <Text style={[s.meta, { color: t.c.textMuted }]}>
-                {progress ? progress.remaining > 0 ? `About ${shortDuration(progress.remaining)} left` : 'Still running · past the estimate' :
-                  job.startedAt ? `Elapsed ${shortDuration((now - job.startedAt) / 1000)} · no estimate yet` : 'Starting · no estimate yet'}
+              {counts && <>
+                <Text style={[s.meta, { color: t.c.textMuted }]}>{PROGRESS_LABEL[counts.phase]}</Text>
+                {percent !== null && <View
+                  accessibilityRole="progressbar"
+                  accessibilityLabel={`${label}, OPR events checked`}
+                  accessibilityValue={{ min: 0, max: counts.total, now: counts.attempted }}
+                  aria-valuemin={0}
+                  aria-valuemax={counts.total}
+                  aria-valuenow={counts.attempted}
+                  style={[s.track, { backgroundColor: t.c.hairline }]}
+                >
+                  <View style={[s.bar, { backgroundColor: t.c.accentText, width: `${percent}%` }]} />
+                </View>}
+                {counts.total > 0 && <Text style={[s.meta, { color: t.c.textMuted }]}>
+                  {counts.attempted} of {counts.total} events checked · {counts.solved} solved · {counts.skipped} skipped
+                </Text>}
+              </>}
+              <Text style={[s.meta, { color: t.c.textFaint }]}>
+                {estimate ? estimate.remaining > 0 ? `Est. ${shortDuration(estimate.remaining)} left` : 'Still running · past the time estimate' :
+                  job.startedAt ? `Elapsed ${shortDuration((now - job.startedAt) / 1000)}` : 'Starting'}
               </Text>
             </View>}
             <View style={s.details}>

@@ -40,3 +40,14 @@ test('uses the newest observation of each known timer', () => {
   assert.equal(full.state, 'running');
   assert.equal(recent.state, 'idle');
 });
+
+test('uses measured event counts and rejects malformed counters', () => {
+  const fields = { progress_phase: 'solving', events_attempted: 127, events_total: 638,
+    events_solved: 122, events_skipped: 5 };
+  assert.deepEqual(parseOracleJobs([{ ...base, ...fields }]).full.progress,
+    { phase: 'solving', attempted: 127, total: 638, solved: 122, skipped: 5 });
+  assert.equal(parseOracleJobs([{ ...base, ...fields, events_solved: 1 }]).full.progress, null);
+  assert.equal(parseOracleJobs([{ ...base, ...fields, events_total: 99 }]).full.progress, null);
+  assert.equal(parseOracleJobs([{ ...base, ...fields, progress_phase: '__proto__' }]).full.progress, null);
+  assert.equal(parseOracleJobs([base]).full.progress, null);
+});
