@@ -1,9 +1,8 @@
 import TeamHistoryChart from '@/components/graphs/TeamHistoryChart';
 import TeamPublicProfile from './TeamPublicProfile';
 import { attachHourlyAverages, getAverageByMatchType, getAveragePlace, getAwards } from '@/api/algorithms/averageMatchScores';
-import { getUpcomingEventsOnly } from '@/api/basic-event-service';
 import { getAverageOPRs, getCurrentUserTeam, getTeamHistoricalData, getTeamInfo, getTeamMatches, getWins } from '@/api/dashboardInfo';
-import { getOfficialTeam, getUpcomingRegisteredEvents, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
+import { getOfficialTeam, getRegisteredEvents, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
 import { getFirstAPI } from '@/api/event-service';
 import { AllianceInfo, EventInfo, MatchTypeAverages, SupportedYear, TeamInfo } from '@/api/utils/types';
 import { routeFromSeason } from '@/api/utils/seasons';
@@ -122,7 +121,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         const loadRegistration = async (known: TeamInfo | null) => {
           const [identity, registrations] = await Promise.allSettled([
             getOfficialTeam(seasonYear, teamNumber),
-            getUpcomingRegisteredEvents(seasonYear, teamNumber),
+            getRegisteredEvents(seasonYear, teamNumber),
           ]);
           if (cancelled) return;
           const officialTeam = (identity.status === 'fulfilled' ? identity.value : null) ??
@@ -151,7 +150,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         const background = events.length > 0 ? Promise.allSettled([
           getAverageOPRs(seasonYear).catch(() => null),
           getFirstAPI(events, teamNumber, seasonYear),
-          getUpcomingEventsOnly(seasonYear, teamNumber),
+          getRegisteredEvents(seasonYear, teamNumber),
         ] as const) : null;
         const rawMatches = await matchesRequest ?? [];
         if (cancelled) return;
@@ -162,12 +161,12 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         const details = await (background ?? Promise.allSettled([
           getAverageOPRs(seasonYear).catch(() => null),
           Promise.resolve([]),
-          getUpcomingEventsOnly(seasonYear, teamNumber),
+          getRegisteredEvents(seasonYear, teamNumber),
         ] as const));
         const averageOPR = details[0].status === 'fulfilled' ? details[0].value : null;
         if (details[1].status === 'rejected') throw details[1].reason;
         const eventData = details[1].value;
-        const upcomingEvents = details[2].status === 'fulfilled' ? details[2].value : [];
+        const registrations = details[2].status === 'fulfilled' ? details[2].value : null;
         if (cancelled) return;
         const [matches, matchTypeAverages] = await Promise.all([
           attachHourlyAverages(rawMatches, seasonYear).catch(() => rawMatches),
@@ -185,7 +184,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           averageOPR,
           matches,
           eventData: eventData ?? [],
-          upcomingEvents: upcomingEvents ?? [],
+          registrations,
           matchTypeAverages,
           wins: getWins(rawMatches),
           highestScore: rawMatches.reduce((max, match) => Math.max(max, match.totalPoints), 0),
@@ -308,7 +307,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         <Text style={[t.font.small, { color: t.c.textMuted, marginBottom: 16 }]}>
           No scored matches recorded for this season. Rankings and performance metrics are not available yet.
         </Text>
-        <SectionHeader title="Upcoming registrations" count={events?.length} />
+        <SectionHeader title="Event registrations" count={events?.length} />
         <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
           {events === null ? (
             <View style={{ padding: 14, gap: 8 }}>
@@ -318,22 +317,10 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
               </Pressable>
             </View>
           ) : events.length === 0 ? (
-            <Text style={[t.font.small, { color: t.c.textMuted, padding: 14 }]}>FIRST does not list any upcoming registrations for this team.</Text>
-          ) : events.map((event, i) => {
-            const date = formatRegistrationDate(event.start, event.end);
-            return (
-              <Pressable key={event.code} accessibilityRole="link" onPress={() => router.push(`/analytics/events/${encodeURIComponent(event.code)}?year=${seasonYear}` as any)}
-                style={({ pressed }) => [styles.eventRow, { borderBottomWidth: i === events.length - 1 ? 0 : 1, borderBottomColor: t.c.hairline, backgroundColor: pressed ? t.c.rowHover : 'transparent' }]}>
-                <Feather name="calendar" size={15} color={t.c.textMuted} />
-                <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
-                  <Text style={[styles.eventName, { color: t.c.text }]}>{event.name}</Text>
-                  <Text style={[styles.eventMeta, { color: t.c.textMuted }]}>{[date, event.location].filter(Boolean).join(' · ')}</Text>
-                </View>
-                <Text style={[t.font.small, { color: t.c.accentText }]}>{event.underway ? 'Scheduled now' : 'Registered'}</Text>
-                <Feather name="chevron-right" size={14} color={t.c.textMuted} />
-              </Pressable>
-            );
-          })}
+            <Text style={[t.font.small, { color: t.c.textMuted, padding: 14 }]}>FIRST does not list any event registrations for this team in this season.</Text>
+          ) : events.map((event, i) => (
+            <RegisteredSeasonEvent key={event.code} event={event} season={seasonYear} last={i === events.length - 1} />
+          ))}
         </View>
         <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
         <CollapsibleSection title="Trend" storageKey="team-trend">
@@ -343,12 +330,13 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
-  const { teamInfo, matches, eventData, upcomingEvents, matchTypeAverages, wins, highestScore, averageOPR } = state;
+  const { teamInfo, matches, eventData, registrations, matchTypeAverages, wins, highestScore, averageOPR } = state;
   const playedEventCodes = new Set(eventData.map((event) => event.eventCode.toUpperCase()));
-  const allEvents: { event: EventInfo; kind: 'upcoming' | 'completed' }[] = [
-    ...upcomingEvents.filter((event) => !playedEventCodes.has(event.eventCode.toUpperCase()))
-      .map((event) => ({ event, kind: 'upcoming' as const })),
-    ...eventData.map((event) => ({ event, kind: 'completed' as const })),
+  const remaining = (registrations ?? []).filter((event) => !playedEventCodes.has(event.code.toUpperCase()));
+  const allEvents = [
+    ...remaining.filter((entry) => !entry.past).map((registration) => ({ registration, kind: 'registered' as const })),
+    ...eventData.map((event) => ({ event, kind: 'scored' as const })),
+    ...remaining.filter((entry) => entry.past).map((registration) => ({ registration, kind: 'registered' as const })),
   ];
   const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
   const playedHistory = new Map(historicalData).set(seasonYear, teamInfo);
@@ -440,17 +428,19 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
         {allEvents.length === 0 ? (
           <Text style={{ color: t.c.textMuted, fontSize: 13, padding: 18, textAlign: 'center' }}>
-            No events recorded for this team in {GAME_NAMES[seasonYear]}.
+            {registrations === null ? 'FIRST registrations are unavailable right now.' : 'No events recorded for this team in ' + GAME_NAMES[seasonYear] + '.'}
           </Text>
         ) : (
-          allEvents.map(({ event, kind }, i) => (
+          allEvents.map((entry, i) => entry.kind === 'registered' ? (
+            <RegisteredSeasonEvent key={entry.registration.code} event={entry.registration} season={seasonYear} last={i === allEvents.length - 1} />
+          ) : (
             <EventRow
-              key={`${kind}-${event.eventCode || i}`}
-              event={event}
+              key={`${entry.kind}-${entry.event.eventCode || i}`}
+              event={entry.event}
               teamNumber={teamInfo?.teamNumber ?? 0}
               seasonYear={seasonYear}
               last={i === allEvents.length - 1}
-              onOpen={() => router.push(`/analytics/events/${event.eventCode}?year=${seasonYear}` as any)}
+              onOpen={() => router.push(`/analytics/events/${entry.event.eventCode}?year=${seasonYear}` as any)}
               onTeam={(n) => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${n}` as any)}
             />
           ))
@@ -459,6 +449,25 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     </View>
   );
 };
+
+function RegisteredSeasonEvent({ event, season, last }: { event: RegisteredEvent; season: SupportedYear; last: boolean }) {
+  const t = useTheme();
+  const router = useRouter();
+  const date = formatRegistrationDate(event.start, event.end);
+  return (
+    <Pressable accessibilityRole="link"
+      onPress={() => router.push(('/analytics/events/' + encodeURIComponent(event.code) + '?year=' + season) as any)}
+      style={({ pressed }) => [styles.eventRow, { borderBottomWidth: last ? 0 : 1, borderBottomColor: t.c.hairline, backgroundColor: pressed ? t.c.rowHover : 'transparent' }]}>
+      <Feather name="calendar" size={15} color={t.c.textMuted} />
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text style={[styles.eventName, { color: t.c.text }]}>{event.name}</Text>
+        <Text style={[styles.eventMeta, { color: t.c.textMuted }]}>{[date, event.location].filter(Boolean).join(' · ')}</Text>
+      </View>
+      <Text style={[t.font.small, { color: event.past ? t.c.textMuted : t.c.accentText }]}>{event.past ? 'No scores' : event.underway ? 'Scheduled now' : 'Registered'}</Text>
+      <Feather name="chevron-right" size={14} color={t.c.textMuted} />
+    </Pressable>
+  );
+}
 
 /** Compact, expandable event summary. Expanded = this team's matches at the event. */
 function EventRow({
@@ -602,7 +611,7 @@ type DashboardState = { kind: 'registered'; team: OfficialTeam; events: Register
   teamInfo: TeamInfo;
   matches: AllianceInfo[];
   eventData: EventInfo[];
-  upcomingEvents: EventInfo[];
+  registrations: RegisteredEvent[] | null;
   matchTypeAverages: MatchTypeAverages | null;
   wins: number;
   highestScore: number;

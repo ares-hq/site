@@ -32,6 +32,7 @@ export default function EventRegistrationRoster({ roster, season }: {
             <View role="row" style={[styles.row, styles.headerRow]}>
               <Text role="columnheader" style={[styles.numberColumn, t.font.caption, { color: t.c.textMuted }]}>Team #</Text>
               <Text role="columnheader" style={[styles.nameColumn, t.font.caption, { color: t.c.textMuted }]}>Team</Text>
+              <Text role="columnheader" style={[styles.rankColumn, t.font.caption, { color: t.c.textMuted }]}>Rank</Text>
               {showLocationColumn && <Text role="columnheader" style={[styles.locationColumn, t.font.caption, { color: t.c.textMuted }]}>Location</Text>}
             </View>
             {teams.slice(0, limit).map((team) => (
@@ -47,6 +48,7 @@ export default function EventRegistrationRoster({ roster, season }: {
                   </Link>
                   {!showLocationColumn && !!team.location && <Text numberOfLines={2} style={[t.font.caption, { color: t.c.textMuted }]}>{team.location}</Text>}
                 </View>
+                <Text role="cell" accessibilityLabel="Not ranked yet" style={[styles.rankColumn, t.font.small, { color: t.c.textMuted }]}>—</Text>
                 {showLocationColumn && <Text role="cell" numberOfLines={2}
                   style={[styles.locationColumn, t.font.small, { color: t.c.textMuted }]}>{team.location || '—'}</Text>}
               </View>
@@ -77,6 +79,7 @@ const styles = StyleSheet.create({
   headerRow: { minHeight: 32 },
   numberColumn: { width: 60, flexShrink: 0 },
   nameColumn: { flex: 1, minWidth: 0 },
+  rankColumn: { width: 34, textAlign: 'right' },
   locationColumn: { flex: 0.55, minWidth: 0 },
   teamNumber: { fontSize: 13, fontVariant: ['tabular-nums'] },
   teamLink: { textDecorationLine: 'underline', minHeight: 24, lineHeight: 22, alignSelf: 'flex-start' },

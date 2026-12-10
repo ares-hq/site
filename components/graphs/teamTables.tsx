@@ -1,4 +1,6 @@
 import { filterTeams } from '@/api/algorithms/filter';
+import { exactTeamNumber, getOfficialTeam, getRegisteredEvents } from '@/api/official-team';
+import { compareRanked, registrationTeamRow, seasonMetric, verifiedEventRegistrations, withUnrankedRegistrations } from '@/api/registration-rankings';
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
@@ -17,7 +19,7 @@ import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -74,38 +76,44 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   const [focused, setFocused] = useState(false);
   const visibleColumns = isSmallScreen ? columns.filter((column) => column !== 'location') : columns;
 
+  const exactNumber = exactTeamNumber(query);
+  const [exact, setExact] = useState<{ year: SupportedYear; number: number; row: TeamInfo | null; unavailable: boolean }>();
+  const known = useMemo(() => withUnrankedRegistrations(teams, verifiedEventRegistrations(selectedYear),
+    (team) => team.teamNumber, registrationTeamRow), [teams, selectedYear]);
+  const exactKnown = exactNumber != null && known.some((team) => team.teamNumber === exactNumber);
+  useEffect(() => {
+    if (loading || exactKnown || exactNumber == null) return;
+    let active = true;
+    const delay = setTimeout(() => {
+      void Promise.allSettled([getRegisteredEvents(selectedYear, exactNumber), getOfficialTeam(selectedYear, exactNumber)])
+        .then(([events, identity]) => {
+          if (!active) return;
+          const team = identity.status === 'fulfilled' ? identity.value : null;
+          setExact({ year: selectedYear, number: exactNumber, unavailable: events.status === 'rejected',
+            row: events.status === 'fulfilled' && events.value.length
+              ? registrationTeamRow({ number: exactNumber, name: team?.teamName || `Team ${exactNumber}`, location: team?.location })
+              : null });
+        });
+    }, 240);
+    return () => { active = false; clearTimeout(delay); };
+  }, [exactKnown, exactNumber, loading, selectedYear]);
+  const exactResult = exact?.year === selectedYear && exact.number === exactNumber ? exact : null;
+  const checkingExact = !loading && exactNumber != null && !exactKnown && !exactResult;
+
   const filtered = useMemo(() => {
-    const isSearching = query.trim().length > 0;
-    const base = isSearching ? filterTeams(teams, query) : [...teams];
-    if (isSearching) return base;
-
-    const sortField = ((): keyof TeamInfo => {
-      if (sortColumn === 'overallOPR') {
-        if (data === 'auto') return 'autoOPR';
-        if (data === 'teleop') return 'teleOPR';
-        if (data === 'endgame') return 'endgameOPR';
-        return 'overallOPR';
+    if (query.trim()) return exactResult?.row ? [exactResult.row, ...filterTeams(known, query)] : filterTeams(known, query);
+    return [...known].sort((a, b) => {
+      if (sortColumn === 'overallRank' || sortColumn === 'overallOPR') {
+        const field = sortColumn === 'overallRank' ? 'rank' : 'opr';
+        return compareRanked(seasonMetric(a, data, field), seasonMetric(b, data, field), sortAsc)
+          || (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
       }
-      if (sortColumn === 'overallRank') {
-        if (data === 'auto') return 'autoRank';
-        if (data === 'teleop') return 'teleRank';
-        if (data === 'endgame') return 'endgameRank';
-        return 'overallRank';
-      }
-      return sortColumn;
-    })();
-
-    return base.sort((a, b) => {
-      const aVal = a[sortField];
-      const bVal = b[sortField];
-      if (typeof aVal === 'number' && typeof bVal === 'number') {
-        return sortAsc ? aVal - bVal : bVal - aVal;
-      }
-      return sortAsc
-        ? String(aVal).localeCompare(String(bVal))
-        : String(bVal).localeCompare(String(aVal));
+      const aVal = a[sortColumn], bVal = b[sortColumn];
+      if (typeof aVal === 'number' && typeof bVal === 'number') return sortAsc ? aVal - bVal : bVal - aVal;
+      return sortAsc ? String(aVal ?? '').localeCompare(String(bVal ?? ''))
+        : String(bVal ?? '').localeCompare(String(aVal ?? ''));
     });
-  }, [query, sortAsc, sortColumn, data, teams]);
+  }, [query, sortAsc, sortColumn, data, known, exactResult]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
   const shownPage = Math.min(page, totalPages - 1);
@@ -123,11 +131,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   };
 
   const statValue = (item: TeamInfo, kind: 'opr' | 'rank') => {
-    const map = {
-      opr: { overall: item.overallOPR, auto: item.autoOPR, teleop: item.teleOPR, endgame: item.endgameOPR },
-      rank: { overall: item.overallRank, auto: item.autoRank, teleop: item.teleRank, endgame: item.endgameRank },
-    } as const;
-    const v = (map[kind] as any)[data];
+    const v = seasonMetric(item, data, kind);
     if (v == null) return '—';
     return kind === 'opr' ? Number(v).toFixed(2) : v;
   };
@@ -243,7 +247,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           { key: 'location', flex: 1.5, align: 'right' },
         ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
-        <TableEmpty text={query ? `No teams match “${query}”` : 'No teams to show'} />
+        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : 'No teams to show'} />
       ) : (
         <View style={loading ? { opacity: 0.4 } : undefined} pointerEvents={loading ? 'none' : 'auto'}>
         {paginated.map((item, index) => (

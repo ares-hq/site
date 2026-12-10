@@ -94,7 +94,7 @@ export function publicTeamProfileFields(
   return result;
 }
 
-export type RegisteredEvent = { code: string; name: string; location: string; start: string; end: string; underway: boolean };
+export type RegisteredEvent = { code: string; name: string; location: string; start: string; end: string; underway: boolean; past?: true };
 
 export function exactTeamNumber(query: string): number | null {
   const result = /^(?:team\s+)?#?(\d{1,6})$/i.exec(query.trim());
@@ -120,7 +120,7 @@ export function parseOfficialTeam(raw: unknown, teamNumber: number): OfficialTea
 
 // FIRST dateStart/dateEnd are venue calendar dates (even when suffixed with a
 // timestamp). Compare date components against today in the official zone.
-export function parseRegisteredEvents(raw: unknown, now = new Date()): RegisteredEvent[] {
+export function parseRegisteredEvents(raw: unknown, now = new Date(), includePast = false): RegisteredEvent[] {
   const { events } = asRow(raw);
   if (!Array.isArray(events)) throw new Error('Unexpected FIRST team event response');
   const byCode = new Map<string, RegisteredEvent>();
@@ -139,11 +139,12 @@ export function parseRegisteredEvents(raw: unknown, now = new Date()): Registere
         today = `${part('year')}-${part('month')}-${part('day')}`;
       }
     } catch { /* UTC fallback if FIRST omits a valid venue zone. */ }
-    if (end < today) continue;
+    const past = end < today;
+    if (past && !includePast) continue;
     byCode.set(code.toUpperCase(), {
       code, name: asText(row.name) || code,
       location: [asText(row.city), asText(row.stateprov) || asText(row.stateProv), asText(row.country)].filter(Boolean).join(', ') || asText(row.venue),
-      start, end, underway: start <= today,
+      start, end, underway: !past && start <= today, ...(past ? { past: true } : {}),
     });
   }
   return [...byCode.values()].sort((a, b) => a.start.localeCompare(b.start) || a.code.localeCompare(b.code));
@@ -177,4 +178,9 @@ export async function getOfficialTeam(year: SupportedYear, teamNumber: number) {
 }
 export async function getUpcomingRegisteredEvents(year: SupportedYear, teamNumber: number) {
   return parseRegisteredEvents(await firstTeamRead(year, 'events', teamNumber));
+}
+
+// FIRST publishes team/event roster memberships, not private or tentative signups.
+export async function getRegisteredEvents(year: SupportedYear, teamNumber: number) {
+  return parseRegisteredEvents(await firstTeamRead(year, 'events', teamNumber), new Date(), true);
 }

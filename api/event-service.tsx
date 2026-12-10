@@ -1,3 +1,4 @@
+import { rememberEventRegistrations } from "./registration-rankings";
 import { readEventRegistration, type EventRegistration } from "./event-registration-roster";
 import { isPostedEventResult } from "./event-results-state";
 import { calculateTeamOPR } from "./algorithms/calcOPR";
@@ -111,8 +112,8 @@ export async function getEventDashboardData(eventCode: string, season: Supported
   }
   const event = buildEvent(eventCode, season, sources, true);
   const results = !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting';
-  const roster = await readEventRegistration(teamsRes, results === 'posted' ? undefined
-    : (page) => api.fetchEventRosterPage(season, eventCode, page));
+  const roster = await readEventRegistration(teamsRes, (page) => api.fetchEventRosterPage(season, eventCode, page));
+  rememberEventRegistrations(season, roster.teams);
   return { kind: 'event', event, roster, schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results };
 }
 
