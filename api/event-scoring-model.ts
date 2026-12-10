@@ -115,12 +115,14 @@ export function fitEventScoringModel(observations: Observation[]) {
   // rank (to a numerical tolerance) instead of presenting arbitrary splits.
   if (decomposition.diagonal.filter(value => value > 1e-9).length !== teams.length) return null;
   const ratings = decomposition.solve(Matrix.columnVector(observations.map(row => row.observed)));
-  const observedRows = observations.filter(row => row.match === illustrativeMatch);
   function contribution(team: number) { return ratings.get(teams.indexOf(team), 0); }
-  const rows = observedRows.map(row => {
+  const samples = observations.map(row => {
     const contributions = row.teams.map(contribution);
     const fitted = contributions[0] + contributions[1];
     return { ...row, contributions, fitted };
   });
-  return rows.every(row => Number.isFinite(row.fitted)) ? { match: illustrativeMatch, matches: matches.length, rows } : null;
+  if (!samples.every(row => Number.isFinite(row.fitted))) return null;
+  samples.sort((a, b) => a.match - b.match || (a.color === b.color ? 0 : a.color === 'red' ? -1 : 1));
+  return { match: illustrativeMatch, matches: matches.length, samples,
+    rows: samples.filter(row => row.match === illustrativeMatch) };
 }

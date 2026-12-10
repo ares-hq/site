@@ -92,3 +92,20 @@ test('does not credit DQ or absent stations and uses only complete matches in th
   assert.deepEqual(sample.observations.map(row=>row.match),[1,1,2,2,3,3]);
   assert.equal(fitEventScoringModel(sample.observations).matches,3);
 });
+
+test('returns all fitted alliances in qualification order, preserving recorded scores and gaps', () => {
+  const { matches, scores } = fixture(2026);
+  matches[2].matchNumber = 5; scores[2].matchNumber = 5;
+  const data = readEventScoringModel(matches, scores, 2026);
+  assert.equal(data.status, 'ready');
+  const fit = fitEventScoringModel([...data.observations].reverse());
+  assert.deepEqual(fit.samples.map(row => [row.match, row.color, row.observed]), [
+    [1, 'red', 19], [1, 'blue', 41], [2, 'red', 23], [2, 'blue', 37], [5, 'red', 32], [5, 'blue', 28],
+  ]);
+  assert.ok(fit.samples.every(row => Math.abs(row.fitted - row.observed) < 1e-8));
+  assert.deepEqual(fit.rows, fit.samples.slice(-2));
+  const perturbed = data.observations.map((row, index) => index === 0 ? { ...row, observed: row.observed + 6 } : row);
+  const changed = fitEventScoringModel(perturbed);
+  assert.equal(changed.samples[0].observed, 25);
+  assert.ok(Math.abs(changed.samples[0].observed - changed.samples[0].fitted) > 0.1);
+});

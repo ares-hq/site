@@ -1,8 +1,9 @@
 import { fitEventScoringModel, type EventScoringData } from '@/api/event-scoring-model';
-import { HomeFlowArt } from '@/components/home-flow-art';
+import { Feather } from '@expo/vector-icons';
+import EventScoringMesh from '@/components/dashboards/EventScoringMesh';
 import { useTheme } from '@/components/shared/theme';
-import React, { useMemo } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 const points = (value: number) => (Math.round(value * 10) / 10).toLocaleString('en-US', { maximumFractionDigits: 1 });
 
@@ -16,13 +17,32 @@ export default function EventScoringModel({ data }: { data: EventScoringData }) 
   const explanation = data.status === 'awaiting' ? 'Available after enough qualification scores are posted.'
     : data.status === 'incompatible' ? 'The qualification feed doesn’t have a verified Auto + TeleOp breakdown for this event yet.'
       : 'Not enough varied alliance pairings to estimate individual contributions yet.';
-  const max = fit ? Math.max(1, ...fit.rows.flatMap(row => [row.observed, row.fitted])) : 1;
+  const matchOrder = useMemo(() => fit ? [...new Set(fit.samples.map(row => row.match))] : [], [fit]);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const selected = chosen !== null && matchOrder.includes(chosen) ? chosen : fit?.match;
+  const index = matchOrder.indexOf(selected ?? -1);
+  const rows = fit?.samples.filter(row => row.match === selected) ?? [];
+  const max = Math.max(1, ...rows.flatMap(row => [row.observed, row.fitted]));
   return <View style={styles.layout}>
     <View style={styles.comparison}>
       {!fit ? <Text style={[styles.caption, { color: c.textMuted }]}>{explanation}</Text> : <>
-        <Text style={[styles.match, { color: c.text }]}>Qualification {fit.match}</Text>
+        <View style={styles.matchHeader}>
+          <Text accessibilityLiveRegion="polite" style={[styles.match, { color: c.text }]}>Qualification {selected}</Text>
+          <View style={styles.navigation}>
+            {(['Previous', 'Next'] as const).map((direction, i) => {
+              const match = matchOrder[index + (i ? 1 : -1)];
+              return <Pressable key={direction} accessibilityRole="button" accessibilityLabel={direction + ' qualification'}
+                accessibilityState={{ disabled: match === undefined }} disabled={match === undefined}
+                onPress={() => setChosen(match)} style={({ pressed }) => [
+                  styles.step, { backgroundColor: pressed ? c.border : undefined, opacity: match === undefined ? 0.35 : 1 },
+                ]}>
+                <Feather name={i ? 'chevron-right' : 'chevron-left'} size={17} color={c.textMuted} />
+              </Pressable>;
+            })}
+          </View>
+        </View>
         <Text style={[styles.caption, { color: c.textMuted }]}>Auto + TeleOp · excludes endgame and penalty points</Text>
-        {fit.rows.map(row => {
+        {rows.map(row => {
           const color = row.color === 'red'
             ? isDark ? '#FCA5A5' : '#B91C1C'
             : isDark ? '#93C5FD' : '#1D4ED8';
@@ -48,10 +68,9 @@ export default function EventScoringModel({ data }: { data: EventScoringData }) 
         <Text style={[styles.caption, { color: c.textMuted }]}>Fit uses {fit.matches} scored qualifications, including this match. It shows how the model explains past scores, not what it predicts next.</Text>
       </>}
     </View>
-    <View style={styles.illustration}>
-      <HomeFlowArt animated={false} embedded />
-      <Text style={[styles.caption, styles.artCaption, { color: c.textMuted }]}>Illustrative mesh: diamonds are observations, dashed lines show the gap to the fit. Not event data.</Text>
-    </View>
+    {fit && selected !== undefined && <View style={styles.illustration}>
+      <EventScoringMesh samples={fit.samples} selected={selected} />
+    </View>}
   </View>;
 }
 
@@ -59,7 +78,9 @@ const styles = StyleSheet.create({
   layout: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 24, rowGap: 16 },
   comparison: { flexBasis: 300, flexGrow: 1, maxWidth: '100%', gap: 6 },
   illustration: { flexBasis: 300, flexGrow: 1, maxWidth: '100%', alignItems: 'center', gap: 3 },
-  artCaption: { maxWidth: 420, textAlign: 'center' },
+  matchHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  navigation: { flexDirection: 'row', gap: 3 },
+  step: { width: 38, height: 36, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
   caption: { fontSize: 13, lineHeight: 19 },
   match: { fontSize: 14, lineHeight: 20, fontWeight: '600' },
   alliance: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, marginTop: 3, gap: 5 },
