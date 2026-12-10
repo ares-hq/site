@@ -362,14 +362,21 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
-      {resultStatus === 'posted' && <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
+      {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings">
+        {activeEventCode && metrics.qualCount > 0 && (
+          <EventAction
+            label="Official FIRST standings"
+            icon="external-link"
+            href={`https://ftc-events.firstinspires.org/${seasonYear}/${activeEventCode.toUpperCase()}/rankings`}
+          />
+        )}
         <TableShell
           style={compactRank && styles.compactRanks}
           footer={
             sortedRows.length > 0 ? (
               <View style={[styles.tableFooter, { borderTopColor: t.c.border }]}>
                 <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
-                  {sortedRows.length} team{sortedRows.length === 1 ? '' : 's'} ranked
+                  {sortedRows.length} team{sortedRows.length === 1 ? '' : 's'} with qualification scores
                 </Text>
               </View>
             ) : null
