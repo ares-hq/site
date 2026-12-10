@@ -426,7 +426,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
-  teamPillCompact: { paddingHorizontal: 6, gap: 3 },
+  teamPillCompact: { paddingHorizontal: 4.5, gap: 3 },
   pillDot: { width: 4, height: 4, borderRadius: 2 },
   teamPillText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });
