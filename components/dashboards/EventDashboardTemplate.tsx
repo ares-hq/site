@@ -2,6 +2,7 @@ import { withUnrankedRegistrations } from '@/api/registration-rankings';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
 import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
 import EventSummary from '@/components/dashboards/EventSummary';
+import EventScoringModel from '@/components/dashboards/EventScoringModel';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs } from '@/api/dashboardInfo';
@@ -497,6 +498,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           <OprCard title="Overall" value={metrics.phaseAvg.overall} avg={seasonAvg?.overallOPR} accent={t.c.accent} icon="activity" />
         </View>
       </CollapsibleSection>}
+
+      {eventData?.kind === 'event' && (
+        <CollapsibleSection title="Scoring model illustration" storageKey="event-scoring-model" defaultCollapsed>
+          <EventScoringModel data={eventData.scoringModel} />
+        </CollapsibleSection>
+      )}
 
       {metrics.rows.length > 0 && (
         <CollapsibleSection title="Score trends" storageKey="event-trends">
