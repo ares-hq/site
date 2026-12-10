@@ -1,6 +1,7 @@
 import { type fitEventScoringModel } from '@/api/event-scoring-model';
 import {
-  attachScoringMeshMotion, projectScoringSurface, scoringMeshCoordinates, scoringMeshPath as trace,
+  attachScoringMeshMotion, meshRest, projectResponsiveScoringSurface,
+  scoringMeshCoordinates, scoringMeshPath as trace, type ScoringPointer,
 } from '@/components/home-flow-art';
 import { useTheme } from '@/components/shared/theme';
 import React, { useEffect, useMemo } from 'react';
@@ -52,10 +53,23 @@ function buildScene(samples: Fit['samples']) {
   return { marks, grid, outline, relief, first, last };
 }
 
-const project = ({ u, v, height }: { u: number; v: number; height: number }) => projectScoringSurface(u, v, height);
+type Vertex = { u: number; v: number; height: number };
+type Project = (vertex: Vertex) => Point;
+
+function frameProjection(pointer: ScoringPointer): Project {
+  const cache = new Map<Vertex, Point>();
+  return vertex => {
+    let point = cache.get(vertex);
+    if (!point) {
+      point = projectResponsiveScoringSurface(vertex.u, vertex.v, vertex.height, pointer);
+      cache.set(vertex, point);
+    }
+    return point;
+  };
+}
 
 function shadeRelief(scene: ReturnType<typeof buildScene>) {
-  const bins = ['', '', '', ''];
+  const bins: Vertex[][][] = [[], [], [], []];
   // Light the same mesh from its upper left, without changing scores.
   for (let y = 1; y < ticks.length; y++) {
     for (let x = 1; x < ticks.length; x++) {
@@ -65,46 +79,51 @@ function shadeRelief(scene: ReturnType<typeof buildScene>) {
       const dv = (d.height + c.height - a.height - b.height) / 30;
       const light = (0.65 * du + 0.76 * dv) / Math.hypot(1, du, dv);
       const bin = light < -0.36 ? 0 : light < -0.13 ? 1 : light > 0.36 ? 3 : light > 0.13 ? 2 : -1;
-      if (bin >= 0) bins[bin] += trace([a, b, c, d].map(project)) + 'Z';
+      if (bin >= 0) bins[bin].push([a, b, c, d]);
     }
   }
   return bins;
 }
 
-function meshHeightAt(scene: ReturnType<typeof buildScene>, u: number, v: number) {
+function meshPointAt(scene: ReturnType<typeof buildScene>, u: number, v: number, project: Project): Point {
   const last = ticks.length - 1;
   const x = Math.min(last, Math.max(0, (u + 1) * last / 2));
   const y = Math.min(last, Math.max(0, (v + 1) * last / 2));
   const ix = Math.min(last - 1, Math.floor(x)), iy = Math.min(last - 1, Math.floor(y));
   const f = x - ix, g = y - iy;
-  const a = scene.relief[iy][ix].height, b = scene.relief[iy][ix + 1].height;
-  const c = scene.relief[iy + 1][ix + 1].height, d = scene.relief[iy + 1][ix].height;
+  const a = project(scene.relief[iy][ix]), b = project(scene.relief[iy][ix + 1]);
+  const c = project(scene.relief[iy + 1][ix + 1]), d = project(scene.relief[iy + 1][ix]);
   // Anchor to the rendered cell, using its two planar triangles rather
   // than re-sampling the underlying smoother between rendered vertices.
-  return f >= g ? a * (1 - f) + b * (f - g) + c * g : a * (1 - g) + c * f + d * (g - f);
+  const blend = (i: 0 | 1) => f >= g ? a[i] * (1 - f) + b[i] * (f - g) + c[i] * g
+    : a[i] * (1 - g) + c[i] * f + d[i] * (g - f);
+  return [blend(0), blend(1)];
 }
 
-function markerCoords(scene: ReturnType<typeof buildScene>, row: ReturnType<typeof buildScene>['marks'][number]) {
-  const base = meshHeightAt(scene, row.u, row.v);
+function markerCoords(scene: ReturnType<typeof buildScene>, row: ReturnType<typeof buildScene>['marks'][number], project: Project) {
+  const base = meshPointAt(scene, row.u, row.v, project);
   const residual = row.observedHeight - row.fitHeight;
-  return [project({ ...row, height: base }), project({ ...row, height: base + residual })] as const;
+  return [base, [base[0], base[1] - residual] as Point] as const;
 }
 
 function plotBounds(scene: ReturnType<typeof buildScene>) {
+  const project = frameProjection(meshRest);
   const ys = [...scene.relief.flat().map(p => project(p)[1]),
-    ...scene.marks.flatMap(row => markerCoords(scene, row).map(point => point[1]))];
-  const top = Math.min(-55, Math.floor(Math.min(...ys)) - 14);
-  const bottom = Math.max(432, Math.ceil(Math.max(...ys)) + 14);
+    ...scene.marks.flatMap(row => markerCoords(scene, row, project).map(point => point[1]))];
+  const top = Math.min(-55, Math.floor(Math.min(...ys)) - 57);
+  const bottom = Math.max(432, Math.ceil(Math.max(...ys)) + 34);
   return { top, height: bottom - top };
 }
 
-function shape(scene: ReturnType<typeof buildScene>, selected: number) {
+function shape(scene: ReturnType<typeof buildScene>, selected: number, bins: ReturnType<typeof shadeRelief>, pointer: ScoringPointer) {
+  const project = frameProjection(pointer);
   return {
+    shading: bins.map(bin => bin.map(cell => trace(cell.map(project)) + 'Z').join('')),
     outline: trace(scene.outline.map(project)) + 'Z',
     grid: scene.grid.map(row => trace(row.map(project))),
     series: (['red', 'blue'] as const).flatMap(color => [false, true].map(active => {
       const rows = scene.marks.filter(row => row.color === color && (row.match === selected) === active);
-      const coords = rows.map(row => markerCoords(scene, row));
+      const coords = rows.map(row => markerCoords(scene, row, project));
       return { id: color + (active ? '-selected' : ''), color, active,
         stems: coords.map(([fit, recorded]) => trace([fit, recorded])).join(''),
         fitted: coords.map(([fit]) => diamond(fit, active ? 3.8 : 1.9)).join(''),
@@ -116,8 +135,8 @@ function shape(scene: ReturnType<typeof buildScene>, selected: number) {
 export default function EventScoringMesh({ samples, selected }: { samples: Fit['samples']; selected: number }) {
   const { c, isDark } = useTheme();
   const scene = useMemo(() => buildScene(samples), [samples]);
-  const still = useMemo(() => shape(scene, selected), [scene, selected]);
   const shading = useMemo(() => shadeRelief(scene), [scene]);
+  const still = useMemo(() => shape(scene, selected, shading, meshRest), [scene, selected, shading]);
   const bounds = useMemo(() => plotBounds(scene), [scene]);
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -125,6 +144,8 @@ export default function EventScoringMesh({ samples, selected }: { samples: Fit['
     const svg = stage?.querySelector('svg');
     const layer = svg?.querySelector('#event-mesh-layer');
     if (!stage || !svg || !layer) return;
+    const paths = new Map(Array.from(layer.querySelectorAll('path[id]'), path => [path.id, path]));
+    const set = (id: string, d: string) => paths.get(id)?.setAttribute('d', d);
     return attachScoringMeshMotion({
       stage, container: stage, minWidth: 0,
       mapPointer: event => {
@@ -134,19 +155,22 @@ export default function EventScoringMesh({ samples, selected }: { samples: Fit['
         point.x = event.clientX;
         point.y = event.clientY;
         const at = point.matrixTransform(matrix.inverse());
+        if (at.x < 475 || at.x > 1121 || at.y < bounds.top || at.y > bounds.top + bounds.height) return null;
         return scoringMeshCoordinates(at.x, at.y);
       },
-      // Move the tiny tilt as one SVG group: the terrain, markers and stems
-      // stay registered, and no paths need to be rebuilt on pointer movement.
-      draw: ({ u, v, weight }) => {
-        if (!weight) { layer.removeAttribute('transform'); return; }
-        const x = (2.8 * u * weight).toFixed(2);
-        const y = (2.2 * v * weight).toFixed(2);
-        const angle = ((0.70 * u - 0.18 * v) * weight).toFixed(3);
-        layer.setAttribute('transform', 'translate(' + x + ' ' + y + ') rotate(' + angle + ' 798 228)');
+      draw: pointer => {
+        const frame = pointer.weight ? shape(scene, selected, shading, pointer) : still;
+        set('event-mesh-outline', frame.outline);
+        frame.grid.forEach((p, i) => set('event-mesh-grid-' + i, p));
+        frame.shading.forEach((p, i) => set('event-mesh-relief-' + i, p));
+        for (const series of frame.series) {
+          set(series.id + '-stems', series.stems);
+          set(series.id + '-fit', series.fitted);
+          set(series.id + '-obs', series.observed);
+        }
       },
     });
-  }, []);
+  }, [scene, selected, shading, still, bounds]);
 
   const ink = isDark ? '#829AF5' : '#325FCB';
   const cross = isDark ? '#64B9DA' : '#277C9A';
@@ -156,7 +180,7 @@ export default function EventScoringMesh({ samples, selected }: { samples: Fit['
         <G id="event-mesh-layer">
           <Path id="event-mesh-outline" d={still.outline} fill={ink} fillOpacity={isDark ? 0.115 : 0.062}
             stroke={ink} strokeWidth={1.5} strokeOpacity={0.65} />
-          {shading.map((d, i) => <Path id={'event-mesh-relief-' + i} key={i} d={d}
+          {still.shading.map((d, i) => <Path id={'event-mesh-relief-' + i} key={i} d={d}
             fill={i < 2 ? (isDark ? '#070E2C' : '#254EB1') : (isDark ? '#95B6FF' : '#69A6E8')}
             fillOpacity={(isDark ? [0.30, 0.19, 0.09, 0.19] : [0.19, 0.105, 0.09, 0.17])[i]} />)}
           {still.grid.map((row, i) => <Path id={'event-mesh-grid-' + i} key={i} d={row} fill="none"
