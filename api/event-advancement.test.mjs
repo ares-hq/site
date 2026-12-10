@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {advancementRules,officialAdvancement,officialPointSnapshot} from './event-advancement.ts';
+import {advancementRules,officialAdvancement,officialPointSnapshot,regionalAllocation,planPriorReports,bestPriorPoints} from './event-advancement.ts';
 test('does not apply points to older seasons or infer who gets slots',()=>{
  assert.deepEqual(advancementRules(2022),{criteria:false,points:false});
  assert.deepEqual(advancementRules(2024),{criteria:true,points:false});
@@ -15,4 +15,41 @@ test('does not apply points to older seasons or infer who gets slots',()=>{
 test('preserves genuine zero and the reported order while excluding conflicting duplicate rows',()=>{
  assert.deepEqual(officialPointSnapshot([{team:1,points:[10,0]},{team:2,points:[0]},{team:3,points:[10]},
  {team:1,points:[11]},{team:4,points:[null]}]),[{team:2,total:0},{team:3,total:10}]);
+});
+
+test('preserves published allocations before criteria exist and does not report 0 as configured',()=>{
+ assert.deepEqual(officialAdvancement({advancesTo:'FIRST Championship & Premier Events',slots:6,fcmpReserved:2,advancement:null}),
+   {destination:'FIRST Championship & Premier Events',slots:6,reserved:2,rows:[]});
+ assert.deepEqual(officialAdvancement({advancesTo:'USAZCMP',slots:0,fcmpReserved:0,advancement:null}),
+   {destination:'USAZCMP',slots:null,reserved:null,rows:[]});
+ assert.equal(officialAdvancement({slots:0,advancement:[]}).slots,0);
+ assert.equal(officialAdvancement({slots:5,fcmpReserved:6,advancement:null}).reserved,null);
+});
+
+test('only an exact regional championship may use the official regional allocation',()=>{
+ const live=[{rcmpEventCode:'NZCMP',regionCode:'NZ',totalSlots:6,fcmpReserved:2},
+   {rcmpEventCode:'USAZCMP',regionCode:'USAZ',totalSlots:5,fcmpReserved:2},
+   {rcmpEventCode:null,regionCode:'XX',totalSlots:3,fcmpReserved:1}];
+ assert.deepEqual(regionalAllocation(live,'nzcmp'),{slots:6,reserved:2});
+ assert.equal(regionalAllocation(live,'USAZTUQ'),null);
+ assert.equal(regionalAllocation([...live,live[0]],'NZCMP'),null);
+ assert.equal(regionalAllocation([{rcmpEventCode:'ABCD',totalSlots:4,fcmpReserved:5}],'ABCD'),null);
+});
+
+test('prior report plans deduplicate, use only tracked events for registered teams, and exclude the target itself',()=>{
+ const roster=[{number:14584,name:'Pioneer 327'},{number:1,name:'One'},{number:2,name:'Two'},{number:3,name:'Three'},{number:4,name:'Four'}];
+ const plan=planPriorReports([
+   {teamNumber:1,eventsAttended:['usaztuq','QABC','qabc','QZZZ']},
+   {teamNumber:2,eventsAttended:'["QABC"]'},
+   {teamNumber:3,eventsAttended:['QABC']},
+   {teamNumber:4,eventsAttended:'['},
+   {teamNumber:9,eventsAttended:['QOUT']},
+ ],roster,'USAZTUQ');
+ assert.deepEqual([...plan].map(([code,teams])=>[code,[...teams]]),[['QABC',[1,2,3]],['QZZZ',[1]]]);
+ assert.deepEqual(bestPriorPoints(roster,plan,new Map([
+   ['QABC',[{team:1,total:6},{team:2,total:0},{team:3,total:4},{team:14584,total:60}]],
+   ['QZZZ',[{team:1,total:8},{team:2,total:99}]],
+   ['QOUT',[{team:14584,total:55}]],
+ ])).map(r=>[r.number,r.best?.code??null,r.best?.points??null]),
+ [[1,'QZZZ',8],[3,'QABC',4],[2,'QABC',0],[4,null,null],[14584,null,null]]);
 });
