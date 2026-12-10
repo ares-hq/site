@@ -19,10 +19,12 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
   const faceWidth = width < 420 ? 115 : width < 640 ? 142 : 190;
   const [focused, setFocused] = useState(false);
   const web = Platform.OS === 'web';
+  const slimWeb = web && compactInline;
+  const tint = { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : 'transparent' };
   const caret = <Caret width={compactInline ? 10 : 12} height={compactInline ? 10 : 12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />;
   return (
-    <View style={[styles.badge, compactInline && styles.compactBadge, { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : 'transparent' }]}>
-      <View style={styles.wrap}>
+    <View style={[styles.badge, compactInline && styles.compactBadge, slimWeb ? styles.slimBadge : tint]}>
+      <View style={[styles.wrap, slimWeb && styles.compactHitTarget]}>
         <Picker
           accessibilityLabel={label}
           enabled={enabled}
@@ -34,7 +36,7 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
         >
           {children}
         </Picker>
-        {web && <View pointerEvents="none" style={[styles.face, fitLabel ? styles.fitFace : { width: faceWidth }, compactInline && styles.compactFace]} accessible={false} aria-hidden={true}>
+        {web && <View pointerEvents="none" style={[styles.face, fitLabel ? styles.fitFace : { width: faceWidth }, slimWeb && [styles.slimFace, tint]]} accessible={false} aria-hidden={true}>
           <Text numberOfLines={fitLabel && !compactInline ? undefined : 1} style={[styles.text, fitLabel ? styles.fitLabel : styles.truncatedLabel, compactInline && styles.compactText, { color: t.c.text }]}>{display}</Text>
           {fitLabel ? <View style={styles.caret}>{caret}</View> : caret}
         </View>}
@@ -55,6 +57,8 @@ const styles = StyleSheet.create({
   fitLabel: { flexShrink: 1, minWidth: 0 },
   caret: { flexShrink: 0 },
   compactBadge: { paddingHorizontal: 0, flexShrink: 0, alignSelf: 'flex-start' },
-  compactFace: { minHeight: 40, gap: 4, paddingHorizontal: 7, paddingVertical: 4 },
+  slimBadge: { borderWidth: 0 },
+  compactHitTarget: { minHeight: 44, justifyContent: 'center' },
+  slimFace: { minHeight: 30, gap: 4, paddingHorizontal: 7, paddingVertical: 2, borderWidth: 1, borderRadius: 20 },
   compactText: { flexShrink: 0 },
 });
