@@ -4,7 +4,7 @@ import { Reveal, webTransition } from '@/components/shared/motion';
 import { OracleStatusPanel } from '@/components/shared/OracleStatusPanel';
 import { useTheme } from '@/components/shared/theme';
 import { PageHeader } from '@/components/shared/ui';
-import { advisoryView, aresOverall, probeAresSite, probeHost, providerViews, readCloudflare,
+import { advisoryView, aresOverall, probeAresSite, probeRemoteServices, providerViews, readCloudflare,
   recordAdvisory, sessionHistory, REFRESH_MS, STALE_MS, type AdvisoryState, type Health } from '@/components/shared/systemStatus';
 import { Feather } from '@expo/vector-icons';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -19,13 +19,13 @@ type ServiceState = {
   responseMs: number | null;
   lastChecked: number | null;
   history: boolean[]; // most-recent last
-  kind: 'site' | 'host';
+  kind: 'site' | 'api' | 'studio';
 };
 
 const SERVICES = [
   { name:'ARES site', url:'https://ares-bot.com', blurb:'Verifies a known static file on this ARES website.', kind:'site' },
-  { name:'ARES API', url:'https://api.ares-bot.com', blurb:'Host reachability only; does not run a data query.', kind:'host' },
-  { name:'ARES Studio', url:'https://studio.ares-bot.com', blurb:'Sign-in host reachability only; does not test the database.', kind:'host' },
+  { name:'ARES API', url:'https://api.ares-bot.com', blurb:'Checks one public team record from the active season.', kind:'api' },
+  { name:'ARES Studio', url:'https://studio.ares-bot.com', blurb:'Checks the Studio sign-in gateway, not login or database health.', kind:'studio' },
 ] as const;
 const CLOUDFLARE_URL='https://www.cloudflarestatus.com';
 const MAX_HISTORY = 30;
@@ -89,19 +89,14 @@ export default function SystemStatusScreen() {
       if(run === advisoryRun.current) setAdvisory((previous)=>recordAdvisory(previous,result,Date.now()));
     });
     const origin = typeof window !== 'undefined' && isWeb ? window.location.origin : undefined;
-    const results = await Promise.all(
-      SERVICES.map(async (cfg) => ({
-        name: cfg.name,
-        r: cfg.kind === 'site' ? await probeAresSite(origin) : await probeHost(cfg.url),
-      })),
-    );
+    const [site, remote] = await Promise.all([probeAresSite(origin), probeRemoteServices(origin)]);
+    const results = { site, ...remote };
     const now = Date.now();
     setServices((prev) =>
       prev.map((s) => {
-        const hit = results.find((x) => x.name === s.name);
-        if (!hit) return s;
-        const history = sessionHistory(s.history,hit.r.health,MAX_HISTORY);
-        return { ...s, ...hit.r, lastChecked: now, history };
+        const hit = results[s.kind];
+        const history = sessionHistory(s.history,hit.health,MAX_HISTORY);
+        return { ...s, ...hit, lastChecked: now, history };
       }),
     );
     setUpdatedAt(now);
@@ -143,7 +138,7 @@ export default function SystemStatusScreen() {
     <View style={styles.content}>
       <PageHeader
         title="System status"
-        subtitle="Browser checks for ARES, plus independent Cloudflare provider status."
+        subtitle="ARES service checks and independent Cloudflare component status."
       />
 
       <Reveal>
@@ -203,7 +198,7 @@ export default function SystemStatusScreen() {
                   </View>
                   <View style={[styles.badge, { borderColor: color(health), backgroundColor: t.c.bgSubtle }]}>
                     <View style={[styles.dot, { backgroundColor: color(health) }]} />
-                    <Text style={[styles.badgeText, { color: color(health) }]}>{stale ? 'Stale' : LABEL[health]}</Text>
+                    <Text style={[styles.badgeText, { color: color(health) }]}>{stale ? 'Stale' : s.kind === 'studio' && health === 'operational' ? 'Reachable' : LABEL[health]}</Text>
                   </View>
                 </View>
 
@@ -253,15 +248,20 @@ export default function SystemStatusScreen() {
               <Text style={[styles.cardBlurb,{color:t.c.textFaint}]}>Cloudflare’s own reports. They are not ARES uptime checks.</Text>
             </View>
           </View>
-          <View style={styles.metrics}>{providers.map(({name,label})=>
-            <Metric key={name} label={name} value={label} t={t} />)}
+          <View style={styles.providerMetrics}>{providers.map(({name,label,health})=>
+            <View key={name} style={styles.metric}>
+              <Text style={[styles.metricLabel, { color: t.c.textFaint }]}>{name}</Text>
+              <View style={styles.providerValue}>
+                <View style={[styles.dot, { backgroundColor: color(health) }]} />
+                <Text style={[styles.metricValue, { color: t.c.text }]}>{label}</Text>
+              </View>
+            </View>)}
           </View>
           <Text style={[styles.detail,{color:t.c.textMuted}]}>Global feed: {globalAdvisory.label}{globalAdvisory.detail ? ' · '+globalAdvisory.detail : ''}</Text>
         </View>
       </Reveal>
       <Text style={[styles.note, { color: t.c.textFaint }]}>
-        ARES checks run from your browser and can fail on a blocked network. The website check verifies delivery of a known file, not every page.
-        An API or Studio response does not verify credentials, queries, or database health. Only ARES checks count toward the session results, which reset on reload.
+        The website check verifies a known file. API and Studio checks run server-side; unavailable checks don’t count as failed. Session results reset on reload.
       </Text>
     </View>
   );
@@ -332,5 +332,7 @@ const styles = StyleSheet.create({
   metricValue: { fontSize: 13, fontWeight: '600', fontVariant: ['tabular-nums'] },
   detail: { fontSize: 11.5, lineHeight: 16 },
   provider: { marginTop: 8, height:'auto' },
+  providerMetrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 20, rowGap: 9 },
+  providerValue: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   note: { fontSize: 11.5, lineHeight: 17, marginTop: 20, maxWidth: 640 },
 });

@@ -79,15 +79,38 @@ export async function probeAresSite(origin:string|undefined, transport:typeof fe
   },fail);
 }
 
-/** Opaque answers verify host reachability, not the health of queries. */
-export async function probeHost(url:string, transport:typeof fetch=fetch):Promise<ProbeResult> {
-  const start=performance.now();
+const REMOTE_PATH = '/api/service-status';
+type RemoteProbes = Record<'api' | 'studio', ProbeResult>;
+
+function unavailable(detail:string):RemoteProbes {
+  const check:ProbeResult = { health:'unknown', detail, responseMs:null };
+  return {api:check,studio:check};
+}
+
+function isRemoteProbe(value:unknown):value is ProbeResult {
+  if (!value || typeof value !== 'object') return false;
+  const row = value as Record<string, unknown>;
+  return typeof row.health === 'string' && ['operational','degraded','down','unknown'].includes(row.health) &&
+    typeof row.detail === 'string' && row.detail.length > 0 && row.detail.length <= 150 &&
+    (row.responseMs === null || (typeof row.responseMs === 'number' && Number.isSafeInteger(row.responseMs) &&
+      row.responseMs >= 0 && row.responseMs <= 10000));
+}
+
+/** Status is measured from ARES' server-side checker, not through cross-origin browser requests. */
+export async function probeRemoteServices(origin:string|undefined, transport:typeof fetch=fetch):Promise<RemoteProbes> {
+  let url:URL;
+  try { url=new URL(REMOTE_PATH,origin); }
+  catch { return unavailable('This check requires the browser app'); }
+  if (url.protocol !== 'https:') return unavailable('HTTPS is required for this check');
   return bounded(8000,async(signal)=>{
-    const response=await transport(url,{mode:'no-cors',credentials:'omit',cache:'no-store',redirect:'manual',signal});
-    if(response.type !== 'opaque' && response.type !== 'opaqueredirect' && !response.ok)
-      return {health:'down',detail:`Host returned HTTP ${response.status}`,responseMs:Math.round(performance.now()-start)};
-    return measured(start,'Host reachable');
-  },timedOut=>({health:'down',detail:timedOut?'Request timed out':'Host unreachable from your network',responseMs:null}));
+    const response=await transport(url.href,{mode:'same-origin',credentials:'omit',cache:'no-store',redirect:'error',signal});
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json'))
+      return unavailable('Server-side checker unavailable');
+    const sample=await response.json();
+    if (sample?.version !== 1 || !isRemoteProbe(sample.api) || !isRemoteProbe(sample.studio))
+      return unavailable('Server-side checker returned an unexpected response');
+    return {api:sample.api,studio:sample.studio};
+  },timedOut=>unavailable(timedOut?'Status checker timed out':'Could not reach the status checker from this browser'));
 }
 
 export async function readCloudflare(transport:typeof fetch=fetch):Promise<AdvisoryResult> {
@@ -129,7 +152,12 @@ export function providerViews(state:AdvisoryState,now:number) {
   const stale=state.checkedAt!==null && now-state.checkedAt>STALE_MS;
   return PROVIDER_COMPONENTS.map(({name})=>{
     const status=state.result?.components?.find(row=>row.name===name)?.status;
-    return {name,label:stale?'Stale':status && status!=='unknown'?COMPONENT_LABEL[status]:state.result?'Not reported':'Checking…'};
+    const health:Health = stale || status === 'unknown' ? 'unknown'
+      : status === 'operational' ? 'operational'
+      : status === 'major_outage' ? 'down'
+      : status ? 'degraded'
+      : state.result ? 'unknown' : 'checking';
+    return {name,health,label:stale?'Stale':status && status!=='unknown'?COMPONENT_LABEL[status]:state.result?'Not reported':'Checking…'};
   });
 }
 
