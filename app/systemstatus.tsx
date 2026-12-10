@@ -1,6 +1,7 @@
 // ARES reachability and independent Cloudflare provider notices.
 import { usePageTitleContext } from '@/app/_layout';
 import { Reveal, webTransition } from '@/components/shared/motion';
+import { OracleStatusPanel } from '@/components/shared/OracleStatusPanel';
 import { useTheme } from '@/components/shared/theme';
 import { PageHeader } from '@/components/shared/ui';
 import { advisoryView, aresOverall, probeAresSite, probeHost, providerViews, readCloudflare,
@@ -169,6 +170,8 @@ export default function SystemStatusScreen() {
           </Pressable>
         </View>
       </Reveal>
+
+      <OracleStatusPanel now={now} />
 
       <View style={styles.grid}>
         {services.map((s, i) => {
