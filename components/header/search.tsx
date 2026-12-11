@@ -220,7 +220,8 @@ const SearchDropdown: React.FC<Props> = ({
     return (
       <Pressable
         key={item.id}
-        onPressIn={() => handleSelect(item)}
+        accessibilityRole="button"
+        onPress={() => handleSelect(item)}
         onHoverIn={() => setSelectedIndex(index)}
         style={[
           styles.row,
