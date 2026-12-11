@@ -22,7 +22,7 @@ import { CollapsibleSection, PageHeader, SectionHeader } from '@/components/shar
 import { useDarkMode } from '@/context/DarkModeContext';
 import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
@@ -595,10 +595,23 @@ function EventRow({
               Match schedule not available yet.
             </Text>
           )}
-          <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 12 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 0 }]}>
             <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>Open full event dashboard</Text>
             <Feather name="arrow-right" size={13} color={t.c.accentText} />
           </Pressable>
+            {!!event.eventCode && teamNumber > 0 && (
+              <Link href={{ pathname: '/scouting/ScoutSheet', params: {
+                eventCode: event.eventCode, season: String(seasonYear), team: String(teamNumber),
+              } }} asChild>
+                <Pressable accessibilityRole="link" accessibilityLabel={`Scout ${event.name} as team ${teamNumber}`}
+                  style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border }]}>
+                  <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>ScoutSheet</Text>
+                  <Feather name="clipboard" size={13} color={t.c.accentText} />
+                </Pressable>
+              </Link>
+            )}
+          </View>
         </View>
       )}
     </View>

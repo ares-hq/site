@@ -8,8 +8,10 @@ import { Feather } from '@expo/vector-icons';
 import { Link, Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
-import { eventOptions, eventWindow, localCalendarDay, officialPostLabel, validEventCode, EventWindow, WatchEvent, WatchResult } from './model';
-import { officialStreamId } from './officialStream';
+import { eventOptions, officialPostLabel, validEventCode, WatchEvent, WatchResult } from './model';
+import { officialMatchVideo, officialStreamId } from './officialStream';
+import EventMatchWatchModal from './EventMatchWatchModal';
+import { filterWatchEvents, watchDirectoryStatus, type EventChoice, type WatchFilter } from './watchDirectory';
 import { useMatchWatch } from './useMatchWatch';
 import WatchFreshness from './WatchFreshness';
 import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchWatch, watchKey } from './useTabMatchWatch';
@@ -17,6 +19,11 @@ import { canWatchInTab, enableBrowserAlerts, supportsBrowserAlerts, useTabMatchW
 const api = new ApiClient();
 const PICK_KEY = 'ares:match-watch:v1';
 const PAGE_SIZE = 12;
+const DIRECTORY_PAGE_SIZE = 7;
+const WATCH_FILTERS: readonly { id: WatchFilter; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'today', label: 'Today' },
+  { id: 'upcoming', label: 'Upcoming' }, { id: 'replays', label: 'Replays' },
+];
 const MultiEventWatch = lazy(() => import('./MultiEventWatch'));
 type Selection = { year: SupportedYear; code: string | null };
 type EventIndex = { year: SupportedYear; attempt: number; events: WatchEvent[] | null; streams?: Map<string, string> };
@@ -43,8 +50,6 @@ function dateRange(event: WatchEvent) {
   return event.end && event.end !== event.start ? `${format(event.start)}–${format(event.end)}` : format(event.start);
 }
 
-type EventChoice = { event: WatchEvent; status: EventWindow };
-
 function sortEvents(a: EventChoice, b: EventChoice) {
   const order = { 'scheduled now': 0, upcoming: 1, past: 2, unknown: 3 } as const;
   const delta = order[a.status] - order[b.status];
@@ -64,6 +69,8 @@ export default function MatchWatchScreen() {
   const startYear = SUPPORTED_YEARS.includes(linkedYear) ? linkedYear : DEFAULT_SEASON;
   const [selection, select] = useState<Selection>({ year: startYear, code: linkedCode });
   const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<WatchFilter>('all');
+  const [directoryLimit, setDirectoryLimit] = useState(DIRECTORY_PAGE_SIZE);
   const [chooserOpen, setChooserOpen] = useState(!linkedCode);
   const [attempt, retry] = useState(0);
   const multiOpen = Platform.OS === 'web' && params.view === 'multi';
@@ -101,31 +108,22 @@ export default function MatchWatchScreen() {
   const selected = activeIndex?.events?.find((event) => event.code.toLowerCase() === code?.toLowerCase());
   const ordered = useMemo(() => {
     const now = new Date();
-    const byTimezone = new Map<string | null, string>();
-    return (activeIndex?.events ?? []).map((event): EventChoice => {
-      let day = byTimezone.get(event.timezone);
-      if (!day) {
-        day = localCalendarDay(now, event.timezone);
-        byTimezone.set(event.timezone, day);
-      }
-      return { event, status: eventWindow(event, day) };
-    }).sort(sortEvents);
+    const localDays = new Map<string, string | null>();
+    return (activeIndex?.events ?? []).map((event): EventChoice => ({
+      event, status: watchDirectoryStatus(event, now, localDays), broadcastId: activeIndex?.streams?.get(event.code),
+    })).sort(sortEvents);
   }, [activeIndex]);
   const candidates = useMemo(() => multiOpen ? ordered.flatMap(({ event }) => {
     const videoId = activeIndex?.streams?.get(event.code);
     return videoId ? [{ code: event.code, name: event.name, locality: event.locality, videoId }] : [];
   }) : [], [activeIndex, multiOpen, ordered]);
-  const options = useMemo(() => {
-    const terms = query.trim().toLowerCase().split(/\s+/);
-    return ordered.filter(({ event }) => {
-      const text = `${event.name} ${event.code} ${event.locality}`.toLowerCase();
-      return terms.every((term) => text.includes(term));
-    }).slice(0, query.trim() ? 7 : 5);
-  }, [ordered, query]);
+  const matches = useMemo(() => filterWatchEvents(ordered, query, filter), [ordered, query, filter]);
+  const options = matches.slice(0, directoryLimit);
   const choose = (event: WatchEvent) => {
     const next = { year, code: event.code };
     select(next);
     setQuery('');
+    setDirectoryLimit(DIRECTORY_PAGE_SIZE);
     setChooserOpen(false);
     remember(next);
     router.setParams({ year: String(year), eventCode: event.code });
@@ -180,6 +178,8 @@ export default function MatchWatchScreen() {
             const next = { year: newYear, code: null };
             select(next);
             setQuery('');
+            setFilter('all');
+            setDirectoryLimit(DIRECTORY_PAGE_SIZE);
             remember(next);
             router.setParams({ year: String(newYear), eventCode: '' });
           }} />
@@ -189,12 +189,21 @@ export default function MatchWatchScreen() {
             <TextInput
               accessibilityLabel="Search FTC events"
               style={[styles.input, { color: t.c.text }]}
-              onChangeText={setQuery}
+              onChangeText={(value) => { setQuery(value); setDirectoryLimit(DIRECTORY_PAGE_SIZE); }}
               value={query}
               autoCorrect={false}
               placeholder="Name, city or event code"
               placeholderTextColor={t.c.textMuted}
             />
+          </View>
+          <View style={styles.filters}>
+            {WATCH_FILTERS.map(({ id, label }) => (
+              <Pressable key={id} accessibilityRole="button" accessibilityState={{ selected: filter === id }}
+                onPress={() => { setFilter(id); setDirectoryLimit(DIRECTORY_PAGE_SIZE); }}
+                style={({ pressed }) => [styles.filter, { backgroundColor: filter === id || pressed ? t.c.bgSubtle : 'transparent', borderColor: filter === id ? t.c.borderStrong : t.c.border }]}>
+                <Text style={[styles.helper, { color: filter === id ? t.c.text : t.c.textMuted, fontWeight: filter === id ? '700' : '500' }]}>{label}</Text>
+              </Pressable>
+            ))}
           </View>
           {!activeIndex ? <Loading label="Loading events…" /> : activeIndex.events === null ? (
             <View style={styles.empty}>
@@ -202,10 +211,13 @@ export default function MatchWatchScreen() {
               <WatchButton label="Try again" icon="rotate-cw" onPress={() => retry((n) => n + 1)} />
             </View>
           ) : options.length === 0 ? (
-            <Text style={[styles.helper, { color: t.c.textMuted }]}>No events match that search.</Text>
+            <Text accessibilityLiveRegion="polite" style={[styles.helper, { color: t.c.textMuted }]}>{filter === 'replays' ? 'No matching events have a listed broadcast. Check All for scores and individual clips.' : 'No matching events.'}</Text>
           ) : (
             <View style={styles.options}>
-              {options.map(({ event, status }) => {
+              <Text accessibilityLiveRegion="polite" style={[styles.helper, { color: t.c.textMuted }]}>
+                {options.length < matches.length ? `Showing ${options.length} of ${matches.length} events` : `${matches.length} ${matches.length === 1 ? 'event' : 'events'}`}
+              </Text>
+              {options.map(({ event, status, broadcastId }) => {
                 const isSelected = event.code === selected?.code;
                 return (
                   <Pressable
@@ -219,16 +231,19 @@ export default function MatchWatchScreen() {
                       <Text style={{ color: t.c.text, fontSize: 14, fontWeight: '700' }}>{event.name}</Text>
                       <Text style={[styles.helper, { color: t.c.textMuted }]}>{dateRange(event)}{event.locality ? ` · ${event.locality}` : ''}</Text>
                     </View>
-                    {status === 'scheduled now' && <Text style={[styles.liveLabel, { color: t.c.success }]}>TODAY</Text>}
+                    {status === 'scheduled now' && <Text style={[styles.liveLabel, { color: t.c.success }]}>Today</Text>}
+                    {status === 'past' && !!broadcastId && <Text style={[styles.helper, { color: t.c.textMuted }]}>Replay</Text>}
                     <Feather name={isSelected ? 'check' : 'chevron-right'} size={15} color={isSelected ? t.c.accentText : t.c.textFaint} />
                   </Pressable>
                 );
               })}
+              {options.length < matches.length && <WatchButton label="Show more events" icon="chevron-down" onPress={() => setDirectoryLimit((n) => n + DIRECTORY_PAGE_SIZE)} />}
             </View>
           )}
+          <Link href="/analytics/events/allevents" style={[styles.resultsLink, { color: t.c.accentText }]}>Browse all events</Link>
         </Card>}
         {(!showChooser || selected) && <View style={styles.feedColumn}>
-          {selected ? <EventFeed key={watchKey(year, selected.code)} event={selected} year={year} /> : <Loading label="Loading the event…" />}
+          {selected ? <EventFeed key={watchKey(year, selected.code)} event={selected} year={year} broadcastId={activeIndex?.streams?.get(selected.code)} /> : <Loading label="Loading the event…" />}
         </View>}
         {code && activeIndex?.events && !selected && (
           <Text style={[styles.helper, { color: t.c.textMuted }]}>That event code isn’t listed for this season. Try a different event or year.</Text>
@@ -238,7 +253,7 @@ export default function MatchWatchScreen() {
   );
 }
 
-function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) {
+function EventFeed({ event, year, broadcastId }: { event: WatchEvent; year: SupportedYear; broadcastId?: string }) {
   const t = useTheme();
   const tab = useTabMatchWatch();
   const key = watchKey(year, event.code);
@@ -255,9 +270,13 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
   const dismissUpdate = watchFeed ? tab.dismissUpdate : local.dismissUpdate;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const [asking, setAsking] = useState(false);
-  const liveWindow = local.window === 'scheduled now' && (!onWeb || canWatchInTab(event));
+  const [watchOpen, setWatchOpen] = useState(false);
+  const status = local.window === 'unknown' ? watchDirectoryStatus(event) : local.window;
+  const liveWindow = status === 'scheduled now' && (!onWeb || canWatchInTab(event));
+  const past = !!currentWatch?.ended || status === 'past';
+  const hasVideo = !!broadcastId || (past && feed.rows.some((match) => !!officialMatchVideo(match.videoURL, broadcastId ?? null)));
   const label = liveWindow ? 'Scheduled now'
-    : currentWatch?.ended || local.window === 'past' ? 'Event ended' : local.window === 'upcoming' ? 'Upcoming' : 'Date unconfirmed';
+    : past ? 'Event ended' : status === 'upcoming' ? 'Upcoming' : 'Date unconfirmed';
   const showAlerts = watchRunning && supportsBrowserAlerts();
   const notice = feed.update
     ? [
@@ -280,7 +299,14 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
         </Link>
       </View>
       <View style={[styles.controls, { borderBottomColor: t.c.border }]}>
-        <WatchButton label={fetching ? 'Checking…' : 'Refresh scores'} icon="rotate-cw" onPress={() => { void check(); }} disabled={fetching || !local.online} />
+        {hasVideo && <WatchButton label={past ? 'Watch replay' : 'Open broadcast'} icon="play-circle" onPress={() => setWatchOpen(true)} />}
+        {past && !hasVideo && feed.checkedAt !== null && !feed.failureCount && (
+          <Text style={[styles.helper, { color: t.c.textMuted }]}>Scores only · no video listed</Text>
+        )}
+        {(!past || feed.failureCount > 0) && (
+          <WatchButton label={fetching ? 'Checking…' : past ? 'Retry results' : 'Refresh scores'} icon="rotate-cw"
+            onPress={() => { void check(); }} disabled={fetching || !local.online} />
+        )}
         {currentWatch ? (
           <WatchButton label="Stop watch" icon="square" onPress={tab.stopWatching} />
         ) : liveWindow ? (
@@ -308,6 +334,7 @@ function EventFeed({ event, year }: { event: WatchEvent; year: SupportedYear }) 
           />
         )}
       </View>
+      {watchOpen && <EventMatchWatchModal visible replay={past} eventCode={event.code} eventName={event.name} year={year} onClose={() => setWatchOpen(false)} />}
       <WatchFreshness rows={feed.rows} checkedAt={feed.checkedAt} timezone={event.timezone}
         failures={feed.failureCount} online={local.online} visible={local.visible} following={watchRunning || local.following} />
       {onWeb && (liveWindow || currentWatch) && (
@@ -401,6 +428,9 @@ const styles = StyleSheet.create({
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 10 },
   input: { flex: 1, minWidth: 0, minHeight: 40, fontSize: 14 },
   options: { gap: 6 },
+  filters: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
+  filter: { minHeight: 40, justifyContent: 'center', borderRadius: 8, borderWidth: 1, paddingHorizontal: 9 },
+  resultsLink: { fontSize: 13, fontWeight: '700', paddingVertical: 8, alignSelf: 'flex-start' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 48, padding: 9, borderWidth: 1, borderRadius: 9 },
   liveLabel: { fontSize: 12, fontWeight: '600' },
   button: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', minHeight: 40, gap: 7, borderRadius: 9, borderWidth: 1, paddingVertical: 7, paddingHorizontal: 10 },

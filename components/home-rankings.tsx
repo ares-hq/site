@@ -164,8 +164,9 @@ const styles = StyleSheet.create({
   message: { fontSize: 14, lineHeight: 21, marginTop: 12 },
   errorRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, alignItems: 'center' },
   table: { marginTop: 14 },
-  row: { flexDirection: 'row', alignItems: 'center', columnGap: 8, minHeight: 44, borderTopWidth: 1 },
-  tableHeader: { borderTopWidth: 0 },
+  // The row border adds one pixel to a 44px team link; match that in the skeleton.
+  row: { flexDirection: 'row', alignItems: 'center', columnGap: 8, minHeight: 45, borderTopWidth: 1 },
+  tableHeader: { borderTopWidth: 0, minHeight: 44 },
   header: { fontSize: 13, fontWeight: '600' },
   rank: { width: 36 },
   team: { flex: 1, minWidth: 0 },

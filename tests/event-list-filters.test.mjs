@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  createEventCalendar,
   dayKey,
+  matchesEventDateScope,
   eventLocationKey,
   eventLocations,
   normalizeEventList,
@@ -47,4 +49,29 @@ test('keeps venue-local calendar date and tolerates missing geography or malform
 test('distinguishes a valid season with no events from an unexpected response', () => {
   assert.deepEqual(normalizeEventList({ events: [] }), []);
   assert.throws(() => normalizeEventList({ events: null }), /unexpected response/i);
+});
+
+test('today compares each multi-day event against its own venue calendar', () => {
+  const cal = createEventCalendar(new Date('2026-12-12T01:00:00Z'));
+  const venueEvents = normalizeEventList({ events: [
+    {code:'TUCSON', dateStart:'2026-12-11T09:00:00-07:00', dateEnd:'2026-12-12T18:00:00-07:00', timezone:'America/Phoenix'},
+    {code:'NZ', dateStart:'2026-12-12T09:00:00+13:00', dateEnd:'2026-12-13T15:00:00+13:00', timezone:'Pacific/Auckland'},
+    {code:'TOMORROW-AZ', dateStart:'2026-12-12', timezone:'America/Phoenix'},
+  ]});
+  const results = venueEvents.map(cal);
+  assert.deepEqual(results.map(r => r.today), ['2026-12-11','2026-12-12','2026-12-11']);
+  assert.deepEqual(results.map(r => r.status), ['ongoing','ongoing','upcoming']);
+  assert.deepEqual(results.map(r => matchesEventDateScope(r,'today')), [true,true,false]);
+  assert.ok(results.every(r => matchesEventDateScope(r,'weekend')));
+});
+
+test('weekend includes Sun–Mon and Fri–Sat intersections, not a second weekend or unknown date', () => {
+  const cal = createEventCalendar(new Date('2026-12-13T12:00:00Z'));
+  const venueEvents = normalizeEventList({ events: [
+    {code:'FIRST', dateStart:'2026-12-13', dateEnd:'2026-12-14', timezone:'Etc/UTC'},
+    {code:'SECOND', dateStart:'2026-12-11', dateEnd:'2026-12-12', timezone:'Etc/UTC'},
+    {code:'NEXT', dateStart:'2026-12-19', timezone:'Etc/UTC'},
+    {code:'BAD-DATE', dateStart:'2026-02-30', timezone:'Etc/UTC'},
+  ]});
+  assert.deepEqual(venueEvents.map(e => matchesEventDateScope(cal(e),'weekend')), [true,true,false,false]);
 });

@@ -1,3 +1,5 @@
+import type { EventDateScope } from './event-list-filters';
+
 type EventStatus = 'upcoming' | 'ongoing' | 'completed';
 type ViewState<Year extends number> = {
   selectedYear: Year;
@@ -9,6 +11,7 @@ type ViewState<Year extends number> = {
   statusFilters: EventStatus[];
   country: string;
   region: string;
+  dateScope: EventDateScope;
 };
 
 export function restoreEventView<Year extends number>(
@@ -28,5 +31,6 @@ export function restoreEventView<Year extends number>(
     statusFilters: statuses.length ? statuses : fallback.statusFilters,
     country: typeof v.country === 'string' ? v.country.slice(0, 120) : fallback.country,
     region: typeof v.region === 'string' ? v.region.slice(0, 120) : fallback.region,
+    dateScope: (!year || year === fallback.selectedYear) && (v.dateScope === 'today' || v.dateScope === 'weekend') ? v.dateScope : fallback.dateScope,
   };
 }

@@ -3,7 +3,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useDarkMode } from '@/context/DarkModeContext';
 import { webTransition } from '@/components/shared/motion';
-import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
+import { searchSeasonForLocation } from './searchSeason';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import Refresh from '../../assets/icons/arrow-clockwise.svg';
 import Sun from '../../assets/icons/sun.svg';
@@ -50,7 +50,7 @@ const RightSide = ({ compact = false }: { compact?: boolean }) => {
   const router = useRouter();
   const pathname = usePathname();
   const params = useGlobalSearchParams();
-  const currentYear = seasonFromRoute(pathname) ?? DEFAULT_SEASON;
+  const currentYear = searchSeasonForLocation(pathname, params.year);
   const refresh = () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
       window.location.reload();

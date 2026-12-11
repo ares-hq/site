@@ -4,10 +4,10 @@ import HeaderBar from '@/components/header';
 import LeftSidebar from '@/components/leftSidebar';
 import { FloatingMatchWatchProvider } from '@/components/scouting/match-watch/FloatingMatchWatch';
 import { useSidebarPreference } from '@/components/left_sidebar/preferences';
-import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
+import { searchSeasonForLocation } from '@/components/header/searchSeason';
 import { DarkModeProvider, useDarkMode } from '@/context/DarkModeContext';
 import { useFonts } from 'expo-font';
-import { router, Slot, usePathname } from 'expo-router';
+import { router, Slot, useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
   Modal,
@@ -75,6 +75,7 @@ function InnerLayout() {
     else setMobileSidebarVisible((visible) => !visible);
   };
   const pathname = usePathname();
+  const { year: routedYear } = useGlobalSearchParams();
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -98,7 +99,7 @@ function InnerLayout() {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const paletteSeason = seasonFromRoute(pathname) ?? DEFAULT_SEASON;
+  const paletteSeason = searchSeasonForLocation(pathname, routedYear);
   const scrollViewRef = useRef<ScrollView>(null);
   
   const theme = {

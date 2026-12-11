@@ -98,6 +98,27 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
   return buildEvent(eventCode, season, await loadEventSources(eventCode, season));
 }
 
+/** Fetch only FIRST's published roster while qualification scores are pending. */
+export async function getEventRoster(eventCode: string, season: SupportedYear): Promise<EventRegistration> {
+  const api = new ApiClient();
+  return readEventRegistration(await api.fetchEventRosterPage(season, eventCode),
+    (page) => api.fetchEventRosterPage(season, eventCode, page));
+}
+
+/** ScoutSheet already verified this edition and started its roster read.
+ * Fetch only qualification details and match results for the scoring view. */
+export async function getScoutEventData(eventCode: string, season: SupportedYear,
+  metadata: Record<string, unknown>, knownRoster: Promise<EventRegistration | null>) {
+  const api = new ApiClient();
+  const [registration, matches, qual] = await Promise.all([
+    knownRoster, api.fetchMatches(season, eventCode), api.fetchQualScores(season, eventCode),
+  ]);
+  return buildEvent(eventCode, season, [
+    { events: [metadata] }, matches, qual, { matchScores: [] },
+    { teams: registration?.teams.map((team) => ({ teamNumber: team.number, nameShort: team.name })) ?? [] },
+  ]);
+}
+
 export type EventDashboardData =
   | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: EventSchedule; scoringModel: EventScoringData; results: 'posted' | 'awaiting' | 'unavailable' }
   | { kind: 'not-found' | 'unavailable' };

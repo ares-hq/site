@@ -1,10 +1,13 @@
+import { OfflineScoutControls } from '@/components/scouting/OfflineScoutControls';
+import { readOfflineScout } from '@/components/scouting/offlineScout';
 import { fitEvidence, seasonAdjustedFit, type FitRates } from '@/components/scouting/fit-prior';
 import { useIsFocused } from '@react-navigation/native';
 import { isPostedEventResult } from '@/api/event-results-state';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getEventsBasic } from '@/api/basic-event-service';
 import { getAllTeams, getAverageOPRs } from '@/api/dashboardInfo';
-import { getEventData } from '@/api/event-service';
+import { getEventRoster, getScoutEventData } from '@/api/event-service';
+import type { EventRegistration } from '@/api/event-registration-roster';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { BasicEventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { usePageTitleContext } from '@/app/_layout';
@@ -66,6 +69,13 @@ type Loaded = {
   teams: TeamRow[];
   /** mean penalty points an alliance is handed per match — added back into predicted scores */
   avgPenalty: number;
+};
+
+type RosterBoard = {
+  season: SupportedYear;
+  code: string;
+  name: string;
+  registration: EventRegistration;
 };
 
 type BoardNotice = {
@@ -156,16 +166,12 @@ function isActiveScoutEvent(window: RefreshWindow, now: number) {
   return today >= window.start && today <= window.end;
 }
 
-async function inspectScoutAvailability(code: string, season: SupportedYear): Promise<
-  { name: string; posted: Map<string, PostedScore>; window: RefreshWindow | null; notice?: undefined } |
-  { name?: undefined; posted?: undefined; window?: RefreshWindow | null; notice: BoardNotice }
+async function inspectScoutAvailability(code: string, season: SupportedYear, onVerified: (name: string) => void): Promise<
+  { name: string; metadata: FeedRecord; posted: Map<string, PostedScore>; window: RefreshWindow | null; notice?: undefined } |
+  { name?: string; posted?: undefined; window?: RefreshWindow | null; notice: BoardNotice }
 > {
-  const [eventOutcome, scheduleOutcome] = await Promise.allSettled([
-    scoutFeed(season, `events?eventCode=${encodeURIComponent(code)}`),
-    scoutFeed(season, `schedule/${encodeURIComponent(code)}/qual/hybrid`),
-  ]);
-  if (eventOutcome.status !== 'fulfilled') throw new Error('Could not verify the event');
-  const eventFeed = eventOutcome.value;
+  const scheduleRequest = scoutFeed(season, `schedule/${encodeURIComponent(code)}/qual/hybrid`).catch(() => null);
+  const eventFeed = await scoutFeed(season, `events?eventCode=${encodeURIComponent(code)}`);
   const events = eventFeed.record?.events;
   if (!eventFeed.missing && !Array.isArray(events)) throw new Error('FTC event feed did not include an events list');
   const event = Array.isArray(events) ? events.find((row: unknown) =>
@@ -175,26 +181,30 @@ async function inspectScoutAvailability(code: string, season: SupportedYear): Pr
   }
   const window = officialRefreshWindow(event);
   const name = typeof event.name === 'string' && event.name.trim() ? event.name : code;
-  const schedule = scheduleOutcome.status === 'fulfilled' ? qualificationRows(scheduleOutcome.value.record?.schedule) : null;
+  onVerified(name);
+  const schedule = qualificationRows((await scheduleRequest)?.record?.schedule);
   const scheduled = schedule ? new Set(schedule.map((row) => row.matchNumber)).size : 0;
   const scheduledScores = schedule ? scoredQualifierNumbers(schedule) : new Map<string, PostedScore>();
-  if (scheduledScores.size) return { name, posted: scheduledScores, window };
+  if (scheduledScores.size) return { name, posted: scheduledScores, window, metadata: event };
 
   // Some historical/remote records have scores but the hybrid schedule isn't
   // exposed. Check the official match results before calling a board empty.
   const resultFeed = await scoutFeed(season, `matches/${encodeURIComponent(code)}`).catch(() => null);
   const results = qualificationRows(resultFeed?.record?.matches);
   const posted = results ? scoredQualifierNumbers(results) : new Map<string, PostedScore>();
-  if (posted.size) return { name, posted, window };
-  if (schedule === null && results === null) throw new Error('Both qualification feeds were unavailable');
+  if (posted.size) return { name, posted, window, metadata: event };
+  if (schedule === null && results === null) return { name, window, notice: {
+    kind: 'error', title: 'Could not check qualification scores',
+    detail: `${name} · The official score feed did not respond. Try refreshing.`,
+  } };
 
   if (scheduled) {
-    return { window, notice: {
+    return { name, window, notice: {
       kind: 'scheduled', title: 'Qualification schedule published',
       detail: `${name} · ${scheduled} scheduled qualification ${scheduled === 1 ? 'match' : 'matches'}. No final qualification scores have been posted yet.`,
     } };
   }
-  return { window, notice: {
+  return { name, window, notice: {
     kind: 'no-schedule', title: 'Waiting for qualification scores',
     detail: `${name} · No final qualification scores are posted.${schedule === null ? ' The qualification schedule feed is unavailable.' : ' The qualification schedule has not been published.'}`,
   } };
@@ -402,6 +412,12 @@ export default function ScoutSheetTemplate() {
   const [yourTeam, setYourTeam] = useState('');
   const [teamSugOpen, setTeamSugOpen] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
+  const [rosterBoard, setRosterBoard] = useState<RosterBoard | null>(null);
+  const [readingSavedRoster, setReadingSavedRoster] = useState(false);
+  const [rosterQuery, setRosterQuery] = useState('');
+  const [eventLookupYear, setEventLookupYear] = useState<SupportedYear | null>(null);
+  const [teamLookupYear, setTeamLookupYear] = useState<SupportedYear | null>(null);
+  const [teamLookupLoading, setTeamLookupLoading] = useState(false);
   const [loading, setLoading] = useState(inbound.kind === 'valid');
   const [notice, setNotice] = useState<BoardNotice | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(false);
@@ -429,13 +445,22 @@ export default function ScoutSheetTemplate() {
 
   useEffect(() => setPageTitleInfo({ customSuffix: 'ScoutSheet' }), [setPageTitleInfo]);
 
-  // Load the season's events + teams so the boxes can search by name / number / location.
+  // A deep link needs only its own event. Fetch these season directories only
+  // if someone uses event search or explicitly asks for season-ranked teams.
   useEffect(() => {
+    if (eventLookupYear !== year) return;
     let cancelled = false;
-    getEventsBasic(year, true).then((list) => {
+    void getEventsBasic(year, true).then((list) => {
       if (!cancelled) setEvents(list ?? []);
-    });
-    getAllTeams(year).then((list) => {
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [eventLookupYear, year]);
+
+  useEffect(() => {
+    if (teamLookupYear !== year) return;
+    let cancelled = false;
+    setTeamLookupLoading(true);
+    void getAllTeams(year).then((list) => {
       if (!cancelled) {
         setAllTeams(
           (list ?? []).map((tm: any) => ({
@@ -449,11 +474,11 @@ export default function ScoutSheetTemplate() {
           })),
         );
       }
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setTeamLookupLoading(false);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [year]);
+    return () => { cancelled = true; };
+  }, [teamLookupYear, year]);
 
   const suggestions = useMemo(() => {
     const q = eventQuery.trim().toLowerCase();
@@ -472,13 +497,19 @@ export default function ScoutSheetTemplate() {
   const teamSug = useMemo(() => {
     const q = yourTeam.trim().toLowerCase();
     if (q.length < 1) return [];
-    return allTeams
-      .filter((tm) => String(tm.teamNumber).includes(q) || tm.teamName.toLowerCase().includes(q))
-      .sort((a, b) => a.rank - b.rank)
+    const local = new Map<number, { teamNumber: number; teamName: string }>();
+    for (const team of data?.teams ?? []) local.set(team.teamNumber, team);
+    for (const team of rosterBoard?.registration.teams ?? []) {
+      local.set(team.number, { teamNumber: team.number, teamName: team.name });
+    }
+    const source = data || rosterBoard ? [...local.values()] : [...allTeams].sort((a, b) => a.rank - b.rank);
+    return source.filter((tm) => String(tm.teamNumber).includes(q) || tm.teamName.toLowerCase().includes(q))
+      .sort((a, b) => Number(String(b.teamNumber) === q) - Number(String(a.teamNumber) === q))
       .slice(0, 8);
-  }, [yourTeam, allTeams]);
+  }, [yourTeam, allTeams, data, rosterBoard]);
 
-  const boardKey = data ? shortlistKey(data.season, data.code) : '';
+  const boardScope = data ?? (rosterBoard?.registration.teams.length ? rosterBoard : null);
+  const boardKey = boardScope ? shortlistKey(boardScope.season, boardScope.code) : '';
   const savedPicks = shortlist.key === boardKey ? shortlist.entries : NO_PICKS;
   const savedNumbers = useMemo(() => new Set(savedPicks.map((entry) => entry.teamNumber)), [savedPicks]);
 
@@ -487,6 +518,7 @@ export default function ScoutSheetTemplate() {
     const sessionEntries = sessionShortlists.current.get(boardKey);
     setShortlist({ key: boardKey, entries: sessionEntries ?? (boardKey ? readShortlist(storage, boardKey) : NO_PICKS) });
     setEditingPick(null);
+    setRosterQuery('');
     setExportError(null);
     setSessionOnly(!storage || sessionEntries != null);
   }, [boardKey]);
@@ -519,12 +551,28 @@ export default function ScoutSheetTemplate() {
       }
       const targetScope = shortlistKey(boardYear, code);
       if (inFlight.current?.scope === targetScope || (automatic && inFlight.current)) return;
+      const showSavedRoster = () => {
+        const saved = readOfflineScout(boardYear, code);
+        if (!saved) return false;
+        setRosterBoard({ season: boardYear, code, name: saved.name, registration: saved.registration });
+        setReadingSavedRoster(true);
+        setNotice({ kind: 'partial', title: 'Showing saved roster', detail: 'Scores aren’t included. You can still edit your local picks and notes.' });
+        return true;
+      };
       if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
         if (!automatic) {
           setLoading(false);
+          const existingScoreBoard = loadedScope.current === targetScope;
+          if (!existingScoreBoard) {
+            setData(null);
+            setRosterBoard(null);
+            setReadingSavedRoster(false);
+            setRefreshScope(null);
+            if (showSavedRoster()) return;
+          }
           setNotice({
             kind: 'error', title: 'You are offline',
-            detail: 'Reconnect to check for new qualification results.',
+            detail: existingScoreBoard ? 'Showing previously loaded results. Reconnect to refresh.' : 'Reconnect, or open the exact event you saved offline.',
           });
         }
         return;
@@ -533,10 +581,13 @@ export default function ScoutSheetTemplate() {
       inFlight.current = { request, scope: targetScope };
       lastAttempt.current = Date.now();
       const sameBoard = loadedScope.current === targetScope;
+      // A pre-match shortlist remains the same board as live scores arrive.
       setLoading(true);
       setNotice(null);
       if (activeScope.current !== targetScope) {
         activeScope.current = targetScope;
+        setRosterBoard(null);
+        setReadingSavedRoster(false);
         setRefreshScope(null);
         setCheckedAt(null);
         setPostedAt(null);
@@ -548,7 +599,16 @@ export default function ScoutSheetTemplate() {
         setPicked(new Set());
       }
       try {
-        const outcome = await inspectScoutAvailability(code, boardYear);
+        let rosterRequest: Promise<EventRegistration | null> = Promise.resolve(null);
+        const outcome = await inspectScoutAvailability(code, boardYear, (name) => {
+          if (request !== requestRef.current) return;
+          rosterRequest = getEventRoster(code, boardYear).catch(() => null);
+          void rosterRequest.then((registration) => {
+            if (request !== requestRef.current || !registration || registration.status === 'unavailable') return;
+            setReadingSavedRoster(false);
+            setRosterBoard({ season: boardYear, code, name, registration });
+          });
+        });
         if (request !== requestRef.current) return;
         if (outcome.window !== undefined) {
           setRefreshScope((previous) => previous?.code === code && previous.season === boardYear &&
@@ -557,11 +617,18 @@ export default function ScoutSheetTemplate() {
             ? previous : { code, season: boardYear, window: outcome.window ?? null });
         }
         if (outcome.notice) {
+          if (outcome.name && !sameBoard) {
+            const registration = await rosterRequest;
+            if (request !== requestRef.current) return;
+            if ((!registration || registration.status === 'unavailable') && showSavedRoster()) return;
+          }
           if (sameBoard) {
             setFailures((count) => count + 1);
             setNotice({ kind: 'error', title: 'Could not verify the latest results', detail: 'Showing the last loaded board. Try refreshing.' });
           } else {
-            if (outcome.notice.kind !== 'unknown-event') {
+            if (outcome.notice.kind === 'error') {
+              setFailures((count) => count + 1);
+            } else if (outcome.notice.kind !== 'unknown-event') {
               setFailures(0);
               setCheckedAt(Date.now());
             }
@@ -569,7 +636,7 @@ export default function ScoutSheetTemplate() {
           }
           return;
         }
-        const ev = await getEventData(code, boardYear);
+        const ev = await getScoutEventData(code, boardYear, outcome.metadata, rosterRequest);
         if (request !== requestRef.current) return;
         const qualified = new Map<string, MatchInfo>();
         for (const match of ev?.matches ?? []) {
@@ -615,6 +682,7 @@ export default function ScoutSheetTemplate() {
       } catch (err) {
         if (request !== requestRef.current) return;
         console.error('scoutsheet:', err);
+        if (!sameBoard && showSavedRoster()) return;
         setFailures((count) => count + 1);
         setNotice({
           kind: 'error', title: sameBoard ? 'Could not refresh the board' : 'Could not load qualification data',
@@ -632,6 +700,8 @@ export default function ScoutSheetTemplate() {
     requestRef.current += 1;
     inFlight.current = null;
     activeScope.current = '';
+    setRosterBoard(null);
+    setReadingSavedRoster(false);
     setRefreshScope(null);
     setCheckedAt(null);
     setPostedAt(null);
@@ -660,6 +730,7 @@ export default function ScoutSheetTemplate() {
     if (inbound.year !== year) {
       setEvents([]);
       setAllTeams([]);
+      setTeamLookupLoading(false);
     }
     setYear(inbound.year);
     setEventCode(inbound.code);
@@ -800,7 +871,10 @@ export default function ScoutSheetTemplate() {
   const [openSim, setOpenSim] = useState<number | null>(null);
   const simFieldProps = (idx: number) => ({
     open: openSim === idx,
-    onOpenChange: (o: boolean) => setOpenSim((prev) => (o ? idx : prev === idx ? null : prev)),
+    onOpenChange: (o: boolean) => {
+      if (o && !data) setTeamLookupYear(year);
+      setOpenSim((prev) => (o ? idx : prev === idx ? null : prev));
+    },
   });
 
   // Simulate against the event field when a board is built; otherwise fall back to
@@ -825,6 +899,20 @@ export default function ScoutSheetTemplate() {
     simPool.forEach((r) => m.set(r.teamNumber, r));
     return m;
   }, [simPool]);
+
+  const rosterNames = useMemo(() => new Map(
+    (rosterBoard?.registration.teams ?? []).map((team) => [team.number, team.name]),
+  ), [rosterBoard]);
+  const teamName = (number: number) => rosterNames.get(number) ?? teamByNum.get(number)?.teamName;
+
+  const unscoredTeams = useMemo(() => {
+    const scored = new Set(data?.teams.map((row) => row.teamNumber));
+    return (rosterBoard?.registration.teams ?? []).filter((team) => !scored.has(team.number) && team.number !== yourNo);
+  }, [data, rosterBoard, yourNo]);
+  const filteredRoster = useMemo(() => {
+    const q = rosterQuery.trim().toLowerCase();
+    return unscoredTeams.filter((team) => !q || String(team.number).includes(q) || team.name.toLowerCase().includes(q));
+  }, [unscoredTeams, rosterQuery]);
 
   const sim = useMemo(() => {
     // Two-team OPR sums slightly under-read real scores (no fouls conceded, playoff alliances play
@@ -907,16 +995,19 @@ export default function ScoutSheetTemplate() {
     setSugOpen(false);
     setEvents([]);
     setAllTeams([]);
+    setTeamLookupLoading(false);
+    setEventLookupYear(null);
+    setTeamLookupYear(null);
   };
 
   const exportPicks = (kind: 'csv' | 'print') => {
-    if (!data || !savedPicks.length) return;
+    if (!boardScope || !savedPicks.length) return;
     setExportError(null);
     const rows = savedPicks.map((pick) => ({
       ...pick,
-      teamName: teamByNum.get(pick.teamNumber)?.teamName,
+      teamName: teamName(pick.teamNumber),
     }));
-    const scope = { season: data.season, eventCode: data.code };
+    const scope = { season: boardScope.season, eventCode: boardScope.code };
     try {
       if (kind === 'csv' ? downloadShortlist(rows, scope) : openShortlistPrint(rows, scope)) return;
       setExportError(kind === 'print'
@@ -929,7 +1020,7 @@ export default function ScoutSheetTemplate() {
     }
   };
 
-  const shortlistPanel = data ? (
+  const shortlistPanel = boardScope ? (
     <View style={styles.shortlistPanel}>
       <SectionHeader title="Alliance shortlist" count={savedPicks.length || undefined} />
       <View style={[styles.shortlistBox, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
@@ -959,7 +1050,7 @@ export default function ScoutSheetTemplate() {
           <View key={teamNumber} style={[styles.shortlistEntry, { borderColor: t.c.hairline }]}>
             <View style={styles.shortlistItem}>
               <Text style={[styles.shortlistTeam, { color: t.c.text }]} numberOfLines={1}>
-                {index + 1}. {teamNumber} · {teamByNum.get(teamNumber)?.teamName ?? `Team ${teamNumber}`}
+                {index + 1}. {teamNumber} · {teamName(teamNumber) ?? `Team ${teamNumber}`}
               </Text>
               <Pressable accessibilityRole="button" accessibilityLabel={`Edit note for team ${teamNumber}`}
                 accessibilityState={{ expanded: editingPick === teamNumber }}
@@ -989,6 +1080,7 @@ export default function ScoutSheetTemplate() {
               })}
               <Pressable accessibilityRole="checkbox" accessibilityLabel={`Mark team ${teamNumber} unavailable`}
                 accessibilityState={{ checked: Boolean(unavailable) }}
+                aria-checked={Boolean(unavailable)}
                 onPress={() => changeShortlist(setShortlistAvailability(savedPicks, teamNumber, !unavailable))}
                 style={styles.shortlistAction}>
                 <Feather name={unavailable ? 'minus-circle' : 'check-circle'} size={14} color={t.c.textMuted} />
@@ -1015,6 +1107,60 @@ export default function ScoutSheetTemplate() {
           </View>
         ))}
       </View>
+    </View>
+  ) : null;
+
+  const rosterPanel = rosterBoard && (unscoredTeams.length > 0 || !data) ? (
+    <View style={styles.rosterPanel}>
+      <SectionHeader title={data ? 'Registered teams without results' : 'Registered teams'}
+        count={unscoredTeams.length || undefined} />
+      <Text style={[t.font.caption, styles.rosterCopy, { color: t.c.textMuted }]}>
+        {rosterBoard.registration.status === 'partial' ? 'Showing the part of the FIRST roster available now. ' : ''}
+        {data ? 'Event OPR and partner fit appear after these teams have scored qualifications.'
+          : 'Save teams and take pit notes now. Event OPR and partner fit appear after scores are posted.'}
+      </Text>
+      {unscoredTeams.length >= 8 && (
+        <TextInput accessibilityLabel="Find a registered team" value={rosterQuery} onChangeText={setRosterQuery}
+          placeholder="Find a registered team" placeholderTextColor={t.c.textFaint}
+          style={[styles.rosterSearch, { color: t.c.text, backgroundColor: t.c.field, borderColor: t.c.border }]} />
+      )}
+      {!!unscoredTeams.length && (
+        <TableShell>
+          <TableHead>
+            <HeadCell label="Team" flex={1} />
+            <HeadCell label="OPR" width={oprWidth} align="right" />
+            <HeadCell label="Fit" width={fitWidth} align="right" />
+            <HeadCell label="" width={44} />
+          </TableHead>
+          {filteredRoster.length === 0 ? <TableEmpty icon="search" text="No registered teams match." />
+            : filteredRoster.map((team, index) => {
+              const saved = savedNumbers.has(team.number);
+              const disabled = !saved && savedPicks.length >= SHORTLIST_LIMIT;
+              return (
+                <TableRow key={team.number} first={index === 0} last={index === filteredRoster.length - 1} style={styles.rosterRow}>
+                  <CellView flex={1}>
+                    <View style={styles.rosterIdentity}>
+                      <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{team.number}</Text>
+                      <Text style={[t.font.caption, { color: t.c.textMuted }]} numberOfLines={2}>{team.name}</Text>
+                    </View>
+                  </CellView>
+                  <Cell align="right" width={oprWidth} tone="muted">—</Cell>
+                  <Cell align="right" width={fitWidth} tone="muted">—</Cell>
+                  <CellView width={44} style={styles.rosterActionCell}>
+                    <Pressable accessibilityRole="button"
+                      accessibilityLabel={`${saved ? 'Remove' : 'Save'} team ${team.number} ${saved ? 'from' : 'to'} shortlist`}
+                      accessibilityState={{ disabled }} disabled={disabled} onPress={() => toggleShortlist(team.number)}
+                      style={styles.rosterSave}>
+                      <Feather name={saved ? 'check' : 'bookmark'} size={16} color={disabled ? t.c.textFaint : t.c.accentText} />
+                    </Pressable>
+                  </CellView>
+                </TableRow>
+              );
+            })}
+        </TableShell>
+      )}
+      {rosterBoard.registration.status === 'empty' &&
+        <Text style={[t.font.small, { color: t.c.textMuted }]}>FIRST has not published registered teams for this event.</Text>}
     </View>
   ) : null;
 
@@ -1074,7 +1220,7 @@ export default function ScoutSheetTemplate() {
             </View>
           </View>
         ) : simPool.length === 0 ? (
-          <Text style={[styles.simHint, { color: t.c.textFaint }]}>Loading teams…</Text>
+          <Text style={[styles.simHint, { color: t.c.textFaint }]}>{teamLookupLoading ? 'Loading teams…' : 'Choose a team to begin.'}</Text>
         ) : (
           <Text style={[styles.simHint, { color: t.c.textFaint }]}>
             Enter at least one team per alliance to see score estimates
@@ -1308,6 +1454,7 @@ export default function ScoutSheetTemplate() {
                 onChangeText={(v) => {
                   setEventQuery(v);
                   setEventCode(v.trim().toUpperCase());
+                  if (v.trim().length >= 2) setEventLookupYear(year);
                   setSugOpen(true);
                 }}
                 onFocus={() => setSugOpen(true)}
@@ -1366,6 +1513,7 @@ export default function ScoutSheetTemplate() {
                 value={yourTeam}
                 onChangeText={(v) => {
                   setYourTeam(v);
+                  if (v.trim() && !data && !rosterBoard && !loading && !normalizeScoutEventCode(eventCode)) setTeamLookupYear(year);
                   setTeamSugOpen(true);
                 }}
                 onFocus={() => setTeamSugOpen(true)}
@@ -1411,8 +1559,8 @@ export default function ScoutSheetTemplate() {
               { backgroundColor: pressed ? t.c.surfaceHover : t.c.surface, borderColor: t.c.borderStrong, opacity: loading ? 0.65 : 1 },
             ]}
           >
-            <Feather name={loading ? 'loader' : data ? 'refresh-cw' : 'clipboard'} size={14} color={t.c.accentText} />
-            <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : data ? 'Refresh board' : 'Build board'}</Text>
+            <Feather name={loading ? 'loader' : boardScope ? 'refresh-cw' : 'clipboard'} size={14} color={t.c.accentText} />
+            <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : boardScope ? 'Refresh board' : 'Open event'}</Text>
           </Pressable>
         </View>
         {refreshScope && Platform.OS === 'web' && (
@@ -1440,6 +1588,10 @@ export default function ScoutSheetTemplate() {
             )}
           </View>
         )}
+        {rosterBoard && (
+          <OfflineScoutControls year={rosterBoard.season} code={rosterBoard.code} name={rosterBoard.name}
+            registration={rosterBoard.registration} readingSaved={readingSavedRoster} online={presence.online} />
+        )}
         {notice && (
           <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>
             <Text style={[t.font.bodyStrong, { color: notice.kind === 'error' ? t.c.danger : t.c.text }]}>{notice.title}</Text>
@@ -1451,7 +1603,11 @@ export default function ScoutSheetTemplate() {
       <View style={[styles.split, twoCol && styles.splitRow]}>
         <View style={styles.mainCol}>
           {!data ? (
-            loading || !notice ? <View accessibilityLiveRegion="polite" style={styles.placeholder}>
+            rosterBoard ? <>
+              <Text accessibilityRole="header" style={[t.font.h3, styles.eventLine, { color: t.c.text }]}>{rosterBoard.name}</Text>
+              {shortlistPanel}
+              {rosterPanel}
+            </> : loading || !notice ? <View accessibilityLiveRegion="polite" style={styles.placeholder}>
               <Feather name="clipboard" size={15} color={t.c.textFaint} />
               <Text style={[t.font.small, { color: t.c.textMuted }]}>
                 {loading ? 'Loading the event board…' : 'Choose an event to see its teams and build a shortlist.'}
@@ -1463,7 +1619,7 @@ export default function ScoutSheetTemplate() {
 
               <MetaRow
                 items={[
-                  { icon: 'users', label: 'Teams in field', value: data.teams.length },
+                  { icon: 'users', label: 'Teams with scores', value: data.teams.length },
                   { icon: 'grid', label: 'Scored qualifiers', value: data.qualCount },
                   { icon: 'check-square', label: 'Shortlisted', value: savedPicks.length },
                   ...(you
@@ -1474,7 +1630,7 @@ export default function ScoutSheetTemplate() {
                         { icon: 'flag' as const, label: 'Your Endgame', value: you.endgame, decimals: 1 },
                       ]
                     : yourNo
-                      ? [{ icon: 'target' as const, label: `Team ${yourNo}`, value: 'not in field' }]
+                      ? [{ icon: 'target' as const, label: `Team ${yourNo}`, value: rosterNames.has(yourNo) ? 'awaiting scores' : 'no scored qualifications' }]
                       : []),
                 ]}
               />
@@ -1586,7 +1742,7 @@ export default function ScoutSheetTemplate() {
               <Text style={[styles.tableHint, { color: t.c.textFaint }]}>
                 Select a row to try a team in the simulator. Use the bookmark to save it or the eye icon to hide it.
               </Text>
-
+              {rosterPanel}
             </>
           )}
 
@@ -1790,6 +1946,13 @@ const styles = StyleSheet.create({
   boardNotice: { gap: 3 },
 
   shortlistPanel: { marginBottom: 12 },
+  rosterPanel: { marginBottom: 12 },
+  rosterCopy: { marginBottom: 8 },
+  rosterSearch: { borderRadius: 8, borderWidth: 1, minHeight: 38, paddingHorizontal: 10, marginBottom: 8 },
+  rosterRow: { minHeight: 48 },
+  rosterIdentity: { flex: 1, minWidth: 0, paddingVertical: 4 },
+  rosterActionCell: { paddingHorizontal: 0 },
+  rosterSave: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
   shortlistHint: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 17 },
   shortlistEntry: { borderTopWidth: 1, paddingHorizontal: 12 },

@@ -33,8 +33,8 @@ import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { getEventsBasic } from '@/api/basic-event-service';
 import { ApiClient } from '@/api/utils/api-client';
 import {
-    dayKey, eventLocationKey, eventLocations, normalizeEventList, normalizeSearch, searchableEvent,
-    type EventListEntry,
+    createEventCalendar, dayKey, eventLocationKey, eventLocations, normalizeEventList, normalizeSearch, searchableEvent, matchesEventDateScope,
+    type EventDateScope, type EventListEntry,
 } from './event-list-filters';
 
 const ITEMS_PER_PAGE = 24;
@@ -50,12 +50,14 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 // the existing compact data used by Premier and Championships.
 const eventsCache = new Map<string, { data: EventListEntry[]; timestamp: number }>();
 const ALL_STATUSES = ['upcoming', 'ongoing', 'completed'] as const;
-type EventStatus = (typeof ALL_STATUSES)[number];
+const DATE_SHORTCUTS: ReadonlyArray<{ value: EventDateScope; label: string }> = [
+    { value: 'all', label: 'Any date' }, { value: 'today', label: 'Today' }, { value: 'weekend', label: 'This weekend' },
+];
 const initialEventView = {
     selectedYear: DEFAULT_SEASON as SupportedYear,
     searchQuery: '', page: 0,
     eventSort: 'date' as 'name' | 'status' | 'date', eventSortAsc: false,
-    selectedMonth: 'All', statusFilters: [...ALL_STATUSES], country: '', region: '',
+    selectedMonth: 'All', statusFilters: [...ALL_STATUSES], country: '', region: '', dateScope: 'all' as EventDateScope,
 };
 type EventLoad = { year: SupportedYear; events: EventListEntry[]; timestamp: number } | null;
 const shortDateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
@@ -127,7 +129,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     // State
     const [view, setView, viewReady] = useTabViewState(`event-list:${pageTitle}`, initialEventView,
         (stored, fallback) => restoreEventView(stored, fallback, SUPPORTED_YEARS, MONTHS));
-    const { selectedYear, searchQuery, page, eventSort, eventSortAsc, selectedMonth, statusFilters, country, region } = view;
+    const { selectedYear, searchQuery, page, eventSort, eventSortAsc, selectedMonth, statusFilters, country, region, dateScope } = view;
     const changeView = (patch: Partial<typeof initialEventView>) => setView((previous) => ({ ...previous, ...patch }));
     const [loaded, setLoaded] = useState<EventLoad>(null);
     const requestId = useRef(0);
@@ -188,35 +190,16 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedYear]);
 
-    const seasonEvents = useMemo(() => {
-        const now = new Date();
-        const localKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const currentDayByZone = new Map<string, string>();
-        const getEventStatus = (event: EventListEntry): EventStatus => {
-            let start = dayKey(event.rawDate);
-            if (!start) {
-                const fallback = new Date(event.date);
-                if (!Number.isFinite(fallback.getTime())) return 'upcoming';
-                start = `${fallback.getFullYear()}-${String(fallback.getMonth() + 1).padStart(2, '0')}-${String(fallback.getDate()).padStart(2, '0')}`;
-            }
+    const [calendarNow, setCalendarNow] = useState(() => new Date());
+    useEffect(() => {
+        if (!locationFilters || dateScope === 'all') return;
+        setCalendarNow(new Date());
+        const timer = setInterval(() => setCalendarNow(new Date()), 60_000);
+        return () => clearInterval(timer);
+    }, [locationFilters, dateScope]);
 
-            const zone = event.timezone;
-            if (zone && !currentDayByZone.has(zone)) {
-                try {
-                    const parts = new Intl.DateTimeFormat('en-US', {
-                        timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
-                    }).formatToParts(now);
-                    const part = (type: string) => parts.find((value) => value.type === type)?.value;
-                    currentDayByZone.set(zone, `${part('year')}-${part('month')}-${part('day')}`);
-                } catch {
-                    currentDayByZone.set(zone, localKey);
-                }
-            }
-            const today = (zone && currentDayByZone.get(zone)) || localKey;
-            const end = dayKey(event.dateEnd) || start;
-            if (today < start) return 'upcoming';
-            return today <= end ? 'ongoing' : 'completed';
-        };
+    const seasonEvents = useMemo(() => {
+        const calendarFor = createEventCalendar(dateScope === 'all' ? new Date() : calendarNow);
 
         return events.filter((event) => {
             if (pageTitle === 'Premier') {
@@ -226,8 +209,11 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                 return event.eventCode.startsWith('FRC') || event.name.toLowerCase().includes('championship') || event.type?.toLowerCase() === 'championship';
             }
             return true;
-        }).map((event) => ({ ...event, search: searchableEvent(event), status: getEventStatus(event) }));
-    }, [events, pageTitle]);
+        }).map((event) => {
+            const calendar = calendarFor(event);
+            return { ...event, search: searchableEvent(event), status: calendar.status, calendar };
+        });
+    }, [events, pageTitle, calendarNow, dateScope]);
 
     const countries = useMemo(() => eventLocations(events, 'country'), [events]);
     const regions = useMemo(() => eventLocations(
@@ -240,15 +226,16 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
             const rawMonth = dayKey(event.rawDate).slice(5, 7);
             return tokens.every((token) => event.search.includes(token)) &&
                 statusFilters.includes(event.status) &&
+                matchesEventDateScope(event.calendar, dateScope) &&
                 (monthIndex === 0 || (rawMonth ? Number(rawMonth) === monthIndex : event.date.includes(selectedMonth))) &&
                 (!country || eventLocationKey(event.country) === country) &&
                 (!region || eventLocationKey(event.region) === region);
         });
-    }, [seasonEvents, searchQuery, statusFilters, selectedMonth, country, region]);
+    }, [seasonEvents, searchQuery, statusFilters, selectedMonth, country, region, dateScope]);
 
-    const hasFilters = !!(searchQuery || country || region || selectedMonth !== 'All' || statusFilters.length !== ALL_STATUSES.length);
+    const hasFilters = !!(searchQuery || country || region || selectedMonth !== 'All' || dateScope !== 'all' || statusFilters.length !== ALL_STATUSES.length);
     const clearFilters = () => {
-        changeView({ searchQuery: '', country: '', region: '', statusFilters: [...ALL_STATUSES], selectedMonth: 'All', page: 0 });
+        changeView({ searchQuery: '', country: '', region: '', statusFilters: [...ALL_STATUSES], selectedMonth: 'All', dateScope: 'all', page: 0 });
         setStatusDropdownVisible(false);
         setMonthDropdownVisible(false);
     };
@@ -307,8 +294,25 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                     requestId.current += 1;
                     setLoading(true);
                     setError(null);
-                    changeView({ selectedYear: year, country: '', region: '', page: 0 });
+                    changeView({ selectedYear: year, country: '', region: '', dateScope: 'all', page: 0 });
                 }} />
+
+                {locationFilters && selectedYear === DEFAULT_SEASON && (
+                    <View role="group" accessibilityLabel="Quick event dates" style={styles.dateShortcuts}>
+                        {DATE_SHORTCUTS.map(({ value, label }) => {
+                            const active = value === dateScope;
+                            return <Pressable key={value} accessibilityRole="button"
+                                accessibilityState={{ selected: active }} aria-pressed={active}
+                                onPress={() => changeView({ dateScope: value, page: 0 })}
+                                style={({ pressed }) => [styles.dateShortcut, {
+                                    backgroundColor: active || pressed ? t.c.bgSubtle : 'transparent',
+                                    borderColor: active ? t.c.border : 'transparent',
+                                }]}>
+                                <Text style={[tableStyles.actionBtnText, { color: active ? t.c.text : t.c.textMuted }]}>{label}</Text>
+                            </Pressable>;
+                        })}
+                    </View>
+                )}
 
                 {(
                     <TableShell
@@ -481,6 +485,8 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
 };
 
 const styles = StyleSheet.create({
+    dateShortcuts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 8 },
+    dateShortcut: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
     container: { flex: 1 },
     scrollView: { flex: 1 },
     scrollContent: { paddingBottom: 24},
