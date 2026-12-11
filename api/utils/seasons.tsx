@@ -5,13 +5,13 @@ import { SupportedYear } from './types';
  *
  * The values MUST match the filenames in `app/dashboards/` exactly, because
  * GitHub Pages (and any case-sensitive host) will 404 on a mismatched case.
- * Previously this map was copy-pasted in ~5 places and they had drifted
- * (2020/2021 were swapped in one, `inShow` vs `inshow` in others).
+ * Use the year actually rendered by each page. The historical 2020/2021
+ * slugs are retained so already shared dashboard links keep working.
  */
 export const SEASON_ROUTE: Record<SupportedYear, string> = {
   2019: 'rise',
-  2020: 'forward',
-  2021: 'gameChangers',
+  2020: 'gameChangers',
+  2021: 'forward',
   2022: 'energize',
   2023: 'inshow',
   2024: 'intothedeep',
