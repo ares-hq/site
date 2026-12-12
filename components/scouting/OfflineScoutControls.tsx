@@ -5,13 +5,13 @@ import { Link, type Href } from 'expo-router';
 import { useTheme } from '@/components/shared/theme';
 import type { EventRegistration } from '@/api/event-registration-roster';
 import {
-  canSaveOfflineScout, normalizeOfflineSchedule, readOfflineScout, removeOfflineScout,
+  canSaveOfflineScout, readOfflineScout, removeOfflineScout, type OfflineScheduleRow,
   scoutOfflineHref, storeOfflineScout,
 } from './offlineScout';
 
 type Props = {
   year: number; code: string; name: string; registration: EventRegistration;
-  readingSaved?: boolean; online: boolean;
+  readingSaved?: boolean; online: boolean; publishedSchedule: OfflineScheduleRow[] | null;
 };
 
 export function OfflineScoutControls(props: Props) {
@@ -19,7 +19,7 @@ export function OfflineScoutControls(props: Props) {
   return <OfflineScoutActions key={props.year + ':' + props.code} {...props} />;
 }
 
-function OfflineScoutActions({ year, code, name, registration, readingSaved = false, online }: Props) {
+function OfflineScoutActions({ year, code, name, registration, readingSaved = false, online, publishedSchedule }: Props) {
   const t = useTheme();
   const [saved, setSaved] = useState(() => readOfflineScout(year, code));
   const [busy, setBusy] = useState(false);
@@ -34,11 +34,7 @@ function OfflineScoutActions({ year, code, name, registration, readingSaved = fa
     setBusy(true);
     setNotice('');
     try {
-      // On-demand. Schedule publication is independent of roster publication.
-      const schedule = await fetch(`https://api.ares-bot.com/functions/v1/first/${year}/schedule/${encodeURIComponent(code)}/qual/hybrid`, {
-        headers: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ? { apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY } : undefined,
-        signal: AbortSignal.timeout(7_000),
-      }).then(async (response) => response.ok ? normalizeOfflineSchedule((await response.json())?.schedule) : null).catch(() => null);
+      const schedule = publishedSchedule ?? snapshot?.schedule ?? null;
       const stored = await storeOfflineScout({ year, code, name, registration, schedule, savedAt: Date.now() });
       setSaved(stored);
       setNotice('Saved on this device. Bookmark the saved event to open it offline.');

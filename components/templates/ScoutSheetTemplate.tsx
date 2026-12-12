@@ -1,3 +1,5 @@
+import { PublishedMatchSchedule } from '@/components/scouting/PublishedMatchSchedule';
+import { offlineScheduleRows, readPublishedSchedule, type PublishedMatch } from '@/components/scouting/publishedSchedule';
 import { OfflineScoutControls } from '@/components/scouting/OfflineScoutControls';
 import { readOfflineScout } from '@/components/scouting/offlineScout';
 import { fitEvidence, seasonAdjustedFit, type FitRates } from '@/components/scouting/fit-prior';
@@ -166,7 +168,7 @@ function isActiveScoutEvent(window: RefreshWindow, now: number) {
   return today >= window.start && today <= window.end;
 }
 
-async function inspectScoutAvailability(code: string, season: SupportedYear, onVerified: (name: string) => void): Promise<
+async function inspectScoutAvailability(code: string, season: SupportedYear, onVerified: (name: string) => void, onSchedule: (rows: PublishedMatch[], timezone: string | null) => void): Promise<
   { name: string; metadata: FeedRecord; posted: Map<string, PostedScore>; window: RefreshWindow | null; notice?: undefined } |
   { name?: string; posted?: undefined; window?: RefreshWindow | null; notice: BoardNotice }
 > {
@@ -182,7 +184,10 @@ async function inspectScoutAvailability(code: string, season: SupportedYear, onV
   const window = officialRefreshWindow(event);
   const name = typeof event.name === 'string' && event.name.trim() ? event.name : code;
   onVerified(name);
-  const schedule = qualificationRows((await scheduleRequest)?.record?.schedule);
+  const scheduleRaw = (await scheduleRequest)?.record?.schedule;
+  const pairings = readPublishedSchedule(scheduleRaw, 'qual');
+  if (pairings !== null) onSchedule(pairings, window?.timezone ?? null);
+  const schedule = qualificationRows(scheduleRaw);
   const scheduled = schedule ? new Set(schedule.map((row) => row.matchNumber)).size : 0;
   const scheduledScores = schedule ? scoredQualifierNumbers(schedule) : new Map<string, PostedScore>();
   if (scheduledScores.size) return { name, posted: scheduledScores, window, metadata: event };
@@ -412,6 +417,7 @@ export default function ScoutSheetTemplate() {
   const [yourTeam, setYourTeam] = useState('');
   const [teamSugOpen, setTeamSugOpen] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
+  const [publishedSchedule, setPublishedSchedule] = useState<{ rows: PublishedMatch[]; timezone: string | null } | null>(null);
   const [rosterBoard, setRosterBoard] = useState<RosterBoard | null>(null);
   const [readingSavedRoster, setReadingSavedRoster] = useState(false);
   const [rosterQuery, setRosterQuery] = useState('');
@@ -587,6 +593,7 @@ export default function ScoutSheetTemplate() {
       if (activeScope.current !== targetScope) {
         activeScope.current = targetScope;
         setRosterBoard(null);
+        setPublishedSchedule(null);
         setReadingSavedRoster(false);
         setRefreshScope(null);
         setCheckedAt(null);
@@ -608,6 +615,8 @@ export default function ScoutSheetTemplate() {
             setReadingSavedRoster(false);
             setRosterBoard({ season: boardYear, code, name, registration });
           });
+        }, (rows, timezone) => {
+          if (request === requestRef.current) setPublishedSchedule({ rows, timezone });
         });
         if (request !== requestRef.current) return;
         if (outcome.window !== undefined) {
@@ -701,6 +710,7 @@ export default function ScoutSheetTemplate() {
     inFlight.current = null;
     activeScope.current = '';
     setRosterBoard(null);
+    setPublishedSchedule(null);
     setReadingSavedRoster(false);
     setRefreshScope(null);
     setCheckedAt(null);
@@ -1588,9 +1598,14 @@ export default function ScoutSheetTemplate() {
             )}
           </View>
         )}
+        {!!publishedSchedule?.rows.length && !readingSavedRoster && (
+          <PublishedMatchSchedule key={activeScope.current} title="Qualification schedule" rows={publishedSchedule.rows}
+            timezone={publishedSchedule.timezone} suggestedTeam={/^\d+$/.test(yourTeam.trim()) ? Number(yourTeam) : null}
+            stale={!presence.online} />
+        )}
         {rosterBoard && (
           <OfflineScoutControls year={rosterBoard.season} code={rosterBoard.code} name={rosterBoard.name}
-            registration={rosterBoard.registration} readingSaved={readingSavedRoster} online={presence.online} />
+            registration={rosterBoard.registration} publishedSchedule={offlineScheduleRows(publishedSchedule?.rows ?? null)} readingSaved={readingSavedRoster} online={presence.online} />
         )}
         {notice && (
           <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>

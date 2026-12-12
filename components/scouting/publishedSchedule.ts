@@ -1,0 +1,59 @@
+import { isPostedEventResult } from '../../api/event-results-state';
+import type { OfflineScheduleRow } from './offlineScout';
+
+type Row = Record<string, unknown>;
+const object = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+export type PublishedMatch = {
+  key: string; number: number; series: number; label: string;
+  time: string | null; red: number[]; blue: number[];
+  score: { red: number; blue: number; postedAt: string } | null;
+};
+
+export function readPublishedSchedule(value: unknown, kind: 'qual' | 'playoff'): PublishedMatch[] | null {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const matches = new Map<string, PublishedMatch>();
+  const ambiguous = new Set<string>();
+  for (const row of value) {
+    if (!object(row) || !positive(row.matchNumber) || typeof row.tournamentLevel !== 'string') continue;
+    const level = row.tournamentLevel.trim().toUpperCase();
+    if (kind === 'qual' ? level !== 'QUALIFICATION' : !['PLAYOFF', 'SEMIFINAL', 'QUARTERFINAL', 'FINAL', 'FINALS'].includes(level)) continue;
+    const series = kind === 'playoff' && positive(row.series) ? row.series : 0;
+    const key = `${level}:${series}:${row.matchNumber}`;
+    const old = matches.get(key);
+    const stations = new Map<string, number>();
+    for (const team of Array.isArray(row.teams) ? row.teams : []) {
+      if (object(team) && positive(team.teamNumber) && typeof team.station === 'string' && /^(red|blue)[1-3]$/i.test(team.station)) {
+        stations.set(team.station.toLowerCase(), team.teamNumber);
+      }
+    }
+    const alliance = (color: string) => [...new Set([1,2,3].flatMap((pos) => {
+      const team = stations.get(color + pos);
+      return team === undefined ? [] : [team];
+    }))];
+    let score = isPostedEventResult(row) ? {
+      red: row.scoreRedFinal as number, blue: row.scoreBlueFinal as number, postedAt: row.postResultTime as string,
+    } : null;
+    if (old?.score && score && (old.score.red !== score.red || old.score.blue !== score.blue)) ambiguous.add(key);
+    score = ambiguous.has(key) ? null : score ?? old?.score ?? null;
+    const red = alliance('red'), blue = alliance('blue');
+    matches.set(key, {
+      key, series, number: row.matchNumber,
+      label: kind === 'qual' ? `Qual ${row.matchNumber}` :
+        (typeof row.description === 'string' && row.description.trim() ? row.description.trim().slice(0, 100) : `Playoff ${row.matchNumber}`),
+      time: typeof row.startTime === 'string' && row.startTime.length <= 40 ? row.startTime : old?.time ?? null,
+      red: red.length ? red : old?.red ?? [], blue: blue.length ? blue : old?.blue ?? [], score,
+    });
+  }
+  if (value.length && !matches.size) return null;
+  return [...matches.values()].sort((a, b) => a.number - b.number || a.series - b.series || a.key.localeCompare(b.key));
+}
+
+/** Persist only planned times and teams, never results. */
+export function offlineScheduleRows(matches: PublishedMatch[] | null): OfflineScheduleRow[] | null {
+  if (!matches || matches.length > 350) return null;
+  return matches.map(({ number, time, red, blue }) => ({
+    number, time: time && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(time) ? time.slice(0, 16) : null, red, blue,
+  }));
+}

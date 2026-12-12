@@ -1,3 +1,4 @@
+import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
 import { withUnrankedRegistrations } from '@/api/registration-rankings';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
 import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
@@ -463,7 +464,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
       {phase !== 'upcoming' && activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
 
-      <CollapsibleSection title="Match Results" count={eventInfo.matches.length} storageKey="event-matches">
+      <CollapsibleSection title="Matches" count={eventInfo.matches.length || undefined} storageKey="event-matches">
         {activeEventCode && (
           <View style={styles.sectionActions}>
             <EventAction
@@ -483,6 +484,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         )}
         {activeEventCode && eventData?.kind === 'event' && <EventNextUp key={`${seasonYear}:${activeEventCode}`}
           code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
+        {activeEventCode && eventData?.kind === 'event' && phase !== 'past' && (
+          <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule} />
+        )}
         {resultStatus === 'posted'
           ? <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
           : <TableShell><TableEmpty icon="clock" text={resultStatus === 'awaiting'
