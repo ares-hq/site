@@ -605,6 +605,7 @@ export default function ScoutSheetTemplate() {
         setData(null);
         setPicked(new Set());
       }
+      let hasLivePairings = false;
       try {
         let rosterRequest: Promise<EventRegistration | null> = Promise.resolve(null);
         const outcome = await inspectScoutAvailability(code, boardYear, (name) => {
@@ -616,7 +617,9 @@ export default function ScoutSheetTemplate() {
             setRosterBoard({ season: boardYear, code, name, registration });
           });
         }, (rows, timezone) => {
-          if (request === requestRef.current) setPublishedSchedule({ rows, timezone });
+          if (request !== requestRef.current) return;
+          hasLivePairings = rows.length > 0;
+          setPublishedSchedule({ rows, timezone });
         });
         if (request !== requestRef.current) return;
         if (outcome.window !== undefined) {
@@ -629,7 +632,7 @@ export default function ScoutSheetTemplate() {
           if (outcome.name && !sameBoard) {
             const registration = await rosterRequest;
             if (request !== requestRef.current) return;
-            if ((!registration || registration.status === 'unavailable') && showSavedRoster()) return;
+            if (!hasLivePairings && (!registration || registration.status === 'unavailable') && showSavedRoster()) return;
           }
           if (sameBoard) {
             setFailures((count) => count + 1);
@@ -691,9 +694,12 @@ export default function ScoutSheetTemplate() {
       } catch (err) {
         if (request !== requestRef.current) return;
         console.error('scoutsheet:', err);
-        if (!sameBoard && showSavedRoster()) return;
+        if (!sameBoard && !hasLivePairings && showSavedRoster()) return;
         setFailures((count) => count + 1);
-        setNotice({
+        setNotice(hasLivePairings ? {
+          kind: 'partial', title: 'Rankings data is still catching up',
+          detail: 'See the qualification schedule for posted scores. Rankings need the detailed match feed.',
+        } : {
           kind: 'error', title: sameBoard ? 'Could not refresh the board' : 'Could not load qualification data',
           detail: sameBoard ? 'Showing the last loaded board. Try refreshing.' : 'The official match feed did not return usable results. Try again.',
         });
