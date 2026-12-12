@@ -8,6 +8,9 @@ import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import MatchScoreBreakdown from './MatchScoreBreakdown';
+import type { Stage } from './event-match-list';
+import type { PublishedMatch } from '@/components/scouting/publishedSchedule';
+import { formatScheduleTime } from '@/components/scouting/match-watch/nextUpModel';
 
 const RED = { light: '#DC2626', dark: '#F87171' };
 const BLUE = { light: '#2563EB', dark: '#60A5FA' };
@@ -67,10 +70,6 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
 
   const redScore = match.redAlliance.totalPoints ?? 0;
   const blueScore = match.blueAlliance.totalPoints ?? 0;
-  const redWin = redScore > blueScore;
-  const blueWin = blueScore > redScore;
-  const tie = redScore === blueScore;
-
   const redC = t.isDark ? RED.dark : RED.light;
   const blueC = t.isDark ? BLUE.dark : BLUE.light;
 
@@ -79,39 +78,10 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
     setOpen(!open);
   };
 
-  const pills = (a: MatchInfo['redAlliance'], side: 'red' | 'blue') =>
-    [a.team_1, a.team_2].filter(Boolean).map((tm) => (
-      <TeamPill
-        key={tm!.teamNumber}
-        teamNumber={tm!.teamNumber}
-        side={side}
-        highlight={highlightTeam != null && tm!.teamNumber === highlightTeam}
-        onPress={onTeam ? () => onTeam(tm!.teamNumber) : undefined}
-      />
-    ));
-
-  const idBlock = (
-    <View style={styles.idRow}>
-      <Text style={[styles.code, { color: t.c.text }]} numberOfLines={1}>{match.matchNumber}</Text>
-      <View style={[styles.badge, { borderColor: t.c.border }]}>
-        <Text style={[styles.badgeText, { color: t.c.textFaint }]}>
-          {match.matchType === 'PLAYOFF' ? 'Playoff' : 'Qual'}
-        </Text>
-      </View>
-    </View>
-  );
-
-  const scoreBlock = (
-    <View style={styles.scoreCol}>
-      <Text style={[styles.score, { color: tie || redWin ? (redWin ? redC : t.c.text) : t.c.textFaint, fontWeight: redWin ? '800' : '600' }]}>
-        {redScore}
-      </Text>
-      <Text style={[styles.sep, { color: t.c.textFaint }]}>–</Text>
-      <Text style={[styles.score, { color: tie || blueWin ? (blueWin ? blueC : t.c.text) : t.c.textFaint, fontWeight: blueWin ? '800' : '600' }]}>
-        {blueScore}
-      </Text>
-    </View>
-  );
+  const teamNumbers = (alliance: MatchInfo['redAlliance']) =>
+    [alliance.team_1?.teamNumber, alliance.team_2?.teamNumber].filter((n): n is number => n != null);
+  const idBlock = <MatchId code={String(match.matchNumber)} stage={match.matchType} />;
+  const scoreBlock = <MatchScore red={redScore} blue={blueScore} />;
 
   const chevron = (
     <Feather
@@ -135,31 +105,9 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
           Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
         ]}
       >
-        {stack ? (
-          <View style={{ flex: 1, gap: 9 }}>
-            <View style={styles.stackTop}>
-              {idBlock}
-              {scoreBlock}
-              {chevron}
-            </View>
-            <View style={styles.allianceStacked}>
-              <View style={[styles.sideTag, { backgroundColor: redC }]}><Text style={styles.sideTagText}>R</Text></View>
-              <View style={styles.pillWrap}>{pills(match.redAlliance, 'red')}</View>
-            </View>
-            <View style={styles.allianceStacked}>
-              <View style={[styles.sideTag, { backgroundColor: blueC }]}><Text style={styles.sideTagText}>B</Text></View>
-              <View style={styles.pillWrap}>{pills(match.blueAlliance, 'blue')}</View>
-            </View>
-          </View>
-        ) : (
-          <>
-            <View style={styles.idColWide}>{idBlock}</View>
-            <View style={[styles.pillWrap, styles.redSide]}>{pills(match.redAlliance, 'red')}</View>
-            {scoreBlock}
-            <View style={[styles.pillWrap, styles.blueSide]}>{pills(match.blueAlliance, 'blue')}</View>
-            <View style={{ marginLeft: 4 }}>{chevron}</View>
-          </>
-        )}
+        <MatchRowLayout stack={stack} id={idBlock} score={scoreBlock} trailing={chevron}
+          red={teamNumbers(match.redAlliance)} blue={teamNumbers(match.blueAlliance)}
+          highlightTeam={highlightTeam} onTeam={onTeam} />
       </Pressable>
 
       {open && (
@@ -188,6 +136,90 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
   );
 }
 
+function MatchId({ code, stage }: { code: string; stage: string }) {
+  const t = useTheme();
+  return <View style={styles.idRow}>
+    <Text style={[styles.code, { color: t.c.text }]} numberOfLines={1}>{code}</Text>
+    <View style={[styles.badge, { borderColor: t.c.border }]}>
+      <Text style={[styles.badgeText, { color: t.c.textFaint }]}>
+        {stage === 'PRACTICE' ? 'Practice' : stage === 'PLAYOFF' ? 'Playoff' : 'Qual'}
+      </Text>
+    </View>
+  </View>;
+}
+
+function MatchScore({ red, blue }: { red: number; blue: number }) {
+  const t = useTheme();
+  const tie = red === blue;
+  const redC = t.isDark ? RED.dark : RED.light;
+  const blueC = t.isDark ? BLUE.dark : BLUE.light;
+  return <View style={styles.scoreCol}>
+    <Text style={[styles.score, { color: red > blue ? redC : tie ? t.c.text : t.c.textFaint, fontWeight: red > blue ? '800' : '600' }]}>{red}</Text>
+    <Text style={[styles.sep, { color: t.c.textFaint }]}>–</Text>
+    <Text style={[styles.score, { color: blue > red ? blueC : tie ? t.c.text : t.c.textFaint, fontWeight: blue > red ? '800' : '600' }]}>{blue}</Text>
+  </View>;
+}
+
+function MatchRowLayout({ stack, id, score, trailing, red, blue, highlightTeam, onTeam }: {
+  stack: boolean; id: React.ReactNode; score: React.ReactNode; trailing: React.ReactNode;
+  red: number[]; blue: number[]; highlightTeam?: number; onTeam?: (n: number) => void;
+}) {
+  const t = useTheme();
+  const redC = t.isDark ? RED.dark : RED.light;
+  const blueC = t.isDark ? BLUE.dark : BLUE.light;
+  const pills = (teams: number[], side: 'red' | 'blue') => teams.map((number) =>
+    <TeamPill key={number} teamNumber={number} side={side} highlight={highlightTeam === number}
+      onPress={onTeam ? () => onTeam(number) : undefined} />
+  );
+  return stack ? (
+    <View style={{ flex: 1, gap: 9 }}>
+      <View style={styles.stackTop}>{id}{score}{trailing}</View>
+      <View style={styles.allianceStacked}>
+        <View style={[styles.sideTag, { backgroundColor: redC }]}><Text style={styles.sideTagText}>R</Text></View>
+        <View style={styles.pillWrap}>{pills(red, 'red')}</View>
+      </View>
+      <View style={styles.allianceStacked}>
+        <View style={[styles.sideTag, { backgroundColor: blueC }]}><Text style={styles.sideTagText}>B</Text></View>
+        <View style={styles.pillWrap}>{pills(blue, 'blue')}</View>
+      </View>
+    </View>
+  ) : (
+    <>
+      <View style={styles.idColWide}>{id}</View>
+      <View style={[styles.pillWrap, styles.redSide]}>{pills(red, 'red')}</View>
+      {score}
+      <View style={[styles.pillWrap, styles.blueSide]}>{pills(blue, 'blue')}</View>
+      <View style={{ marginLeft: 4 }}>{trailing}</View>
+    </>
+  );
+}
+
+/** Practice and unscored rows use the same layout, but have no breakdown toggle. */
+export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam, onTeam }: {
+  match: PublishedMatch; stage: Stage; timezone: string | null; last?: boolean;
+  highlightTeam?: number; onTeam?: (n: number) => void;
+}) {
+  const t = useTheme();
+  const { width } = useWindowDimensions();
+  const code = stage === 'PRACTICE' ? `Pr-${match.number}` : match.resultKey ??
+    (stage === 'QUALIFICATION' ? `Q-${match.number}` : `P-${match.series || 'F'}-${match.number}`);
+  const when = match.timeLabel ?? (match.time && formatScheduleTime(match.time, timezone));
+  const compactTime = when?.match(/\b\d{1,2}:\d{2}\s*[AP]M\b/i)?.[0] ?? undefined;
+  const status = when ? (match.timeKind === 'actual' ? 'Started at' : 'Scheduled at') : 'Time not posted';
+  const score = match.score ? <MatchScore red={match.score.red} blue={match.score.blue} /> :
+    <View style={styles.scheduleCol}>
+      <Text accessibilityLabel={when ? `${status} ${when}` : status}
+        style={[styles.scheduleText, { color: t.c.textMuted }]}>
+        {status}{compactTime ? ' ' + compactTime : ''}
+      </Text>
+    </View>;
+  return <View style={[styles.row, !last && { borderBottomWidth: 1, borderBottomColor: t.c.border }]}>
+    <MatchRowLayout stack={width < 640} id={<MatchId code={code} stage={stage} />} score={score}
+      trailing={<View style={styles.chevronSpace} />} red={match.red} blue={match.blue}
+      highlightTeam={highlightTeam} onTeam={onTeam} />
+  </View>;
+}
+
 const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
@@ -209,6 +241,9 @@ const styles = StyleSheet.create({
   sideTag: { width: 18, height: 18, borderRadius: 5, alignItems: 'center', justifyContent: 'center' },
   sideTagText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   scoreCol: { width: 108, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 9 },
+  scheduleCol: { width: 108, alignItems: 'center' },
+  scheduleText: { textAlign: 'center', fontSize: 11, lineHeight: 14 },
+  chevronSpace: { width: 16 },
   score: { fontSize: 18, fontVariant: ['tabular-nums'] },
   sep: { fontSize: 13 },
   breakdown: { borderTopWidth: 1, paddingHorizontal: 14, paddingVertical: 12 },
