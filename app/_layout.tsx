@@ -251,8 +251,20 @@ function InnerLayout() {
       {drawerOpen && (
         <Modal visible transparent animationType="none" accessibilityLabel="Site navigation" onRequestClose={dismissDrawer}>
           <View style={styles.drawerOverlay}>
-            <View aria-hidden importantForAccessibility="no" onStartShouldSetResponder={() => true}
-              onResponderRelease={dismissDrawer} style={styles.backdrop} />
+            {Platform.OS === 'web' ? (
+              // Keep the backdrop mounted until the browser's click. Removing it
+              // on touch release can retarget that tap to the page underneath.
+              <button type="button" tabIndex={-1} aria-hidden="true" data-testid="mobile-sidebar-backdrop"
+                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', padding: 0, border: 0,
+                  appearance: 'none', touchAction: 'none', backgroundColor: 'rgba(0, 0, 0, 0.38)' }}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  dismissDrawer();
+                }} />
+            ) : (
+              <View aria-hidden importantForAccessibility="no" onStartShouldSetResponder={() => true}
+                onResponderRelease={dismissDrawer} style={styles.backdrop} />
+            )}
             <View style={[styles.drawer, { backgroundColor: theme.sidebarBackground }]}>
               <View style={[styles.drawerHeader, { borderBottomColor: theme.sidebarBorder }]}>
                 <Text style={[styles.drawerTitle, { color: theme.iconFill }]}>Navigation</Text>
