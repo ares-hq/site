@@ -19,7 +19,7 @@ export default function Root({ children }: PropsWithChildren) {
         <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
         <meta
           name="viewport"
-          content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"
+          content="width=device-width, initial-scale=1"
         />
 
         <title>{TITLE}</title>
@@ -56,10 +56,58 @@ export default function Root({ children }: PropsWithChildren) {
 }
 
 const baseStyles = `
+/* Match React Native Web’s text stack for the document, including during
+   boot and for plain HTML controls that do not use React Native Text. */
 :root { color-scheme: light dark; }
 * { -webkit-tap-highlight-color: transparent; }
-html { scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+html { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; scroll-behavior: smooth; text-rendering: optimizeLegibility; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 body { overscroll-behavior-y: none; }
+button, input, select, textarea { font-family: inherit; }
+/* Home sizes against its content pane, not the viewport (the sidebar can
+   change that width). Apply breakpoints on the first paint, before hydration. */
+#ares-home-width { container: ares-home / inline-size; }
+#ares-home-stage, #ares-home-body { padding-inline: 16px; }
+#ares-home-title { font-size: 43px; line-height: 47px; }
+#ares-home-note { display: none; }
+@container ares-home (min-width: 540px) {
+  #ares-home-stage, #ares-home-body { padding-inline: 23px; }
+}
+@container ares-home (min-width: 640px) {
+  #ares-home-title { font-size: 55px; line-height: 60px; }
+  #ares-home-workflows { flex-direction: row; gap: 22px; }
+  #ares-home-workflows > a { flex: 1 1 0%; }
+}
+@container ares-home (min-width: 830px) {
+  #ares-home-stage { min-height: 420px; margin-top: 12px; padding: 49px 30px; justify-content: center; }
+  #ares-home-body { padding-inline: 30px; }
+  #ares-home-intro { width: 48%; max-width: 590px; }
+  #ares-home-art { height: auto; left: 0; opacity: 1; }
+  #ares-home-note { display: flex; }
+  #ares-home-lower { flex-direction: row; align-items: flex-start; gap: 40px; }
+  #ares-home-rankings { flex: 1.65 1 0%; min-width: 0; width: auto; }
+  #ares-home-about { flex: 1 1 0%; min-width: 0; margin-top: 32px; }
+  #ares-home-field { flex-direction: row; align-items: center; justify-content: space-between; padding-inline: 24px; }
+}
+@container ares-home (min-width: 1030px) {
+  #ares-home-title { font-size: 66px; line-height: 68px; }
+}
+/* A keyboard stop gets one edge marker. Text fields clicked or tapped keep
+   just their caret and normal border, even when the browser marks them focus-visible. */
+a[href]:focus-visible, button:focus-visible, select:focus-visible,
+ [role="button"]:focus-visible, [role="link"]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 -2px currentColor;
+}
+input:focus, textarea:focus { outline: none; }
+html[data-keyboard-nav] input:focus-visible, html[data-keyboard-nav] textarea:focus-visible {
+  box-shadow: inset 0 -1px currentColor;
+}
+@media (forced-colors: active) {
+  a[href]:focus-visible, button:focus-visible, input:focus-visible,
+  select:focus-visible, textarea:focus-visible, [role="button"]:focus-visible, [role="link"]:focus-visible {
+    border-bottom: 2px solid Highlight;
+  }
+}
 ::selection { background: rgba(59, 130, 246, 0.25); }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

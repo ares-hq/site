@@ -5,6 +5,28 @@ const getHeaders = () => ({
   apikey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!,
 });
 
+// Qualification details power the event summary and the on-demand field
+// heat map. Share the same public response briefly without caching failures.
+const qualReads = new Map<string, { startedAt: number; result: Promise<any> }>();
+function readQualificationScores(season: SupportedYear, eventCode: string) {
+  const code = eventCode.toUpperCase();
+  const key = `${season}:${code}`;
+  const now = Date.now();
+  const previous = qualReads.get(key);
+  if (previous && now - previous.startedAt < 30_000) return previous.result;
+  if (qualReads.size >= 24) qualReads.delete(qualReads.keys().next().value ?? '');
+  const url = `https://api.ares-bot.com/functions/v1/first/${season}/scores/${code}/qual`;
+  const result = fetchWithRetry(url, getHeaders()).then((raw) => {
+    if (!raw || !Array.isArray(raw.matchScores)) throw new Error('Invalid qualification score response');
+    return raw;
+  }).catch((error: unknown) => {
+    if (qualReads.get(key)?.result === result) qualReads.delete(key);
+    throw error;
+  });
+  qualReads.set(key, { startedAt: now, result });
+  return result;
+}
+
 export class ApiClient {
   async fetchEvents(season: SupportedYear, eventCode?: string, teamNumber?: number) {
     const params = new URLSearchParams();
@@ -34,8 +56,7 @@ export class ApiClient {
   }
 
   async fetchQualScores(season: SupportedYear, eventCode: string) {
-    const url = `https://api.ares-bot.com/functions/v1/first/${season}/scores/${eventCode}/qual`;
-    return fetchWithRetry(url, getHeaders()).catch(err => {
+    return readQualificationScores(season, eventCode).catch(err => {
       console.error(`Qual scores fetch failed for ${eventCode}:`, err);
       return { matchScores: [] };
     });
@@ -55,11 +76,26 @@ export class ApiClient {
   }
 
   async fetchTeams(season: SupportedYear, eventCode: string) {
-    const url = `https://api.ares-bot.com/functions/v1/first/${season}/teams?eventCode=${eventCode}`;
-    return fetchWithRetry(url, getHeaders()).catch(err => {
-      console.error(`Playoff scores fetch failed for ${eventCode}:`, err);
-      return { teams: [] };
-    });
+    const params = new URLSearchParams({ eventCode });
+    const url = `https://api.ares-bot.com/functions/v1/first/${season}/teams?${params}`;
+    return fetchWithRetry(url, getHeaders()).catch(() => ({ teams: [] }));
+  }
+
+  /** Preserve transport failure separately from a valid empty FIRST roster. */
+  async fetchEventRosterPage(season: SupportedYear, eventCode: string, page?: number) {
+    const params = new URLSearchParams({ eventCode });
+    if (page !== undefined) params.set('page', String(page));
+    const url = `https://api.ares-bot.com/functions/v1/first/${season}/teams?${params}`;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 4500);
+    try {
+      const response = await fetch(url, { headers: getHeaders(), signal: controller.signal });
+      return response.ok ? await response.json() : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   async fetchMatchScores(season: SupportedYear, eventCode: string, tournamentLevel: "qual" | "playoff" | "practice", matchNumber?: number) {
@@ -94,6 +130,7 @@ export class ApiClient {
       return { matchScores: transformedMatches };
     }
     
+    if (tournamentLevel === 'qual' && matchNumber === undefined) return readQualificationScores(season, eventCode);
     let url = `https://api.ares-bot.com/functions/v1/first/${season}/scores/${eventCode}/${tournamentLevel}`;
     if (matchNumber !== undefined) {
       const paramName = tournamentLevel === "playoff" ? "matchSeries" : "matchNumber";

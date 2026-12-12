@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>FTC field viewer · ARES</title>
+  <link rel="stylesheet" href="./field.css?v=20261206.11">
+  <script type="module" src="./field.js?v=20261206.11"></script>
+</head>
+<body>
+  <main class="viewer">
+    <header class="top">
+      <div>
+        <h1 id="scene-title">FTC field viewer</h1>
+        <p id="scene-subtitle">Simplified layout</p>
+      </div>
+      <label class="season-picker">
+        <span class="sr-only">FTC season</span>
+        <select id="season-select" aria-label="FTC season" disabled>
+          <option value="2026">2026–27 · BioBuzz</option>
+          <option value="2025">2025–26 · Decode</option>
+          <option value="2024">2024–25 · Into the Deep</option>
+          <option value="2023">2023–24 · Centerstage</option>
+          <option value="2022">2022–23 · Power Play</option>
+          <option value="2021">2021–22 · Freight Frenzy</option>
+          <option value="2020">2020–21 · Ultimate Goal</option>
+          <option value="2019">2019–20 · Skystone</option>
+        </select>
+      </label>
+    </header>
+    <div class="stage">
+      <canvas id="field" tabindex="0" role="img" aria-label="FTC field schematic" aria-describedby="help">
+        This browser cannot display the 3D canvas. Use the field guide below.
+      </canvas>
+      <div class="camera-controls" aria-label="Field camera controls" role="group">
+        <button type="button" data-zoom="in" class="icon" aria-label="Zoom in" disabled>+</button>
+        <button type="button" data-zoom="out" class="icon" aria-label="Zoom out" disabled>−</button>
+        <button type="button" id="reset" aria-label="Reset camera" disabled>Reset</button>
+      </div>
+      <div id="field-state" class="field-state">
+        <p id="viewer-status" role="status">If the field does not appear, reload the page or use the field guide.</p>
+        <button id="retry-field" type="button" hidden>Retry</button>
+        <a id="reload-field" href="">Reload viewer</a>
+      </div>
+    </div>
+    <div class="details">
+      <p id="help">Drag to orbit. Pinch, use the zoom buttons<span class="standalone-wheel">, or scroll while focused</span>. Keyboard: arrow keys, +/−, or Home to reset.</p>
+      <p id="scope"><span class="scope-copy">Field reference only, not a replay. </span><a id="guide-link" href="https://ftc-resources.firstinspires.org/ftc/archive" target="_blank" rel="noopener noreferrer">FIRST field guide</a></p>
+      <section id="heat-evidence" class="match-evidence heat-evidence" aria-label="Event scoring activity" hidden>
+        <ul id="heat-evidence-legend" class="heat-evidence-legend" aria-label="Scoring phase colors" hidden></ul>
+        <p id="heat-evidence-summary" role="status"></p>
+      </section>
+      <section id="match-evidence" class="match-evidence" aria-label="Match field evidence" hidden>
+        <label id="overlay-switch" class="overlay-switch" hidden><input id="show-match-data" type="checkbox" checked> Show scoring evidence</label>
+        <p id="match-evidence-summary" role="status"></p>
+        <details id="match-annotations" hidden>
+          <summary class="marker-key-toggle">
+            <svg class="marker-key-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+            Field marker key
+          </summary>
+          <ul id="match-markers"></ul>
+        </details>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

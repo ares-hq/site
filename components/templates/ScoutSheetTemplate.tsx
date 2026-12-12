@@ -1,7 +1,16 @@
+import { EventPracticeSchedule } from '@/components/scouting/EventPracticeSchedule';
+import { PublishedMatchSchedule } from '@/components/scouting/PublishedMatchSchedule';
+import { offlineScheduleRows, readPublishedSchedule, type PublishedMatch } from '@/components/scouting/publishedSchedule';
+import { OfflineScoutControls } from '@/components/scouting/OfflineScoutControls';
+import { readOfflineScout } from '@/components/scouting/offlineScout';
+import { fitEvidence, seasonAdjustedFit, type FitRates } from '@/components/scouting/fit-prior';
+import { useIsFocused } from '@react-navigation/native';
+import { isPostedEventResult } from '@/api/event-results-state';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getEventsBasic } from '@/api/basic-event-service';
-import { getAllTeams } from '@/api/dashboardInfo';
-import { getEventData } from '@/api/event-service';
+import { getAllTeams, getAverageOPRs } from '@/api/dashboardInfo';
+import { getEventRoster, getScoutEventData } from '@/api/event-service';
+import type { EventRegistration } from '@/api/event-registration-roster';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { BasicEventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { usePageTitleContext } from '@/app/_layout';
@@ -17,14 +26,23 @@ import {
   TableShell,
 } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
-import { PageHeader, SectionHeader } from '@/components/shared/ui';
+import {
+  moveShortlistEntry, readShortlist, saveShortlist, setShortlistAvailability,
+  shortlistKey, SHORTLIST_LIMIT, SHORTLIST_NOTE_LIMIT,
+  type ShortlistEntry, type ShortlistStorage,
+} from '@/components/scouting/shortlist';
+import { downloadShortlist, openShortlistPrint } from '@/components/scouting/shortlist-browser';
+import { Card, PageHeader, SectionHeader } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
+import { useLocalSearchParams } from 'expo-router';
+import { normalizeScoutEventCode, parseScoutSheetParams } from './scoutSheetParams';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Platform,
   Pressable,
   ScrollView,
+  AppState,
   StyleSheet,
   Text,
   TextInput,
@@ -40,19 +58,174 @@ type TeamRow = {
   tele: number;
   endgame: number;
   played: number;
+  partners?: number;
   wins: number;
   form: boolean[]; // most recent first
 };
 
 type Loaded = {
+  season: SupportedYear;
+  code: string;
   eventName: string;
   qualCount: number;
+  qualifiers: MatchInfo[];
   teams: TeamRow[];
   /** mean penalty points an alliance is handed per match — added back into predicted scores */
   avgPenalty: number;
 };
 
+type RosterBoard = {
+  season: SupportedYear;
+  code: string;
+  name: string;
+  registration: EventRegistration;
+};
+
+type BoardNotice = {
+  kind: 'error' | 'unknown-event' | 'scheduled' | 'no-schedule' | 'partial';
+  title: string;
+  detail: string;
+};
+
+const FIRST_MIRROR = 'https://api.ares-bot.com/functions/v1/first';
+type FeedRecord = Record<string, unknown>;
+function isFeedRecord(value: unknown): value is FeedRecord {
+  return value != null && typeof value === 'object' && !Array.isArray(value);
+}
+
+async function scoutFeed(season: SupportedYear, path: string) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 10_000);
+  try {
+    const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+    const response = await fetch(`${FIRST_MIRROR}/${season}/${path}`, {
+      signal: controller.signal, headers: key ? { apikey: key } : undefined,
+    });
+    if (response.status === 404) return { missing: true, record: null };
+    if (!response.ok) throw new Error(`FTC feed returned ${response.status}`);
+    const record: unknown = await response.json();
+    if (!isFeedRecord(record)) throw new Error('FTC feed shape is invalid');
+    return { missing: false, record };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function qualificationRows(value: unknown) {
+  if (!Array.isArray(value)) return null;
+  return value.filter((row): row is FeedRecord =>
+    isFeedRecord(row) && typeof row.tournamentLevel === 'string' &&
+    row.tournamentLevel.trim().toUpperCase() === 'QUALIFICATION' &&
+    typeof row.matchNumber === 'number' && Number.isSafeInteger(row.matchNumber) && row.matchNumber > 0);
+}
+
+type PostedScore = { red: number; blue: number; postedAt: string };
+function scoredQualifierNumbers(rows: FeedRecord[]) {
+  const posted = new Map<string, PostedScore>();
+  const conflicts = new Set<string>();
+  for (const row of rows) {
+    // A scheduled 0–0 is not official evidence without its posting clock.
+    if (!isPostedEventResult(row)) continue;
+    const red = row.scoreRedFinal as number, blue = row.scoreBlueFinal as number;
+    const key = 'Q-' + row.matchNumber;
+    if (conflicts.has(key)) continue;
+    const known = posted.get(key);
+    if (known && (known.red !== red || known.blue !== blue)) {
+      posted.delete(key);
+      conflicts.add(key);
+      continue;
+    }
+    const postedAt = row.postResultTime as string;
+    if (!known || postedAt > known.postedAt) posted.set(key, { red, blue, postedAt });
+  }
+  return posted;
+}
+
+type RefreshWindow = { start: string; end: string; timezone: string };
+type RefreshScope = { code: string; season: SupportedYear; window: RefreshWindow | null };
+function officialRefreshWindow(event: FeedRecord): RefreshWindow | null {
+  const day = (value: unknown) => {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}(?:$|T)/.test(value)) return null;
+    const date = value.slice(0, 10);
+    const utc = new Date(`${date}T00:00:00Z`);
+    return Number.isFinite(utc.getTime()) && utc.toISOString().slice(0, 10) === date ? date : null;
+  };
+  const start = day(event.dateStart), end = day(event.dateEnd);
+  const timezone = typeof event.timezone === 'string' ? event.timezone.trim() : '';
+  if (!timezone || !start || !end || end < start) return null;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+    return { start, end, timezone };
+  } catch {
+    return null;
+  }
+}
+
+function isActiveScoutEvent(window: RefreshWindow, now: number) {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: window.timezone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date(now));
+  const today = ['year', 'month', 'day'].map((type) => parts.find((part) => part.type === type)?.value).join('-');
+  return today >= window.start && today <= window.end;
+}
+
+async function inspectScoutAvailability(code: string, season: SupportedYear, onVerified: (name: string) => void, onSchedule: (rows: PublishedMatch[], timezone: string | null) => void): Promise<
+  { name: string; metadata: FeedRecord; posted: Map<string, PostedScore>; window: RefreshWindow | null; notice?: undefined } |
+  { name?: string; posted?: undefined; window?: RefreshWindow | null; notice: BoardNotice }
+> {
+  const scheduleRequest = scoutFeed(season, `schedule/${encodeURIComponent(code)}/qual/hybrid`).catch(() => null);
+  const eventFeed = await scoutFeed(season, `events?eventCode=${encodeURIComponent(code)}`);
+  const events = eventFeed.record?.events;
+  if (!eventFeed.missing && !Array.isArray(events)) throw new Error('FTC event feed did not include an events list');
+  const event = Array.isArray(events) ? events.find((row: unknown) =>
+    isFeedRecord(row) && typeof row.code === 'string' && row.code.toUpperCase() === code) : undefined;
+  if (!isFeedRecord(event)) {
+    return { notice: { kind: 'unknown-event', title: 'Event not found', detail: `FIRST has no event with code ${code} in the ${season} season. Check the code or choose another season.` } };
+  }
+  const window = officialRefreshWindow(event);
+  const name = typeof event.name === 'string' && event.name.trim() ? event.name : code;
+  onVerified(name);
+  const scheduleRaw = (await scheduleRequest)?.record?.schedule;
+  const pairings = readPublishedSchedule(scheduleRaw, 'qual');
+  if (pairings !== null) onSchedule(pairings, window?.timezone ?? null);
+  const schedule = qualificationRows(scheduleRaw);
+  const scheduled = schedule ? new Set(schedule.map((row) => row.matchNumber)).size : 0;
+  const scheduledScores = schedule ? scoredQualifierNumbers(schedule) : new Map<string, PostedScore>();
+  if (scheduledScores.size) return { name, posted: scheduledScores, window, metadata: event };
+
+  // Some historical/remote records have scores but the hybrid schedule isn't
+  // exposed. Check the official match results before calling a board empty.
+  const resultFeed = await scoutFeed(season, `matches/${encodeURIComponent(code)}`).catch(() => null);
+  const results = qualificationRows(resultFeed?.record?.matches);
+  const posted = results ? scoredQualifierNumbers(results) : new Map<string, PostedScore>();
+  if (posted.size) return { name, posted, window, metadata: event };
+  if (schedule === null && results === null) return { name, window, notice: {
+    kind: 'error', title: 'Could not check qualification scores',
+    detail: `${name} · The official score feed did not respond. Try refreshing.`,
+  } };
+
+  if (scheduled) {
+    return { name, window, notice: {
+      kind: 'scheduled', title: 'Qualification schedule published',
+      detail: `${name} · ${scheduled} scheduled qualification ${scheduled === 1 ? 'match' : 'matches'}. No final qualification scores have been posted yet.`,
+    } };
+  }
+  return { name, window, notice: {
+    kind: 'no-schedule', title: 'Waiting for qualification scores',
+    detail: `${name} · No final qualification scores are posted.${schedule === null ? ' The qualification schedule feed is unavailable.' : ' The qualification schedule has not been published.'}`,
+  } };
+}
+
 const AUTO_REFRESH_MS = 60_000;
+const NO_PICKS: ShortlistEntry[] = [];
+
+function getShortlistStorage(): ShortlistStorage | null {
+  try {
+    return Platform.OS === 'web' && typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
 
 type TeamInfoLite = {
   teamNumber: number;
@@ -85,14 +258,16 @@ function buildRows(matches: MatchInfo[]): TeamRow[] {
   const oprTele = phase('tele');
   const oprEnd = phase('endgame');
 
-  const acc = new Map<number, { name: string; played: number; wins: number; form: boolean[] }>();
+  const acc = new Map<number, { name: string; played: number; wins: number; form: boolean[]; partners: Set<number> }>();
   // qual is date-ascending from the API; iterate reversed for "most recent first" form
   for (const m of [...qual].reverse()) {
     for (const a of alliances(m)) {
       for (const team of [a.team_1, a.team_2]) {
         if (!team?.teamNumber) continue;
-        const cur = acc.get(team.teamNumber) ?? { name: team.teamName || `Team ${team.teamNumber}`, played: 0, wins: 0, form: [] };
+        const cur = acc.get(team.teamNumber) ?? { name: team.teamName || `Team ${team.teamNumber}`, played: 0, wins: 0, form: [], partners: new Set<number>() };
         cur.played += 1;
+        const partner = [a.team_1, a.team_2].find((entry) => entry?.teamNumber && entry.teamNumber !== team.teamNumber);
+        if (partner) cur.partners.add(partner.teamNumber);
         if (a.win) cur.wins += 1;
         if (cur.form.length < 4) cur.form.push(!!a.win);
         acc.set(team.teamNumber, cur);
@@ -108,6 +283,7 @@ function buildRows(matches: MatchInfo[]): TeamRow[] {
     tele: oprTele.get(teamNumber) ?? 0,
     endgame: oprEnd.get(teamNumber) ?? 0,
     played: v.played,
+    partners: v.partners.size,
     wins: v.wins,
     form: v.form,
   }));
@@ -219,12 +395,21 @@ type SortKey = 'fit' | 'opr';
 
 export default function ScoutSheetTemplate() {
   const t = useTheme();
+  const focused = useIsFocused();
   const { setPageTitleInfo } = usePageTitleContext();
   const { width } = useWindowDimensions();
+  const { eventCode: urlCode, season: urlSeason, team: urlTeam } = useLocalSearchParams();
+  const inbound = useMemo(() => parseScoutSheetParams(urlCode, urlSeason, urlTeam, SUPPORTED_YEARS, DEFAULT_SEASON),
+    [urlCode, urlSeason, urlTeam]);
+  const appliedLink = useRef('');
   const twoCol = width > 980;
   const showATE = width > 1160;
+  const compact = width < 520;
+  const rankWidth = compact ? 24 : 38;
+  const oprWidth = compact ? 44 : 54;
+  const fitWidth = compact ? 35 : 44;
 
-  const [year, setYear] = useState<SupportedYear>(DEFAULT_SEASON);
+  const [year, setYear] = useState<SupportedYear>(inbound.kind === 'valid' ? inbound.year : DEFAULT_SEASON);
   const [eventCode, setEventCode] = useState('');
   const [eventQuery, setEventQuery] = useState('');
   const [events, setEvents] = useState<BasicEventInfo[]>([]);
@@ -233,24 +418,56 @@ export default function ScoutSheetTemplate() {
   const [yourTeam, setYourTeam] = useState('');
   const [teamSugOpen, setTeamSugOpen] = useState(false);
   const [data, setData] = useState<Loaded | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [publishedSchedule, setPublishedSchedule] = useState<{ rows: PublishedMatch[]; timezone: string | null } | null>(null);
+  const [rosterBoard, setRosterBoard] = useState<RosterBoard | null>(null);
+  const [readingSavedRoster, setReadingSavedRoster] = useState(false);
+  const [rosterQuery, setRosterQuery] = useState('');
+  const [eventLookupYear, setEventLookupYear] = useState<SupportedYear | null>(null);
+  const [teamLookupYear, setTeamLookupYear] = useState<SupportedYear | null>(null);
+  const [teamLookupLoading, setTeamLookupLoading] = useState(false);
+  const [loading, setLoading] = useState(inbound.kind === 'valid');
+  const [notice, setNotice] = useState<BoardNotice | null>(null);
+  const [autoRefresh, setAutoRefresh] = useState(false);
+  const [refreshScope, setRefreshScope] = useState<RefreshScope | null>(null);
+  const [presence, setPresence] = useState({ visible: false, online: true });
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [postedAt, setPostedAt] = useState<string | null>(null);
+  const [clock, setClock] = useState<number | null>(null);
+  const [failures, setFailures] = useState(0);
+  const inFlight = useRef<{ request: number; scope: string } | null>(null);
+  const lastAttempt = useRef(0);
   const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
+  const [editingPick, setEditingPick] = useState<number | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [sessionOnly, setSessionOnly] = useState(false);
+  const requestRef = useRef(0);
+  const loadedScope = useRef('');
+  const activeScope = useRef('');
+  const sessionShortlists = useRef(new Map<string, ShortlistEntry[]>());
   const [sortKey, setSortKey] = useState<SortKey>('fit');
   const [sortAsc, setSortAsc] = useState(false);
   const [fitOpen, setFitOpen] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
 
   useEffect(() => setPageTitleInfo({ customSuffix: 'ScoutSheet' }), [setPageTitleInfo]);
 
-  // Load the season's events + teams so the boxes can search by name / number / location.
+  // A deep link needs only its own event. Fetch these season directories only
+  // if someone uses event search or explicitly asks for season-ranked teams.
   useEffect(() => {
+    if (eventLookupYear !== year) return;
     let cancelled = false;
-    getEventsBasic(year, true).then((list) => {
+    void getEventsBasic(year, true).then((list) => {
       if (!cancelled) setEvents(list ?? []);
-    });
-    getAllTeams(year).then((list) => {
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [eventLookupYear, year]);
+
+  useEffect(() => {
+    if (teamLookupYear !== year) return;
+    let cancelled = false;
+    setTeamLookupLoading(true);
+    void getAllTeams(year).then((list) => {
       if (!cancelled) {
         setAllTeams(
           (list ?? []).map((tm: any) => ({
@@ -264,11 +481,11 @@ export default function ScoutSheetTemplate() {
           })),
         );
       }
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setTeamLookupLoading(false);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [year]);
+    return () => { cancelled = true; };
+  }, [teamLookupYear, year]);
 
   const suggestions = useMemo(() => {
     const q = eventQuery.trim().toLowerCase();
@@ -287,62 +504,306 @@ export default function ScoutSheetTemplate() {
   const teamSug = useMemo(() => {
     const q = yourTeam.trim().toLowerCase();
     if (q.length < 1) return [];
-    return allTeams
-      .filter((tm) => String(tm.teamNumber).includes(q) || tm.teamName.toLowerCase().includes(q))
-      .sort((a, b) => a.rank - b.rank)
+    const local = new Map<number, { teamNumber: number; teamName: string }>();
+    for (const team of data?.teams ?? []) local.set(team.teamNumber, team);
+    for (const team of rosterBoard?.registration.teams ?? []) {
+      local.set(team.number, { teamNumber: team.number, teamName: team.name });
+    }
+    const source = data || rosterBoard ? [...local.values()] : [...allTeams].sort((a, b) => a.rank - b.rank);
+    return source.filter((tm) => String(tm.teamNumber).includes(q) || tm.teamName.toLowerCase().includes(q))
+      .sort((a, b) => Number(String(b.teamNumber) === q) - Number(String(a.teamNumber) === q))
       .slice(0, 8);
-  }, [yourTeam, allTeams]);
+  }, [yourTeam, allTeams, data, rosterBoard]);
+
+  const boardScope = data ?? (rosterBoard?.registration.teams.length ? rosterBoard : null);
+  const boardKey = boardScope ? shortlistKey(boardScope.season, boardScope.code) : '';
+  const savedPicks = shortlist.key === boardKey ? shortlist.entries : NO_PICKS;
+  const savedNumbers = useMemo(() => new Set(savedPicks.map((entry) => entry.teamNumber)), [savedPicks]);
+
+  useEffect(() => {
+    const storage = getShortlistStorage();
+    const sessionEntries = sessionShortlists.current.get(boardKey);
+    setShortlist({ key: boardKey, entries: sessionEntries ?? (boardKey ? readShortlist(storage, boardKey) : NO_PICKS) });
+    setEditingPick(null);
+    setRosterQuery('');
+    setExportError(null);
+    setSessionOnly(!storage || sessionEntries != null);
+  }, [boardKey]);
+
+  const changeShortlist = (entries: ShortlistEntry[]) => {
+    if (!boardKey || shortlist.key !== boardKey) return;
+    setShortlist({ key: boardKey, entries });
+    const persisted = saveShortlist(getShortlistStorage(), boardKey, entries);
+    if (persisted) sessionShortlists.current.delete(boardKey);
+    else sessionShortlists.current.set(boardKey, entries);
+    setSessionOnly(!persisted);
+  };
+
+  const toggleShortlist = (teamNumber: number) => {
+    if (savedNumbers.has(teamNumber)) {
+      changeShortlist(savedPicks.filter((p) => p.teamNumber !== teamNumber));
+      if (editingPick === teamNumber) setEditingPick(null);
+    } else if (savedPicks.length < SHORTLIST_LIMIT) {
+      changeShortlist([...savedPicks, { teamNumber, note: '' }]);
+    }
+  };
 
   const run = useCallback(
-    async (overrideCode?: string) => {
-      const code = (overrideCode ?? eventCode).trim().toUpperCase();
+    async (overrideCode?: string, overrideYear?: SupportedYear, automatic = false) => {
+      const code = normalizeScoutEventCode(overrideCode ?? eventCode);
+      const boardYear = overrideYear ?? year;
       if (!code) {
-        setError('Enter an event by code, name or city to build the board.');
+        setNotice({ kind: 'error', title: 'Enter an event code', detail: 'Choose an event from the search results or enter its event code.' });
         return;
       }
-      setLoading(true);
-      setError(null);
-      try {
-        const ev = await getEventData(code, year);
-        const rows = ev?.matches?.length ? buildRows(ev.matches) : [];
-        if (rows.length === 0) {
-          setData(null);
-          setError(`No qualification matches for ${code} yet — check back once the event is underway.`);
-        } else {
-          const quals = ev.matches.filter((m) => m.matchType === 'QUALIFICATION');
-          const pens: number[] = [];
-          quals.forEach((m) => {
-            pens.push(m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0);
-          });
-          const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
-          setData({
-            eventName: ev.name || code,
-            qualCount: quals.length,
-            teams: rows.sort((a, b) => b.opr - a.opr),
-            avgPenalty,
+      const targetScope = shortlistKey(boardYear, code);
+      if (inFlight.current?.scope === targetScope || (automatic && inFlight.current)) return;
+      const showSavedRoster = () => {
+        const saved = readOfflineScout(boardYear, code);
+        if (!saved) return false;
+        setRosterBoard({ season: boardYear, code, name: saved.name, registration: saved.registration });
+        setReadingSavedRoster(true);
+        setNotice({ kind: 'partial', title: 'Showing saved roster', detail: 'Scores aren’t included. You can still edit your local picks and notes.' });
+        return true;
+      };
+      if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        if (!automatic) {
+          setLoading(false);
+          const existingScoreBoard = loadedScope.current === targetScope;
+          if (!existingScoreBoard) {
+            setData(null);
+            setRosterBoard(null);
+            setReadingSavedRoster(false);
+            setRefreshScope(null);
+            if (showSavedRoster()) return;
+          }
+          setNotice({
+            kind: 'error', title: 'You are offline',
+            detail: existingScoreBoard ? 'Showing previously loaded results. Reconnect to refresh.' : 'Reconnect, or open the exact event you saved offline.',
           });
         }
-      } catch (err) {
-        console.error('scoutsheet:', err);
+        return;
+      }
+      const request = ++requestRef.current;
+      inFlight.current = { request, scope: targetScope };
+      lastAttempt.current = Date.now();
+      const sameBoard = loadedScope.current === targetScope;
+      // A pre-match shortlist remains the same board as live scores arrive.
+      setLoading(true);
+      setNotice(null);
+      if (activeScope.current !== targetScope) {
+        activeScope.current = targetScope;
+        setRosterBoard(null);
+        setPublishedSchedule(null);
+        setReadingSavedRoster(false);
+        setRefreshScope(null);
+        setCheckedAt(null);
+        setPostedAt(null);
+        setFailures(0);
+      }
+      if (!sameBoard) {
+        loadedScope.current = '';
         setData(null);
-        setError('Could not load that event. Double-check the code and try again.');
+        setPicked(new Set());
+      }
+      let hasLivePairings = false;
+      try {
+        let rosterRequest: Promise<EventRegistration | null> = Promise.resolve(null);
+        const outcome = await inspectScoutAvailability(code, boardYear, (name) => {
+          if (request !== requestRef.current) return;
+          rosterRequest = getEventRoster(code, boardYear).catch(() => null);
+          void rosterRequest.then((registration) => {
+            if (request !== requestRef.current || !registration || registration.status === 'unavailable') return;
+            setReadingSavedRoster(false);
+            setRosterBoard({ season: boardYear, code, name, registration });
+          });
+        }, (rows, timezone) => {
+          if (request !== requestRef.current) return;
+          hasLivePairings = rows.length > 0;
+          setPublishedSchedule({ rows, timezone });
+        });
+        if (request !== requestRef.current) return;
+        if (outcome.window !== undefined) {
+          setRefreshScope((previous) => previous?.code === code && previous.season === boardYear &&
+              previous.window?.start === outcome.window?.start && previous.window?.end === outcome.window?.end &&
+              previous.window?.timezone === outcome.window?.timezone
+            ? previous : { code, season: boardYear, window: outcome.window ?? null });
+        }
+        if (outcome.notice) {
+          if (outcome.name && !sameBoard) {
+            const registration = await rosterRequest;
+            if (request !== requestRef.current) return;
+            if (!hasLivePairings && (!registration || registration.status === 'unavailable') && showSavedRoster()) return;
+          }
+          if (sameBoard) {
+            setFailures((count) => count + 1);
+            setNotice({ kind: 'error', title: 'Could not verify the latest results', detail: 'Showing the last loaded board. Try refreshing.' });
+          } else {
+            if (outcome.notice.kind === 'error') {
+              setFailures((count) => count + 1);
+            } else if (outcome.notice.kind !== 'unknown-event') {
+              setFailures(0);
+              setCheckedAt(Date.now());
+            }
+            setNotice(outcome.notice);
+          }
+          return;
+        }
+        const ev = await getScoutEventData(code, boardYear, outcome.metadata, rosterRequest);
+        if (request !== requestRef.current) return;
+        const qualified = new Map<string, MatchInfo>();
+        for (const match of ev?.matches ?? []) {
+          const posted = outcome.posted.get(match.matchNumber);
+          if (match.matchType !== 'QUALIFICATION' || !posted) continue;
+          // A stale summary can fill absent scores with zero. Require that its
+          // actual score result agrees with the independent posted scores before
+          // using a roster or phase breakdown to rank these teams.
+          if ((match.redAlliance.team_1 || match.redAlliance.team_2) &&
+              (match.blueAlliance.team_1 || match.blueAlliance.team_2) &&
+              match.redAlliance.totalPoints === posted.red &&
+              match.blueAlliance.totalPoints === posted.blue) {
+            qualified.set(match.matchNumber, match);
+          }
+        }
+        const quals = [...qualified.values()].sort((a, b) => {
+          if (a.date && b.date && a.date !== b.date) return a.date.localeCompare(b.date);
+          return Number(a.matchNumber.slice(2)) - Number(b.matchNumber.slice(2));
+        });
+        const rows = buildRows(quals);
+        if (rows.length === 0) throw new Error('Posted qualifications did not include usable match and roster details');
+        if (quals.length < outcome.posted.size) {
+          setNotice({
+            kind: 'partial', title: 'Some posted matches are not available to rank',
+            detail: `Showing ${quals.length} of ${outcome.posted.size} posted qualification results with available team details.`,
+          });
+        }
+        const pens = quals.flatMap((m) => [m.redAlliance.penalty ?? 0, m.blueAlliance.penalty ?? 0]);
+        const avgPenalty = pens.length ? pens.reduce((a, b) => a + b, 0) / pens.length : 0;
+        loadedScope.current = targetScope;
+        setFailures(0);
+        setCheckedAt(Date.now());
+        setPostedAt(quals.flatMap((match) => outcome.posted.get(match.matchNumber)?.postedAt ?? []).sort().at(-1) ?? null);
+        setData({
+          season: boardYear,
+          code,
+          eventName: outcome.name,
+          qualCount: quals.length,
+          qualifiers: quals,
+          teams: rows.sort((a, b) => b.opr - a.opr),
+          avgPenalty,
+        });
+      } catch (err) {
+        if (request !== requestRef.current) return;
+        console.error('scoutsheet:', err);
+        if (!sameBoard && !hasLivePairings && showSavedRoster()) return;
+        setFailures((count) => count + 1);
+        setNotice(hasLivePairings ? {
+          kind: 'partial', title: 'Rankings data is still catching up',
+          detail: 'See the qualification schedule for posted scores. Rankings need the detailed match feed.',
+        } : {
+          kind: 'error', title: sameBoard ? 'Could not refresh the board' : 'Could not load qualification data',
+          detail: sameBoard ? 'Showing the last loaded board. Try refreshing.' : 'The official match feed did not return usable results. Try again.',
+        });
       } finally {
-        setLoading(false);
+        if (inFlight.current?.request === request) inFlight.current = null;
+        if (request === requestRef.current) setLoading(false);
       }
     },
     [eventCode, year],
   );
 
-  // auto-refresh while a live event is loaded
+  const clearRefreshScope = useCallback(() => {
+    requestRef.current += 1;
+    inFlight.current = null;
+    activeScope.current = '';
+    setRosterBoard(null);
+    setPublishedSchedule(null);
+    setReadingSavedRoster(false);
+    setRefreshScope(null);
+    setCheckedAt(null);
+    setPostedAt(null);
+    setFailures(0);
+  }, []);
+
+  // A copied event link should open the matching board once, even if Expo
+  // supplies the query after hydration. Manual edits stay local after that.
   useEffect(() => {
-    if (timerRef.current) clearInterval(timerRef.current);
-    if (autoRefresh && data) {
-      timerRef.current = setInterval(run, AUTO_REFRESH_MS);
+    if (inbound.kind === 'none') {
+      appliedLink.current = '';
+      return;
     }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
+    const key = inbound.kind === 'valid'
+      ? `${inbound.year}:${inbound.code}:${inbound.teamNumber}` : 'invalid';
+    if (appliedLink.current === key) return;
+    appliedLink.current = key;
+    if (inbound.kind === 'invalid') {
+      clearRefreshScope();
+      loadedScope.current = '';
+      setData(null);
+      setLoading(false);
+      setNotice({ kind: 'error', title: 'That ScoutSheet link is invalid', detail: 'Choose an event and season below to open its board.' });
+      return;
+    }
+    if (inbound.year !== year) {
+      setEvents([]);
+      setAllTeams([]);
+      setTeamLookupLoading(false);
+    }
+    setYear(inbound.year);
+    setEventCode(inbound.code);
+    setEventQuery(inbound.code);
+    setYourTeam(inbound.teamNumber);
+    setSugOpen(false);
+    setTeamSugOpen(false);
+    void run(inbound.code, inbound.year);
+  }, [clearRefreshScope, inbound, run, year]);
+
+  useEffect(() => {
+    const update = () => {
+      setClock(Date.now());
+      setPresence(Platform.OS === 'web' && typeof document !== 'undefined'
+        ? { visible: document.visibilityState === 'visible', online: navigator.onLine !== false }
+        : { visible: AppState.currentState === 'active', online: true });
     };
-  }, [autoRefresh, data, run]);
+    update();
+    if (Platform.OS === 'web' && typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', update);
+      window.addEventListener('online', update);
+      window.addEventListener('offline', update);
+      return () => {
+        document.removeEventListener('visibilitychange', update);
+        window.removeEventListener('online', update);
+        window.removeEventListener('offline', update);
+      };
+    }
+    const subscription = AppState.addEventListener('change', update);
+    return () => subscription.remove();
+  }, []);
+
+  // Browser-only: navigator.onLine supplies the availability signal. This
+  // timer does not keep an event page alive or fetch anything while paused.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !autoRefresh || !focused || !presence.visible || !presence.online || !refreshScope?.window) return;
+    const { code, season, window } = refreshScope;
+    const tick = () => {
+      if (document.visibilityState !== 'visible' || navigator.onLine === false) return;
+      const now = Date.now();
+      setClock(now);
+      if (!isActiveScoutEvent(window, now)) return;
+      const delay = AUTO_REFRESH_MS * (2 ** Math.min(failures, 3));
+      if (now - lastAttempt.current >= delay) void run(code, season, true);
+    };
+    tick();
+    const timer = setInterval(tick, 15_000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, failures, focused, presence, refreshScope, run]);
+
+  const activeEvent = !!(refreshScope?.window && clock !== null && isActiveScoutEvent(refreshScope.window, clock));
+  const refreshStatus = !presence.online ? 'Offline. Showing the last available data.'
+    : failures > 0 ? 'The latest check failed. Displayed scores may be stale.'
+    : autoRefresh && !activeEvent ? 'Auto-refresh paused outside the official event dates.'
+    : autoRefresh && activeEvent ? 'Checks about every minute while this tab is open and visible.'
+    : null;
 
   const yourNo = useMemo(() => {
     const n = parseInt(yourTeam.trim(), 10);
@@ -351,26 +812,50 @@ export default function ScoutSheetTemplate() {
 
   const you = useMemo(() => data?.teams.find((r) => r.teamNumber === yourNo) ?? null, [data, yourNo]);
 
-  const fitCtx = useMemo<FitCtx>(() => {
-    const all = data?.teams ?? [];
-    return {
-      n: all.length,
-      opr: all.map((r) => r.opr),
-      auto: all.map((r) => r.auto),
-      tele: all.map((r) => r.tele),
-      endgame: all.map((r) => r.endgame),
-    };
-  }, [data]);
+  const fittedSeason = data?.season;
+  const [seasonPrior, setSeasonPrior] = useState<{ season: SupportedYear; values: FitRates | null } | null>(null);
+  useEffect(() => {
+    if (!fittedSeason || seasonPrior?.season === fittedSeason) return;
+    let active = true;
+    void getAverageOPRs(fittedSeason).then((row) => {
+      if (active) setSeasonPrior({ season: fittedSeason, values: row ? {
+        opr: row.overallOPR, auto: row.autoOPR, tele: row.teleOPR, endgame: row.endgameOPR,
+      } : null });
+    }).catch(() => { if (active) setSeasonPrior({ season: fittedSeason, values: null }); });
+    return () => { active = false; };
+  }, [fittedSeason, seasonPrior?.season]);
+  const adjusted = useMemo(() => {
+    if (!data || seasonPrior?.season !== data.season || !seasonPrior.values) return null;
+    const ratings = seasonAdjustedFit(data.qualifiers, seasonPrior.values);
+    return ratings.size ? ratings : null;
+  }, [data, seasonPrior]);
+  const fitRows = useMemo(() => (data?.teams ?? []).map((row) => ({
+    ...row, ...adjusted?.get(row.teamNumber),
+  })), [data, adjusted]);
+  const fitYou = fitRows.find((r) => r.teamNumber === yourNo) ?? null;
+
+  const fitCtx = useMemo<FitCtx>(() => ({
+    n: fitRows.length, opr: fitRows.map((r) => r.opr), auto: fitRows.map((r) => r.auto),
+    tele: fitRows.map((r) => r.tele), endgame: fitRows.map((r) => r.endgame),
+  }), [fitRows]);
+
+  const unavailablePicks = useMemo(() => new Set(savedPicks.filter((pick) => pick.unavailable).map((pick) => pick.teamNumber)), [savedPicks]);
 
   const ranked = useMemo(() => {
     if (!data) return [];
     const scored = data.teams
-      .filter((r) => r.teamNumber !== yourNo && !picked.has(r.teamNumber))
-      .map((r) => ({ row: r, reason: coverReason(r, you, fitCtx), ...computeFit(r, you, fitCtx) }));
+      .filter((r) => r.teamNumber !== yourNo && !picked.has(r.teamNumber) && !unavailablePicks.has(r.teamNumber))
+      .map((raw) => {
+        const row = { ...raw, ...adjusted?.get(raw.teamNumber) };
+        const scores = computeFit(row, fitYou, fitCtx);
+        const reason = coverReason(row, fitYou, fitCtx) ??
+          (scores.S >= 60 ? 'strong scoring in this field' : scores.F >= 60 ? 'strong recent results' : 'based on event scoring and form');
+        return { row: raw, reason, ...scores };
+      });
     const dir = sortAsc ? 1 : -1;
     const val = (x: (typeof scored)[number]) => (sortKey === 'opr' ? x.row.opr : x.fit);
     return scored.sort((a, b) => (val(a) - val(b)) * dir || b.fit - a.fit);
-  }, [data, you, yourNo, picked, fitCtx, sortKey, sortAsc]);
+  }, [data, adjusted, fitYou, yourNo, picked, unavailablePicks, fitCtx, sortKey, sortAsc]);
 
   const toggleSort = (k: SortKey) => {
     if (k === sortKey) setSortAsc((v) => !v);
@@ -382,12 +867,12 @@ export default function ScoutSheetTemplate() {
 
   // Your phase percentiles + "need" (1 − percentile), for the explainer.
   const yourNeeds = useMemo(() => {
-    if (!you) return null;
+    if (!fitYou) return null;
     return FIT_PHASES.map((p) => {
-      const pctl = Math.round(pct(fitCtx[p], you[p]) * 100);
-      return { phase: p, value: you[p], pctl, need: 100 - pctl };
+      const pctl = Math.round(pct(fitCtx[p], fitYou[p]) * 100);
+      return { phase: p, value: fitYou[p], pctl, need: 100 - pctl };
     });
-  }, [you, fitCtx]);
+  }, [fitYou, fitCtx]);
 
   const togglePicked = (n: number) =>
     setPicked((prev) => {
@@ -403,7 +888,10 @@ export default function ScoutSheetTemplate() {
   const [openSim, setOpenSim] = useState<number | null>(null);
   const simFieldProps = (idx: number) => ({
     open: openSim === idx,
-    onOpenChange: (o: boolean) => setOpenSim((prev) => (o ? idx : prev === idx ? null : prev)),
+    onOpenChange: (o: boolean) => {
+      if (o && !data) setTeamLookupYear(year);
+      setOpenSim((prev) => (o ? idx : prev === idx ? null : prev));
+    },
   });
 
   // Simulate against the event field when a board is built; otherwise fall back to
@@ -429,17 +917,24 @@ export default function ScoutSheetTemplate() {
     return m;
   }, [simPool]);
 
-  const oprSd = useMemo(() => {
-    const xs = simPool.map((r) => r.opr).filter((n) => Number.isFinite(n) && n > 0);
-    if (xs.length < 2) return 20;
-    const mean = xs.reduce((a, b) => a + b, 0) / xs.length;
-    return Math.sqrt(xs.reduce((a, b) => a + (b - mean) ** 2, 0) / xs.length);
-  }, [simPool]);
+  const rosterNames = useMemo(() => new Map(
+    (rosterBoard?.registration.teams ?? []).map((team) => [team.number, team.name]),
+  ), [rosterBoard]);
+  const teamName = (number: number) => rosterNames.get(number) ?? teamByNum.get(number)?.teamName;
+
+  const unscoredTeams = useMemo(() => {
+    const scored = new Set(data?.teams.map((row) => row.teamNumber));
+    return (rosterBoard?.registration.teams ?? []).filter((team) => !scored.has(team.number) && team.number !== yourNo);
+  }, [data, rosterBoard, yourNo]);
+  const filteredRoster = useMemo(() => {
+    const q = rosterQuery.trim().toLowerCase();
+    return unscoredTeams.filter((team) => !q || String(team.number).includes(q) || team.name.toLowerCase().includes(q));
+  }, [unscoredTeams, rosterQuery]);
 
   const sim = useMemo(() => {
     // Two-team OPR sums slightly under-read real scores (no fouls conceded, playoff alliances play
     // cleaner than the qual average). Add the field's mean penalty back in — both sides get it, so
-    // the margin and win probability are unchanged, only the printed scores rise.
+    // the margin is unchanged, only the estimated scores rise.
     const pen = data?.avgPenalty ?? 0;
     const side = (nums: string[]) => {
       const ts = nums.map((s) => teamByNum.get(parseInt(s, 10))).filter(Boolean) as TeamRow[];
@@ -453,12 +948,10 @@ export default function ScoutSheetTemplate() {
     };
     const red = side(simRed);
     const blue = side(simBlue);
-    const sigma = Math.max(12, 2 * oprSd);
     const margin = red.total - blue.total;
     const ready = red.teams.length > 0 && blue.teams.length > 0;
-    const pRed = ready ? 1 / (1 + Math.exp((-1.7 * margin) / sigma)) : null;
-    return { red, blue, margin, sigma, pRed, ready };
-  }, [simRed, simBlue, teamByNum, oprSd, data?.avgPenalty]);
+    return { red, blue, margin, ready };
+  }, [simRed, simBlue, teamByNum, data?.avgPenalty]);
 
   // Row tap drops the team into the first empty simulator slot — keeps you on the page.
   const addToSim = (n: number) => {
@@ -505,6 +998,188 @@ export default function ScoutSheetTemplate() {
   const teamKeys = useComboKeys(teamSug.length, teamSugOpen, () => setTeamSugOpen(false));
 
   const pickedList = [...picked];
+  const clearBoardForYear = (nextYear: SupportedYear) => {
+    if (year === nextYear) return;
+    clearRefreshScope();
+    loadedScope.current = '';
+    setYear(nextYear);
+    setData(null);
+    setLoading(false);
+    setNotice(null);
+    setPicked(new Set());
+    setEventCode('');
+    setEventQuery('');
+    setSugOpen(false);
+    setEvents([]);
+    setAllTeams([]);
+    setTeamLookupLoading(false);
+    setEventLookupYear(null);
+    setTeamLookupYear(null);
+  };
+
+  const exportPicks = (kind: 'csv' | 'print') => {
+    if (!boardScope || !savedPicks.length) return;
+    setExportError(null);
+    const rows = savedPicks.map((pick) => ({
+      ...pick,
+      teamName: teamName(pick.teamNumber),
+    }));
+    const scope = { season: boardScope.season, eventCode: boardScope.code };
+    try {
+      if (kind === 'csv' ? downloadShortlist(rows, scope) : openShortlistPrint(rows, scope)) return;
+      setExportError(kind === 'print'
+        ? 'The print window was blocked. Allow pop-ups for this site or download the CSV.'
+        : 'The CSV download is not available in this browser.');
+    } catch {
+      setExportError(kind === 'print'
+        ? 'Could not open the print sheet. Try the CSV instead.'
+        : 'Could not download the CSV. Try again.');
+    }
+  };
+
+  const shortlistPanel = boardScope ? (
+    <View style={styles.shortlistPanel}>
+      <SectionHeader title="Alliance shortlist" count={savedPicks.length || undefined} />
+      <View style={[styles.shortlistBox, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
+        <Text style={[styles.shortlistHint, { color: t.c.textMuted }]}>
+          {Platform.OS === 'web' && !sessionOnly ? 'Saved only in this browser for this event.' : 'Saved for this session only.'}
+          {savedPicks.length === 0 && ' Use the bookmark next to a team to save it here.'}
+          {savedPicks.length >= SHORTLIST_LIMIT && ` Limit: ${SHORTLIST_LIMIT} teams.`}
+        </Text>
+        {Platform.OS === 'web' && savedPicks.length > 0 && (
+          <View style={styles.shortlistTools}>
+            <Pressable accessibilityRole="button" onPress={() => exportPicks('csv')}
+              style={styles.shortlistAction}>
+              <Feather name="download" size={14} color={t.c.accentText} />
+              <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Download CSV</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" onPress={() => exportPicks('print')}
+              style={styles.shortlistAction}>
+              <Feather name="printer" size={14} color={t.c.accentText} />
+              <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Print pick list</Text>
+            </Pressable>
+          </View>
+        )}
+        {exportError && (
+          <Text accessibilityRole="alert" style={[styles.shortlistHint, { color: t.c.text }]}>{exportError}</Text>
+        )}
+        {savedPicks.map(({ teamNumber, note, unavailable }, index) => (
+          <View key={teamNumber} style={[styles.shortlistEntry, { borderColor: t.c.hairline }]}>
+            <View style={styles.shortlistItem}>
+              <Text style={[styles.shortlistTeam, { color: t.c.text }]} numberOfLines={1}>
+                {index + 1}. {teamNumber} · {teamName(teamNumber) ?? `Team ${teamNumber}`}
+              </Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Edit note for team ${teamNumber}`}
+                accessibilityState={{ expanded: editingPick === teamNumber }}
+                onPress={() => setEditingPick(editingPick === teamNumber ? null : teamNumber)}
+                style={styles.shortlistAction}>
+                <Feather name="edit-2" color={t.c.accentText} size={14} />
+                <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Note</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove team ${teamNumber} from shortlist`}
+                onPress={() => toggleShortlist(teamNumber)} style={styles.shortlistAction}>
+                <Feather name="x" color={t.c.textMuted} size={16} />
+              </Pressable>
+            </View>
+            <View style={styles.shortlistTools}>
+              {([-1, 1] as const).map((direction) => {
+                const disabled = direction < 0 ? index === 0 : index === savedPicks.length - 1;
+                return (
+                  <Pressable key={direction} accessibilityRole="button"
+                    accessibilityLabel={`Move team ${teamNumber} ${direction < 0 ? 'up' : 'down'}`}
+                    accessibilityState={{ disabled }} disabled={disabled}
+                    onPress={() => changeShortlist(moveShortlistEntry(savedPicks, teamNumber, direction))}
+                    style={styles.shortlistAction}>
+                    <Feather name={direction < 0 ? 'chevron-up' : 'chevron-down'} size={18}
+                      color={disabled ? t.c.textFaint : t.c.accentText} />
+                  </Pressable>
+                );
+              })}
+              <Pressable accessibilityRole="checkbox" accessibilityLabel={`Mark team ${teamNumber} unavailable`}
+                accessibilityState={{ checked: Boolean(unavailable) }}
+                aria-checked={Boolean(unavailable)}
+                onPress={() => changeShortlist(setShortlistAvailability(savedPicks, teamNumber, !unavailable))}
+                style={styles.shortlistAction}>
+                <Feather name={unavailable ? 'minus-circle' : 'check-circle'} size={14} color={t.c.textMuted} />
+                <Text style={[styles.shortlistActionText, { color: t.c.textMuted }]}>
+                  {unavailable ? 'Unavailable' : 'Available'}
+                </Text>
+              </Pressable>
+            </View>
+            {editingPick === teamNumber ? (
+              <TextInput
+                accessibilityLabel={`Scouting note for team ${teamNumber}`}
+                maxLength={SHORTLIST_NOTE_LIMIT}
+                multiline
+                placeholder="E.g. consistent auto, ask about park"
+                placeholderTextColor={t.c.textFaint}
+                value={note}
+                onChangeText={(nextNote) => changeShortlist(savedPicks.map((p) =>
+                  p.teamNumber === teamNumber ? { ...p, note: nextNote } : p))}
+                style={[styles.shortlistInput, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.field }]}
+              />
+            ) : note.trim() ? (
+              <Text style={[styles.shortlistNote, { color: t.c.textMuted }]}>{note}</Text>
+            ) : null}
+          </View>
+        ))}
+      </View>
+    </View>
+  ) : null;
+
+  const rosterPanel = rosterBoard && (unscoredTeams.length > 0 || !data) ? (
+    <View style={styles.rosterPanel}>
+      <SectionHeader title={data ? 'Registered teams without results' : 'Registered teams'}
+        count={unscoredTeams.length || undefined} />
+      <Text style={[t.font.caption, styles.rosterCopy, { color: t.c.textMuted }]}>
+        {rosterBoard.registration.status === 'partial' ? 'Showing the part of the FIRST roster available now. ' : ''}
+        {data ? 'Event OPR and partner fit appear after these teams have scored qualifications.'
+          : 'Save teams and take pit notes now. Event OPR and partner fit appear after scores are posted.'}
+      </Text>
+      {unscoredTeams.length >= 8 && (
+        <TextInput accessibilityLabel="Find a registered team" value={rosterQuery} onChangeText={setRosterQuery}
+          placeholder="Find a registered team" placeholderTextColor={t.c.textFaint}
+          style={[styles.rosterSearch, { color: t.c.text, backgroundColor: t.c.field, borderColor: t.c.border }]} />
+      )}
+      {!!unscoredTeams.length && (
+        <TableShell>
+          <TableHead>
+            <HeadCell label="Team" flex={1} />
+            <HeadCell label="OPR" width={oprWidth} align="right" />
+            <HeadCell label="Fit" width={fitWidth} align="right" />
+            <HeadCell label="" width={44} />
+          </TableHead>
+          {filteredRoster.length === 0 ? <TableEmpty icon="search" text="No registered teams match." />
+            : filteredRoster.map((team, index) => {
+              const saved = savedNumbers.has(team.number);
+              const disabled = !saved && savedPicks.length >= SHORTLIST_LIMIT;
+              return (
+                <TableRow key={team.number} first={index === 0} last={index === filteredRoster.length - 1} style={styles.rosterRow}>
+                  <CellView flex={1}>
+                    <View style={styles.rosterIdentity}>
+                      <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{team.number}</Text>
+                      <Text style={[t.font.caption, { color: t.c.textMuted }]} numberOfLines={2}>{team.name}</Text>
+                    </View>
+                  </CellView>
+                  <Cell align="right" width={oprWidth} tone="muted">—</Cell>
+                  <Cell align="right" width={fitWidth} tone="muted">—</Cell>
+                  <CellView width={44} style={styles.rosterActionCell}>
+                    <Pressable accessibilityRole="button"
+                      accessibilityLabel={`${saved ? 'Remove' : 'Save'} team ${team.number} ${saved ? 'from' : 'to'} shortlist`}
+                      accessibilityState={{ disabled }} disabled={disabled} onPress={() => toggleShortlist(team.number)}
+                      style={styles.rosterSave}>
+                      <Feather name={saved ? 'check' : 'bookmark'} size={16} color={disabled ? t.c.textFaint : t.c.accentText} />
+                    </Pressable>
+                  </CellView>
+                </TableRow>
+              );
+            })}
+        </TableShell>
+      )}
+      {rosterBoard.registration.status === 'empty' &&
+        <Text style={[t.font.small, { color: t.c.textMuted }]}>FIRST has not published registered teams for this event.</Text>}
+    </View>
+  ) : null;
 
   /* ---- simulator panel (shared between one- and two-column layouts) ---- */
   const simulatorPanel = (
@@ -542,12 +1217,13 @@ export default function ScoutSheetTemplate() {
           <View style={[styles.simResult, { borderColor: t.c.border, backgroundColor: t.c.surface }]}>
             <View style={styles.simScoreRow}>
               <Text style={[styles.simScore, { color: RED }]}>{sim.red.total.toFixed(0)}</Text>
-              <Text style={{ color: t.c.textFaint, fontSize: 12, fontWeight: '600' }}>predicted</Text>
+              <Text style={{ color: t.c.textFaint, fontSize: 12, fontWeight: '600' }}>estimated</Text>
               <Text style={[styles.simScore, { color: BLUE }]}>{sim.blue.total.toFixed(0)}</Text>
             </View>
             <Text style={[styles.simMeta, { color: t.c.textMuted }]}>
-              {sim.margin >= 0 ? 'Red' : 'Blue'} by {Math.abs(sim.margin).toFixed(0)} · Red win{' '}
-              {Math.round((sim.pRed ?? 0) * 100)}%
+              {Math.round(sim.red.total) === Math.round(sim.blue.total)
+                ? 'Estimated tie'
+                : `Estimated margin: ${sim.margin > 0 ? 'Red' : 'Blue'} by ${Math.abs(Math.round(sim.red.total) - Math.round(sim.blue.total))}`}
             </Text>
             <View style={styles.simPhaseRow}>
               {(['auto', 'tele', 'endgame'] as const).map((p) => (
@@ -561,20 +1237,20 @@ export default function ScoutSheetTemplate() {
             </View>
           </View>
         ) : simPool.length === 0 ? (
-          <Text style={[styles.simHint, { color: t.c.textFaint }]}>Loading teams…</Text>
+          <Text style={[styles.simHint, { color: t.c.textFaint }]}>{teamLookupLoading ? 'Loading teams…' : 'Choose a team to begin.'}</Text>
         ) : (
           <Text style={[styles.simHint, { color: t.c.textFaint }]}>
-            Enter at least one team per alliance to see a prediction
+            Enter at least one team per alliance to see score estimates
             {data ? '.' : ' — using season-long OPRs until you build a board.'}
           </Text>
         )}
 
         <Text style={[styles.exNote, { color: t.c.textFaint }]}>
-          Predicted alliance score = sum of the partners&apos; OPRs
+          Estimated alliance score = sum of the partners&apos; OPRs
           {data
             ? ` + the event's average penalty points (${data.avgPenalty.toFixed(0)})`
             : ' (each team’s season average)'}
-          . Red win probability = logistic of the score margin over σ = 2·SD(team OPR) = {sim.sigma.toFixed(0)}.
+          . This is a score estimate, not a win probability.
         </Text>
       </View>
     </View>
@@ -777,146 +1453,201 @@ export default function ScoutSheetTemplate() {
 
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="ScoutSheet" subtitle="Real-time alliance-partner finder for playoff selection" />
-      <Text style={[styles.blurb, { color: t.c.textMuted }]}>
-        Pick a live or completed event by code, name or city. ScoutSheet ranks every team in the field by a{' '}
-        <Text style={{ color: t.c.text, fontWeight: '600' }}>Fit</Text> score that weighs raw OPR, how well a team
-        covers the phases you&apos;re weak in, and recent form. Add your team number to unlock the complement term
-        and the match simulator.
-      </Text>
+      <PageHeader title="ScoutSheet" subtitle="Alliance selection from qualification results." />
 
-      {/* controls */}
-      <View style={styles.form}>
-        <View style={styles.eventField}>
-          <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: sugOpen ? t.c.accent : t.c.border }]}>
-            <Feather name="map-pin" size={13} color={t.c.textMuted} />
-            <TextInput
-              style={[styles.inputText, { color: t.c.text }]}
-              placeholder="Event code, name or city…"
-              placeholderTextColor={t.c.textMuted}
-              value={eventQuery}
-              onChangeText={(v) => {
-                setEventQuery(v);
-                setEventCode(v.trim().toUpperCase());
-                setSugOpen(true);
-              }}
-              onFocus={() => setSugOpen(true)}
-              onBlur={() => setTimeout(() => setSugOpen(false), 150)}
-              onKeyPress={eventKeys.onKeyPress}
-              onSubmitEditing={() => (sugOpen && suggestions.length ? chooseEvent(eventKeys.active) : run())}
-              blurOnSubmit={false}
-              returnKeyType="go"
-            />
-            {eventQuery.length > 0 && (
-              <Pressable
-                onPress={() => {
-                  setEventQuery('');
-                  setEventCode('');
+      <Card style={styles.setup}>
+        <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={clearBoardForYear} />
+        <View style={styles.form}>
+          <View style={[styles.eventField, compact && styles.fullField]}>
+            <Text style={[t.font.caption, styles.fieldLabel, { color: t.c.textMuted }]}>Event</Text>
+            <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: sugOpen ? t.c.accent : t.c.border }]}>
+              <Feather name="map-pin" size={13} color={t.c.textMuted} />
+              <TextInput
+                style={[styles.inputText, { color: t.c.text }]}
+                accessibilityLabel="Event"
+                placeholder="Search by name, city, or code"
+                placeholderTextColor={t.c.textMuted}
+                value={eventQuery}
+                onChangeText={(v) => {
+                  setEventQuery(v);
+                  setEventCode(v.trim().toUpperCase());
+                  if (v.trim().length >= 2) setEventLookupYear(year);
+                  setSugOpen(true);
                 }}
-                hitSlop={8}
-              >
-                <Feather name="x" size={12} color={t.c.textMuted} />
-              </Pressable>
+                onFocus={() => setSugOpen(true)}
+                onBlur={() => setTimeout(() => setSugOpen(false), 150)}
+                onKeyPress={eventKeys.onKeyPress}
+                onSubmitEditing={() => (sugOpen && suggestions.length ? chooseEvent(eventKeys.active) : run())}
+                blurOnSubmit={false}
+                returnKeyType="go"
+              />
+              {eventQuery.length > 0 && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear event"
+                  onPress={() => {
+                    setEventQuery('');
+                    setEventCode('');
+                  }}
+                  hitSlop={8}
+                >
+                  <Feather name="x" size={12} color={t.c.textMuted} />
+                </Pressable>
+              )}
+            </View>
+            {sugOpen && suggestions.length > 0 && (
+              <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+                <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {suggestions.map((e, i) => (
+                    <Pressable
+                      key={e.eventCode}
+                      onPress={() => chooseEvent(i)}
+                      onHoverIn={() => eventKeys.setActive(i)}
+                      style={[styles.sugItem, i === eventKeys.active && { backgroundColor: t.c.accentSoft }]}
+                    >
+                      <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
+                        {e.name || e.eventCode}
+                      </Text>
+                      <Text style={[styles.sugMeta, { color: t.c.textFaint }]} numberOfLines={1}>
+                        {e.eventCode} · {e.location || '—'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
             )}
           </View>
-          {sugOpen && suggestions.length > 0 && (
-            <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
-              <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-                {suggestions.map((e, i) => (
-                  <Pressable
-                    key={e.eventCode}
-                    onPress={() => chooseEvent(i)}
-                    onHoverIn={() => eventKeys.setActive(i)}
-                    style={[styles.sugItem, i === eventKeys.active && { backgroundColor: t.c.accentSoft }]}
-                  >
-                    <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
-                      {e.name || e.eventCode}
-                    </Text>
-                    <Text style={[styles.sugMeta, { color: t.c.textFaint }]} numberOfLines={1}>
-                      {e.eventCode} · {e.location || '—'}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
 
-        <View style={styles.teamField}>
-          <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: teamSugOpen ? t.c.accent : t.c.border }]}>
-            <Feather name="hash" size={13} color={t.c.textMuted} />
-            <TextInput
-              style={[styles.inputText, { color: t.c.text }]}
-              placeholder="Your team # or name"
-              placeholderTextColor={t.c.textMuted}
-              value={yourTeam}
-              onChangeText={(v) => {
-                setYourTeam(v);
-                setTeamSugOpen(true);
-              }}
-              onFocus={() => setTeamSugOpen(true)}
-              onBlur={() => setTimeout(() => setTeamSugOpen(false), 150)}
-              onKeyPress={teamKeys.onKeyPress}
-              onSubmitEditing={() => (teamSugOpen && teamSug.length ? chooseTeam(teamKeys.active) : run())}
-              blurOnSubmit={false}
-              returnKeyType="go"
-            />
-            {yourTeam.length > 0 && (
-              <Pressable onPress={() => setYourTeam('')} hitSlop={8}>
-                <Feather name="x" size={12} color={t.c.textMuted} />
-              </Pressable>
+          <View style={[styles.teamField, compact && styles.fullField]}>
+            <Text style={[t.font.caption, styles.fieldLabel, { color: t.c.textMuted }]}>Your team (optional)</Text>
+            <View style={[styles.inputBox, { backgroundColor: t.c.field, borderColor: teamSugOpen ? t.c.accent : t.c.border }]}>
+              <Feather name="hash" size={13} color={t.c.textMuted} />
+              <TextInput
+                style={[styles.inputText, { color: t.c.text }]}
+                accessibilityLabel="Your team"
+                placeholder="Team number or name"
+                placeholderTextColor={t.c.textMuted}
+                value={yourTeam}
+                onChangeText={(v) => {
+                  setYourTeam(v);
+                  if (v.trim() && !data && !rosterBoard && !loading && !normalizeScoutEventCode(eventCode)) setTeamLookupYear(year);
+                  setTeamSugOpen(true);
+                }}
+                onFocus={() => setTeamSugOpen(true)}
+                onBlur={() => setTimeout(() => setTeamSugOpen(false), 150)}
+                onKeyPress={teamKeys.onKeyPress}
+                onSubmitEditing={() => (teamSugOpen && teamSug.length ? chooseTeam(teamKeys.active) : run())}
+                blurOnSubmit={false}
+                returnKeyType="go"
+              />
+              {yourTeam.length > 0 && (
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear team" onPress={() => setYourTeam('')} hitSlop={8}>
+                  <Feather name="x" size={12} color={t.c.textMuted} />
+                </Pressable>
+              )}
+            </View>
+            {teamSugOpen && teamSug.length > 0 && (
+              <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+                <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
+                  {teamSug.map((tm, i) => (
+                    <Pressable
+                      key={tm.teamNumber}
+                      onPress={() => chooseTeam(i)}
+                      onHoverIn={() => teamKeys.setActive(i)}
+                      style={[styles.sugItem, i === teamKeys.active && { backgroundColor: t.c.accentSoft }]}
+                    >
+                      <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
+                        <Text style={{ color: t.c.accentText }}>{tm.teamNumber}</Text> · {tm.teamName}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              </View>
             )}
           </View>
-          {teamSugOpen && teamSug.length > 0 && (
-            <View style={[styles.sug, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
-              <ScrollView style={styles.sugScroll} keyboardShouldPersistTaps="handled" nestedScrollEnabled>
-                {teamSug.map((tm, i) => (
-                  <Pressable
-                    key={tm.teamNumber}
-                    onPress={() => chooseTeam(i)}
-                    onHoverIn={() => teamKeys.setActive(i)}
-                    style={[styles.sugItem, i === teamKeys.active && { backgroundColor: t.c.accentSoft }]}
-                  >
-                    <Text style={[styles.sugName, { color: t.c.text }]} numberOfLines={1}>
-                      <Text style={{ color: t.c.accentText }}>{tm.teamNumber}</Text> · {tm.teamName}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </View>
-          )}
-        </View>
 
-        <Pressable onPress={() => run()} style={[styles.runBtn, webTransition(), { backgroundColor: t.c.accent }]}>
-          <Feather name={loading ? 'loader' : data ? 'refresh-cw' : 'zap'} size={14} color="#fff" />
-          <Text style={styles.runBtnText}>{loading ? 'Loading…' : data ? 'Refresh' : 'Build board'}</Text>
-        </Pressable>
-      </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: loading, busy: loading }}
+            disabled={loading}
+            onPress={() => void run()}
+            style={({ pressed }) => [
+              styles.runBtn, compact && styles.mobileRun, webTransition(),
+              { backgroundColor: pressed ? t.c.surfaceHover : t.c.surface, borderColor: t.c.borderStrong, opacity: loading ? 0.65 : 1 },
+            ]}
+          >
+            <Feather name={loading ? 'loader' : boardScope ? 'refresh-cw' : 'clipboard'} size={14} color={t.c.accentText} />
+            <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{loading ? 'Loading…' : boardScope ? 'Refresh board' : 'Open event'}</Text>
+          </Pressable>
+        </View>
+        {refreshScope && Platform.OS === 'web' && (
+          <View style={styles.boardNotice}>
+            {refreshScope.window ? (
+              <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: autoRefresh }}
+                onPress={() => { setClock(Date.now()); setAutoRefresh((enabled) => !enabled); }} style={styles.autoRow}>
+                <Feather name={autoRefresh ? 'check-square' : 'square'} size={14}
+                  color={autoRefresh ? t.c.accent : t.c.textFaint} />
+                <Text style={[t.font.small, { color: t.c.textMuted }]}>Auto-refresh during this event</Text>
+              </Pressable>
+            ) : (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>Auto-refresh needs official event dates and a time zone.</Text>
+            )}
+            {refreshStatus && <Text style={[t.font.small, { color: t.c.textMuted }]}>{refreshStatus}</Text>}
+            {checkedAt !== null && (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                Last successful check: {new Date(checkedAt).toLocaleString()}
+              </Text>
+            )}
+            {postedAt && (
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                Latest ranked result posted by FIRST: {postedAt.replace('T', ' ')} (as reported)
+              </Text>
+            )}
+          </View>
+        )}
+        {rosterBoard && !readingSavedRoster && (
+          <EventPracticeSchedule code={rosterBoard.code} year={rosterBoard.season} refresh={checkedAt ?? 0}
+            suggestedTeam={/^\d+$/.test(yourTeam.trim()) ? Number(yourTeam) : null} />
+        )}
+        {!!publishedSchedule?.rows.length && !readingSavedRoster && (
+          <PublishedMatchSchedule key={activeScope.current} title="Qualification schedule" rows={publishedSchedule.rows}
+            timezone={publishedSchedule.timezone} suggestedTeam={/^\d+$/.test(yourTeam.trim()) ? Number(yourTeam) : null}
+            stale={!presence.online} />
+        )}
+        {rosterBoard && (
+          <OfflineScoutControls year={rosterBoard.season} code={rosterBoard.code} name={rosterBoard.name}
+            registration={rosterBoard.registration} publishedSchedule={offlineScheduleRows(publishedSchedule?.rows ?? null)} readingSaved={readingSavedRoster} online={presence.online} />
+        )}
+        {notice && (
+          <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>
+            <Text style={[t.font.bodyStrong, { color: notice.kind === 'error' ? t.c.danger : t.c.text }]}>{notice.title}</Text>
+            <Text style={[t.font.small, { color: t.c.textMuted }]}>{notice.detail}</Text>
+          </View>
+        )}
+      </Card>
 
       <View style={[styles.split, twoCol && styles.splitRow]}>
-        {/* left — the board */}
         <View style={styles.mainCol}>
-          <View style={styles.yearRow}>
-            <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={setYear} />
-          </View>
-          {!!error && <Text style={[styles.note, { color: t.c.danger }]}>{error}</Text>}
           {!data ? (
-            <View style={[styles.placeholder, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}>
-              <Feather name="clipboard" size={26} color={t.c.textFaint} />
-              <Text style={{ color: t.c.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 340 }}>
-                Choose an event above to rank its alliance partners. Data comes straight from that event&apos;s
-                qualification matches.
+            rosterBoard ? <>
+              <Text accessibilityRole="header" style={[t.font.h3, styles.eventLine, { color: t.c.text }]}>{rosterBoard.name}</Text>
+              {shortlistPanel}
+              {rosterPanel}
+            </> : loading || !notice ? <View accessibilityLiveRegion="polite" style={styles.placeholder}>
+              <Feather name="clipboard" size={15} color={t.c.textFaint} />
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+                {loading ? 'Loading the event board…' : 'Choose an event to see its teams and build a shortlist.'}
               </Text>
-            </View>
+            </View> : null
           ) : (
             <>
-              <Text style={[styles.eventLine, { color: t.c.textFaint }]}>{data.eventName}</Text>
+              <Text accessibilityRole="header" style={[t.font.h3, styles.eventLine, { color: t.c.text }]}>{data.eventName}</Text>
 
               <MetaRow
                 items={[
-                  { icon: 'users', label: 'Teams in field', value: data.teams.length },
-                  { icon: 'grid', label: 'Qual matches', value: data.qualCount },
-                  { icon: 'check-square', label: 'Shortlist', value: ranked.length },
+                  { icon: 'users', label: 'Teams with scores', value: data.teams.length },
+                  { icon: 'grid', label: 'Scored qualifiers', value: data.qualCount },
+                  { icon: 'check-square', label: 'Shortlisted', value: savedPicks.length },
                   ...(you
                     ? [
                         { icon: 'target' as const, label: `Team ${you.teamNumber} OPR`, value: you.opr, decimals: 1 },
@@ -925,19 +1656,23 @@ export default function ScoutSheetTemplate() {
                         { icon: 'flag' as const, label: 'Your Endgame', value: you.endgame, decimals: 1 },
                       ]
                     : yourNo
-                      ? [{ icon: 'target' as const, label: `Team ${yourNo}`, value: 'not in field' }]
+                      ? [{ icon: 'target' as const, label: `Team ${yourNo}`, value: rosterNames.has(yourNo) ? 'awaiting scores' : 'no scored qualifications' }]
                       : []),
                 ]}
               />
 
+              {shortlistPanel}
               <SectionHeader title="Recommended partners" count={ranked.length || undefined} />
+              <Text style={[t.font.caption, { color: t.c.textMuted, marginBottom: 8 }]}>
+                {adjusted ? 'Fit uses a season reference to steady small event samples. OPR remains the raw event rating.' : 'Fit uses posted event matches. No season comparison is applied yet.'}
+              </Text>
               <TableShell>
                 <TableHead>
-                  <HeadCell label="#" width={38} align="right" />
+                  <HeadCell label="#" width={rankWidth} align="right" />
                   <HeadCell label="Team" flex={1} />
                   <HeadCell
                     label="OPR"
-                    width={54}
+                    width={oprWidth}
                     align="right"
                     sortable
                     active={sortKey === 'opr'}
@@ -947,18 +1682,18 @@ export default function ScoutSheetTemplate() {
                   {showATE && <HeadCell label="A / T / E" width={100} align="right" />}
                   <HeadCell
                     label="Fit"
-                    width={44}
+                    width={fitWidth}
                     align="right"
                     sortable
                     active={sortKey === 'fit'}
                     dir={sortAsc ? 'asc' : 'desc'}
                     onPress={() => toggleSort('fit')}
                   />
-                  <HeadCell label="" width={44} align="right" />
+                  <HeadCell label="" width={80} align="right" />
                 </TableHead>
 
                 {ranked.length === 0 ? (
-                  <TableEmpty icon="check-circle" text="No teams left — everything is hidden or filtered out." />
+                  <TableEmpty icon="check-circle" text="No teams match the current board." />
                 ) : (
                   ranked.map(({ row, fit, reason }, i) => (
                     <TableRow
@@ -967,7 +1702,7 @@ export default function ScoutSheetTemplate() {
                       last={i === ranked.length - 1}
                       onPress={() => addToSim(row.teamNumber)}
                     >
-                      <Cell width={38} align="right" numeric tone="faint">
+                      <Cell width={rankWidth} align="right" numeric tone="faint">
                         {i + 1}
                       </Cell>
                       <CellView flex={1}>
@@ -985,10 +1720,14 @@ export default function ScoutSheetTemplate() {
                                 {reason}
                               </Text>
                             )}
+                            <Text style={[t.font.micro, { color: t.c.textMuted }]} numberOfLines={1}>
+                              {fitEvidence(row.played)} · {row.played} {row.played === 1 ? 'match' : 'matches'} · {row.partners ?? 0} partners
+                            </Text>
+
                           </View>
                         </View>
                       </CellView>
-                      <Cell width={54} align="right" numeric>
+                      <Cell width={oprWidth} align="right" numeric>
                         {row.opr.toFixed(1)}
                       </Cell>
                       {showATE && (
@@ -996,17 +1735,30 @@ export default function ScoutSheetTemplate() {
                           {row.auto.toFixed(0)} / {row.tele.toFixed(0)} / {row.endgame.toFixed(0)}
                         </Cell>
                       )}
-                      <Cell width={44} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
+                      <Cell width={fitWidth} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
                         {fit}
                       </Cell>
-                      <CellView width={44} align="right">
-                        <Pressable
-                          onPress={() => togglePicked(row.teamNumber)}
-                          hitSlop={8}
-                          style={[styles.hideBtn, webTransition(), { borderColor: t.c.border }]}
-                        >
-                          <Feather name="eye-off" size={12} color={t.c.textFaint} />
-                        </Pressable>
+                      <CellView width={80} align="right">
+                        <View style={styles.rowActions}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${savedNumbers.has(row.teamNumber) ? 'Remove' : 'Save'} team ${row.teamNumber} ${savedNumbers.has(row.teamNumber) ? 'from' : 'to'} shortlist`}
+                            accessibilityState={{ selected: savedNumbers.has(row.teamNumber) }}
+                            disabled={!boardKey || shortlist.key !== boardKey || (savedPicks.length >= SHORTLIST_LIMIT && !savedNumbers.has(row.teamNumber))}
+                            onPress={(e) => { e.stopPropagation(); toggleShortlist(row.teamNumber); }}
+                            style={[styles.teamAction, webTransition(), savedNumbers.has(row.teamNumber) && { backgroundColor: t.c.border }]}
+                          >
+                            <Feather name="bookmark" size={16} color={savedNumbers.has(row.teamNumber) ? t.c.accentText : t.c.textMuted} />
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Hide team ${row.teamNumber}`}
+                            onPress={(e) => { e.stopPropagation(); togglePicked(row.teamNumber); }}
+                            style={[styles.teamAction, webTransition()]}
+                          >
+                            <Feather name="eye-off" size={16} color={t.c.textMuted} />
+                          </Pressable>
+                        </View>
                       </CellView>
                     </TableRow>
                   ))
@@ -1014,18 +1766,9 @@ export default function ScoutSheetTemplate() {
               </TableShell>
 
               <Text style={[styles.tableHint, { color: t.c.textFaint }]}>
-                Tap a row to drop that team into the match simulator. The eye-off button hides a team you can&apos;t
-                pick — it moves to Hidden teams, where one tap restores it.
+                Select a row to try a team in the simulator. Use the bookmark to save it or the eye icon to hide it.
               </Text>
-
-              <Pressable onPress={() => setAutoRefresh((v) => !v)} style={styles.autoRow}>
-                <Feather
-                  name={autoRefresh ? 'check-square' : 'square'}
-                  size={14}
-                  color={autoRefresh ? t.c.accent : t.c.textFaint}
-                />
-                <Text style={{ color: t.c.textMuted, fontSize: 12 }}>Auto-refresh every 60s while the event is live</Text>
-              </Pressable>
+              {rosterPanel}
             </>
           )}
 
@@ -1177,17 +1920,20 @@ function fitFg(fit: number, t: ReturnType<typeof useTheme>) {
 }
 
 const styles = StyleSheet.create({
-  blurb: { fontSize: 13, lineHeight: 19, marginBottom: 16, maxWidth: 660 },
-  form: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', marginBottom: 8, alignItems: 'flex-start', zIndex: 20 },
-  eventField: { flexGrow: 1, flexBasis: 260, position: 'relative', zIndex: 30 },
-  teamField: { width: 190, flexGrow: 1, flexBasis: 150, position: 'relative', zIndex: 30 },
+  setup: { padding: 12, gap: 10, marginBottom: 12, zIndex: 30 },
+  form: { flexDirection: 'row', gap: 8, flexWrap: 'wrap', alignItems: 'flex-end', zIndex: 20 },
+  eventField: { flexGrow: 2, minWidth: 0, flexBasis: 225, position: 'relative', zIndex: 31 },
+  teamField: { flexGrow: 1, minWidth: 0, flexBasis: 165, position: 'relative', zIndex: 30 },
+  fullField: { flexBasis: '100%' },
+  fieldLabel: { marginBottom: 4 },
   inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     paddingHorizontal: 11,
-    paddingVertical: 9,
-    borderRadius: 10,
+    minHeight: 42,
+    paddingVertical: 7,
+    borderRadius: 8,
     borderWidth: 1,
   },
   inputText: {
@@ -1216,34 +1962,46 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 10,
+    paddingHorizontal: 12,
+    minHeight: 42,
+    borderRadius: 8,
+    borderWidth: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
-  runBtnText: { color: '#fff', fontWeight: '700', fontSize: 13 },
-  yearRow: { marginTop: 0, marginBottom: 6 },
-  note: { fontSize: 12, marginBottom: 8, marginTop: 4 },
+  mobileRun: { alignSelf: 'flex-start' },
+  boardNotice: { gap: 3 },
 
+  shortlistPanel: { marginBottom: 12 },
+  rosterPanel: { marginBottom: 12 },
+  rosterCopy: { marginBottom: 8 },
+  rosterSearch: { borderRadius: 8, borderWidth: 1, minHeight: 38, paddingHorizontal: 10, marginBottom: 8 },
+  rosterRow: { minHeight: 48 },
+  rosterIdentity: { flex: 1, minWidth: 0, paddingVertical: 4 },
+  rosterActionCell: { paddingHorizontal: 0 },
+  rosterSave: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
+  shortlistHint: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 17 },
+  shortlistEntry: { borderTopWidth: 1, paddingHorizontal: 12 },
+  shortlistTools: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: 4 },
+  shortlistItem: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  shortlistTeam: { flex: 1, minWidth: 0, fontSize: 13, fontWeight: '600' },
+  shortlistAction: { minHeight: 40, minWidth: 40, paddingHorizontal: 8, flexDirection: 'row', gap: 5, alignItems: 'center', justifyContent: 'center' },
+  shortlistActionText: { fontSize: 12, fontWeight: '600' },
+  shortlistInput: { padding: 8, marginBottom: 10, borderWidth: 1, borderRadius: 7, minHeight: 52, fontSize: 13 },
+  shortlistNote: { marginBottom: 10, fontSize: 12, lineHeight: 17 },
+  rowActions: { flexDirection: 'row' },
+  teamAction: { height: 40, width: 39, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   split: { marginTop: 8 },
   splitRow: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
   mainCol: { flex: 1, minWidth: 0 },
   sideCol: { gap: 4 },
 
-  eventLine: { fontSize: 12, fontWeight: '600', marginBottom: 10 },
-  placeholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingVertical: 38,
-    borderRadius: 16,
-    borderWidth: 1,
-  },
+  eventLine: { marginBottom: 8 },
+  placeholder: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingVertical: 10, flexWrap: 'wrap' },
   teamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   teamName: { fontSize: 11.5, flexShrink: 1 },
   reason: { fontSize: 10.5, fontWeight: '600' },
   formDot: { width: 6, height: 6, borderRadius: 3 },
-  hideBtn: { padding: 5, borderRadius: 6, borderWidth: 1 },
   tableHint: { fontSize: 11, lineHeight: 16, marginTop: 8 },
   autoRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 16, ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}) },
 
@@ -1279,11 +2037,9 @@ const styles = StyleSheet.create({
   mVar: {
     fontSize: 12.5,
     fontStyle: 'italic',
-    ...(Platform.OS === 'web' ? ({ fontFamily: 'Georgia, "Times New Roman", serif' } as any) : {}),
   },
   mOp: {
     fontSize: 11.5,
-    ...(Platform.OS === 'web' ? ({ fontFamily: 'Georgia, "Times New Roman", serif' } as any) : {}),
   },
   frac: { alignItems: 'center', paddingHorizontal: 3, marginVertical: 1 },
   fracPart: { paddingHorizontal: 4 },

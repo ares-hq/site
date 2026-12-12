@@ -1,6 +1,6 @@
+import { displayPenaltyOpr } from './penalty-display';
 import { getTeamCount } from '@/api/dashboardInfo';
 import { AllianceInfo, SupportedYear, TeamInfo } from '@/api/utils/types';
-import { useCountUp } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -10,9 +10,9 @@ type AvgOPR = { autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR
 
 interface Props {
   teamInfo: TeamInfo;
-  matches: AllianceInfo[] | null;
+  matches: AllianceInfo[];
   wins: number;
-  year: number;
+  year: SupportedYear;
   screenWidth: number;
   averageOPR?: AvgOPR;
 }
@@ -20,7 +20,8 @@ interface Props {
 export default function PerformanceOverview({ teamInfo, matches, wins, year, screenWidth, averageOPR }: Props) {
   const t = useTheme();
   const c = t.c;
-  const [teamCount, setTeamCount] = useState(60);
+  const [rankedSeason, setRankedSeason] = useState<{ year: SupportedYear; count: number } | null>(null);
+  const teamCount = rankedSeason?.year === year ? rankedSeason.count : null;
   const narrow = screenWidth > 0 && screenWidth < 520;
   const showOprCol = !(screenWidth > 0 && screenWidth < 430);
   const cw = narrow ? 58 : 68;
@@ -28,8 +29,8 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
 
   useEffect(() => {
     let cancelled = false;
-    getTeamCount(year as SupportedYear)
-      .then((n) => !cancelled && n > 1 && setTeamCount(n))
+    getTeamCount(year)
+      .then((count) => { if (!cancelled && count > 0) setRankedSeason({ year, count }); })
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -38,7 +39,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
 
   const pctFromRank = useMemo(
     () => (rank?: number | null) => {
-      if (rank == null || rank <= 0) return null;
+      if (rank == null || rank <= 0 || teamCount == null || rank > teamCount) return null;
       const p = (1 - (rank - 1) / Math.max(1, teamCount - 1)) * 100;
       const f = Math.max(0, Math.floor(p));
       return f >= 100 ? 99 : f;
@@ -46,10 +47,10 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
     [teamCount],
   );
 
-  const played = matches?.length ?? 0;
+  const played = matches.length;
   const losses = Math.max(0, played - wins);
-  const winPct = played ? Math.round((wins / played) * 100) : 0;
-  const penaltyValue = teamInfo.penalties ? Number(String(teamInfo.penalties).replace(/[^0-9.-]+/g, '')) : null;
+  const winPct = played > 0 ? Math.round((wins / played) * 100) : null;
+  const penaltyValue = displayPenaltyOpr(teamInfo.penalties);
   const place = teamInfo.averagePlace;
   const placeTag =
     place == null ? null
@@ -71,13 +72,13 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
     { key: 'Endgame', rank: teamInfo.endgameRank, opr: teamInfo.endgameOPR, field: averageOPR?.endgameOPR, tint: tint.end },
   ];
 
-  const stats: { label: string; value: number; decimals?: number; suffix?: string; render?: React.ReactNode }[] = [
+  const stats: { label: string; value: number | null; decimals?: number; suffix?: string; render?: React.ReactNode }[] = [
     { label: 'Events', value: eventsAttended(teamInfo) },
     { label: 'Matches', value: played },
     { label: 'Record', value: wins, render: <RecordText wins={wins} losses={losses} c={c} /> },
     { label: 'Win rate', value: winPct, suffix: '%' },
     { label: 'Avg place', value: place ?? 0, render: <PlaceText place={place} tag={placeTag} c={c} /> },
-    { label: 'Penalty OPR', value: penaltyValue != null && !isNaN(penaltyValue) ? penaltyValue : 0, decimals: 1 },
+    { label: 'Penalty OPR', value: penaltyValue, decimals: 1 },
   ];
 
   return (
@@ -93,7 +94,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
             ]}
           >
             <Text style={[styles.statLabel, { color: c.textMuted }]}>{s.label}</Text>
-            {s.render ?? <AnimatedStat value={s.value} decimals={s.decimals} suffix={s.suffix} color={c.text} />}
+            {s.render ?? <StatValue value={s.value} decimals={s.decimals} suffix={s.suffix} color={c.text} />}
           </View>
         ))}
       </View>
@@ -111,7 +112,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
         </View>
         {rows.map((r, idx) => {
           const pct = pctFromRank(r.rank);
-          const d = typeof r.opr === 'number' && typeof r.field === 'number' ? r.opr - r.field : null;
+          const d = hasValue(r.opr) && hasValue(r.field) ? r.opr - r.field : null;
           return (
             <View
               key={r.key}
@@ -128,7 +129,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
               <Text style={[styles.tCell, { width: cw, color: c.text }]}>{r.rank ? `#${r.rank}` : '—'}</Text>
               <Text style={[styles.tCell, { width: cw, color: c.textMuted }]}>{pct == null ? '—' : `P${pct}`}</Text>
               {showOprCol && (
-                <Text style={[styles.tCell, { width: cw, color: c.textMuted }]}>{typeof r.opr === 'number' ? r.opr.toFixed(1) : '—'}</Text>
+                <Text style={[styles.tCell, { width: cw, color: c.textMuted }]}>{hasValue(r.opr) ? r.opr.toFixed(1) : '—'}</Text>
               )}
               <View style={[styles.tDelta, { width: dw }]}>
                 {d == null ? (
@@ -146,21 +147,22 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
           );
         })}
         <Text style={[styles.caption, { color: c.textFaint }]}>
-          Pctl = season percentile among {teamCount} ranked teams · Δ = OPR gap to the average.
+          {teamCount === null ? 'Pctl = season percentile' : `Pctl = season percentile among ${teamCount.toLocaleString()} ranked teams`} · Δ = OPR gap to the average.
         </Text>
       </View>
     </View>
   );
 }
 
-function AnimatedStat({ value, decimals = 0, suffix, color }: { value: number; decimals?: number; suffix?: string; color: string }) {
-  const shown = useCountUp(value, { decimals });
-  return (
-    <Text style={[styles.statVal, { color }]}>
-      {shown.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}
-      {suffix ?? ''}
-    </Text>
-  );
+function hasValue(value: number | null | undefined): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function StatValue({ value, decimals = 0, suffix, color }: { value: number | null; decimals?: number; suffix?: string; color: string }) {
+  const text = hasValue(value)
+    ? value.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals }) + (suffix ?? '')
+    : '—';
+  return <Text style={[styles.statVal, { color }]}>{text}</Text>;
 }
 
 function RecordText({ wins, losses, c }: { wins: number; losses: number; c: any }) {

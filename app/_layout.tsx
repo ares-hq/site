@@ -2,20 +2,23 @@ import CommandPalette from '@/components/CommandPalette';
 import Footer from '@/components/footer';
 import HeaderBar from '@/components/header';
 import LeftSidebar from '@/components/leftSidebar';
-import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
+import { FloatingMatchWatchProvider } from '@/components/scouting/match-watch/FloatingMatchWatch';
+import { useSidebarPreference } from '@/components/left_sidebar/preferences';
+import { searchSeasonForLocation } from '@/components/header/searchSeason';
 import { DarkModeProvider, useDarkMode } from '@/context/DarkModeContext';
 import { useFonts } from 'expo-font';
-import { router, Slot, usePathname } from 'expo-router';
+import { router, Slot, useGlobalSearchParams, usePathname } from 'expo-router';
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import {
-  Animated,
-  Dimensions,
+  Modal,
   Platform,
   RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
-  TouchableOpacity,
+  Pressable,
+  Text,
+  useWindowDimensions,
   View
 } from 'react-native';
 import Cancel from '../assets/icons/x-circle.svg';
@@ -44,7 +47,9 @@ export default function Layout() {
           },
         }}
       >
-        <InnerLayout />
+        <FloatingMatchWatchProvider>
+          <InnerLayout />
+        </FloatingMatchWatchProvider>
       </PageTitleContext.Provider>
     </DarkModeProvider>
   );
@@ -52,13 +57,25 @@ export default function Layout() {
 
 function InnerLayout() {
   const { isDarkMode, isLoading } = useDarkMode(); 
-  const [fontsLoaded] = useFonts({
+  // Web declares its font in +html with a real fallback and must not wait for
+  // a separate native font alias that no web text uses.
+  const [fontsLoaded] = useFonts(Platform.OS === 'web' ? {} : {
     InterRegular: require('@/assets/fonts/Inter/static/Inter_18pt-Thin.ttf'),
   });
 
-  const [sidebarVisible, setSidebarVisible] = useState(false);
-  const [screenWidth, setScreenWidth] = useState(Dimensions.get('window').width);
+  const [desktopSidebarVisible, setDesktopSidebarVisible, sidebarPreferenceReady] = useSidebarPreference('desktop-visible', true);
+  const [mobileSidebarVisible, setMobileSidebarVisible] = useState(false);
+  const { width } = useWindowDimensions();
+  const isDesktop = width > 800;
+  const sidebarVisible = isDesktop ? desktopSidebarVisible : mobileSidebarVisible;
+  const drawerOpen = !isDesktop && mobileSidebarVisible;
+  const dismissDrawer = () => setMobileSidebarVisible(false);
+  const toggleSidebar = () => {
+    if (isDesktop) setDesktopSidebarVisible(!desktopSidebarVisible);
+    else setMobileSidebarVisible((visible) => !visible);
+  };
   const pathname = usePathname();
+  const { year: routedYear } = useGlobalSearchParams();
   const [refreshing, setRefreshing] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -74,6 +91,7 @@ function InnerLayout() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setMobileSidebarVisible(false);
         setPaletteOpen((v) => !v);
       }
     };
@@ -81,7 +99,7 @@ function InnerLayout() {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
-  const paletteSeason = seasonFromRoute(pathname) ?? DEFAULT_SEASON;
+  const paletteSeason = searchSeasonForLocation(pathname, routedYear);
   const scrollViewRef = useRef<ScrollView>(null);
   
   const theme = {
@@ -89,8 +107,7 @@ function InnerLayout() {
     contentBackground: isDarkMode ? 'rgba(42, 42, 42, 0.8)' : '#F8FAFC',
     pageBackground: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#fff',
     sidebarBackground: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#fff',
-    closeButtonBackground: isDarkMode ? 'rgba(42, 42, 42, 0.8)' : '#fff',
-    closeButtonTouchBackground: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#fff',
+    sidebarBorder: isDarkMode ? '#4B5563' : '#e5e7eb',
     iconFill: isDarkMode ? '#fff' : '#000',
   };
 
@@ -108,10 +125,25 @@ function InnerLayout() {
     }
   }, [isDarkMode, theme.backgroundColor]);
 
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Tab') document.documentElement.setAttribute('data-keyboard-nav', '');
+    };
+    const pointer = () => document.documentElement.removeAttribute('data-keyboard-nav');
+    window.addEventListener('keydown', keyboard, true);
+    window.addEventListener('pointerdown', pointer, true);
+    return () => {
+      window.removeEventListener('keydown', keyboard, true);
+      window.removeEventListener('pointerdown', pointer, true);
+      pointer();
+    };
+  }, []);
+
   const routeLabels: Record<string, string> = {
-    index: 'Home', canopy: 'CANOPY', age: 'AGE', intothedeep: 'DIVE', energize: 'ENERGIZE',
-    forward: 'FORWARD', gameChangers: 'GAMECHANGERS', inshow: 'INSHOW',
-    rise: 'RISE', discord: 'Discord', app: 'App', ScoutSheet: 'ScoutSheet',
+    index: 'Home', canopy: 'Canopy', age: 'Age', intothedeep: 'Dive', energize: 'Energize',
+    forward: 'Forward', gameChangers: 'Game Changers', inshow: 'In Show',
+    rise: 'Rise', discord: 'Discord', app: 'App', ScoutSheet: 'ScoutSheet',
     tranks: 'Teams', tauto: 'Auto', ttele: 'TeleOp', tendgame: 'Endgame',
     mranks: 'Matches', qual: 'Qualifiers', finals: 'Finals', premier: 'Premier',
     tac: 'Terms & Conditions', privacy: 'Privacy Policy', systemstatus: 'Systems Status',
@@ -119,9 +151,6 @@ function InnerLayout() {
   };
   
   const currentPage = routeLabels[pathname?.split('/').pop() || ''] || '';
-  const sidebarTranslateX = useRef(new Animated.Value(sidebarVisible ? 0 : -209)).current;
-  const overlayOpacity = useRef(new Animated.Value(sidebarVisible ? 1 : 0)).current;
-  const sidebarWidth = useRef(new Animated.Value(180)).current;
 
   useEffect(() => {
     const pathSegments = pathname?.split('/').filter(Boolean) || [];
@@ -142,8 +171,6 @@ function InnerLayout() {
     }
   }, [pathname, customSuffix]);
 
-  const isDesktop = screenWidth > 800;
-
   const onRefresh = async () => {
     setRefreshing(true);
     router.replace(pathname as any);
@@ -151,44 +178,32 @@ function InnerLayout() {
   };
 
   useEffect(() => {
-    const subscription = Dimensions.addEventListener('change', ({ window }) => {
-      setScreenWidth(window.width);
-    });
-    return () => subscription?.remove();
-  }, []);
-
-  useEffect(() => {
     scrollViewRef.current?.scrollTo({ y: 0, animated: true });
   }, [pathname]);
 
+  // This is transient drawer state, not a route or desktop preference. Back /
+  // Forward may change only a query string, which usePathname won't observe.
   useEffect(() => {
-    if (isDesktop) {
-      Animated.timing(sidebarWidth, {
-        toValue: sidebarVisible ? 209 : 0,
-        duration: 200,
-        useNativeDriver: false,
-      }).start();
-    }
-  }, [sidebarVisible, isDesktop]);
+    setMobileSidebarVisible(false);
+  }, [pathname, isDesktop]);
 
   useEffect(() => {
-    if (!isDesktop) {
-      Animated.parallel([
-        Animated.timing(sidebarTranslateX, {
-          toValue: sidebarVisible ? 0 : -209,
-          duration: 200,
-          useNativeDriver: false,
-        }),
-        Animated.timing(overlayOpacity, {
-          toValue: sidebarVisible ? 1 : 0,
-          duration: 200,
-          useNativeDriver: false,
-        }),
-      ]).start();
-    }
-  }, [sidebarVisible, isDesktop]);
+    if (Platform.OS !== 'web' || !drawerOpen) return;
+    const closeOnHistoryNavigation = () => setMobileSidebarVisible(false);
+    window.addEventListener('popstate', closeOnHistoryNavigation);
+    // If a browser restores this document from history, restore the page but
+    // not a stale overlay. Ordinary browser-tab switching triggers neither.
+    const closeOnRestore = (event: PageTransitionEvent) => {
+      if (event.persisted) closeOnHistoryNavigation();
+    };
+    window.addEventListener('pageshow', closeOnRestore);
+    return () => {
+      window.removeEventListener('popstate', closeOnHistoryNavigation);
+      window.removeEventListener('pageshow', closeOnRestore);
+    };
+  }, [drawerOpen]);
 
-  if (!fontsLoaded || isLoading) {
+  if (!fontsLoaded || isLoading || (isDesktop && !sidebarPreferenceReady)) {
     return <View style={[styles.loadingContainer, { backgroundColor: theme.backgroundColor }]} />;
   }
 
@@ -204,41 +219,19 @@ function InnerLayout() {
     );
   }
   
-  if (isDesktop) {
-    return (
-      <View style={[styles2.container, { backgroundColor: theme.backgroundColor }]}>
-        <StatusBar barStyle={barStyle} backgroundColor={theme.backgroundColor} />
-        <Animated.View style={[styles2.sidebar, { width: sidebarWidth, backgroundColor: theme.sidebarBackground }]}>
-          {sidebarVisible && <LeftSidebar close={() => setSidebarVisible(false)} isMobile={false} />}
-        </Animated.View>
-
-        <View style={[styles2.contentArea, { backgroundColor: theme.contentBackground }]}>
-          <HeaderBar toggleSidebar={() => setSidebarVisible(!sidebarVisible)} currentPage={currentPage} scrolled={scrolled} />
-          <ScrollView
-            ref={scrollViewRef}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-            contentContainerStyle={[styles2.scrollContent, { backgroundColor: theme.backgroundColor }]}
-          >
-            <View style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
-              <View style={styles.pageInner}>
-                <Slot />
-              </View>
-            </View>
-            <Footer />
-          </ScrollView>
-        </View>
-        <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} year={paletteSeason} />
-      </View>
-    );
-  }
-
   return (
     <View style={[styles.container, { backgroundColor: theme.backgroundColor }]}>
       <StatusBar barStyle={barStyle} backgroundColor={theme.backgroundColor} />
-      <View style={[styles.contentArea, { backgroundColor: theme.backgroundColor }]}>
-        <HeaderBar toggleSidebar={() => setSidebarVisible(!sidebarVisible)} currentPage={currentPage} scrolled={scrolled} />
+      {isDesktop && sidebarVisible && (
+        <View style={[styles.sidebar, { backgroundColor: theme.sidebarBackground }]}>
+          <LeftSidebar />
+        </View>
+      )}
+
+      <View style={[styles.contentArea, { backgroundColor: isDesktop ? theme.contentBackground : theme.backgroundColor }]}
+        aria-hidden={drawerOpen} accessibilityElementsHidden={drawerOpen}
+        importantForAccessibility={drawerOpen ? 'no-hide-descendants' : 'auto'}>
+        <HeaderBar toggleSidebar={toggleSidebar} sidebarVisible={sidebarVisible} currentPage={currentPage} scrolled={scrolled} />
         <ScrollView
           ref={scrollViewRef}
           onScroll={handleScroll}
@@ -246,7 +239,7 @@ function InnerLayout() {
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[styles.scrollContent, { backgroundColor: theme.backgroundColor }]}
         >
-          <View style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
+          <View role="main" style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
             <View style={styles.pageInner}>
               <Slot />
             </View>
@@ -255,22 +248,24 @@ function InnerLayout() {
         </ScrollView>
       </View>
 
-      {sidebarVisible && (
-        <Animated.View style={[styles.blurOverlay, { opacity: overlayOpacity }]}>
-          <TouchableOpacity style={{ flex: 1 }} onPress={() => setSidebarVisible(false)} activeOpacity={1} />
-        </Animated.View>
+      {drawerOpen && (
+        <Modal visible transparent animationType="none" accessibilityLabel="Site navigation" onRequestClose={dismissDrawer}>
+          <View style={styles.drawerOverlay}>
+            <View aria-hidden importantForAccessibility="no" onStartShouldSetResponder={() => true}
+              onResponderRelease={dismissDrawer} style={styles.backdrop} />
+            <View style={[styles.drawer, { backgroundColor: theme.sidebarBackground }]}>
+              <View style={[styles.drawerHeader, { borderBottomColor: theme.sidebarBorder }]}>
+                <Text style={[styles.drawerTitle, { color: theme.iconFill }]}>Navigation</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Close sidebar"
+                  style={styles.closeButton} onPress={dismissDrawer}>
+                  <Cancel width={17} height={17} fill={theme.iconFill} />
+                </Pressable>
+              </View>
+              <LeftSidebar onNavigate={dismissDrawer} />
+            </View>
+          </View>
+        </Modal>
       )}
-
-      <Animated.View style={[styles.sidebar, { transform: [{ translateX: sidebarTranslateX }], backgroundColor: theme.sidebarBackground }]}>
-        <LeftSidebar close={() => setSidebarVisible(false)} isMobile={true} />
-        {sidebarVisible && (
-          <Animated.View style={[styles.closeButton, { opacity: overlayOpacity, backgroundColor: theme.closeButtonBackground }]}>
-            <TouchableOpacity style={[styles.closeButtonTouch, { backgroundColor: theme.closeButtonTouchBackground }]} onPress={() => setSidebarVisible(false)}>
-              <Cancel width={16} height={16} fill={theme.iconFill} />
-            </TouchableOpacity>
-          </Animated.View>
-        )}
-      </Animated.View>
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} year={paletteSeason} />
     </View>
@@ -279,21 +274,16 @@ function InnerLayout() {
 
 const styles = StyleSheet.create({
   loadingContainer: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  container: { flex: 1, flexDirection: 'row' },
-  contentArea: { flex: 1, flexDirection: 'column' },
+  container: { flex: 1, flexDirection: 'row', ...(Platform.OS === 'web' && ({ isolation: 'isolate' } as const)) },
+  contentArea: { flex: 1, minWidth: 0, flexDirection: 'column' },
   pageContent: { flex: 1, padding: 15, alignItems: 'center' },
   pageInner: { flex: 1, width: '100%', maxWidth: 1320, alignSelf: 'center' },
   scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
-  sidebar: { position: 'absolute', top: 0, left: 0, width: 209, height: '100%', zIndex: 1000 },
-  blurOverlay: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(0, 0, 0, 0.3)', zIndex: 999 },
-  closeButton: { position: 'absolute', top: 10, right: -40, zIndex: 1001, borderRadius: 6 },
-  closeButtonTouch: { width: 30, height: 30, borderRadius: 6, justifyContent: 'center', alignItems: 'center' },
-});
-
-const styles2 = StyleSheet.create({
-  container: { flexDirection: 'row', flex: 1 },
-  sidebar: { overflow: 'hidden' },
-  contentArea: { flex: 1, flexDirection: 'column' },
-  pageContent: { flex: 1, padding: 20 },
-  scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
+  sidebar: { width: 209, overflow: 'hidden' },
+  drawerOverlay: { flex: 1, flexDirection: 'row' },
+  backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.38)' },
+  drawer: { width: 209, maxWidth: '88%' },
+  drawerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingLeft: 15, paddingRight: 7, borderBottomWidth: 1 },
+  drawerTitle: { fontSize: 13, fontWeight: '600' },
+  closeButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
 });

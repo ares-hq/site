@@ -34,9 +34,9 @@ export function TableShell({
   );
 }
 
-export function TableHead({ children }: { children: React.ReactNode }) {
+export function TableHead({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const t = useTheme();
-  return <View style={[styles.headRow, { borderBottomColor: t.c.border }]}>{children}</View>;
+  return <View style={[styles.headRow, { borderBottomColor: t.c.border }, style]}>{children}</View>;
 }
 
 export function HeadCell({
@@ -63,6 +63,8 @@ export function HeadCell({
   return (
     <Wrap
       onPress={onPress}
+      accessibilityRole={sortable ? 'button' : undefined}
+      accessibilityLabel={sortable ? active ? `${label}, sorted ${dir === 'asc' ? 'ascending' : 'descending'}` : `Sort by ${label}` : undefined}
       style={[
         styles.headCell,
         width != null ? { width } : { flex },
@@ -89,12 +91,14 @@ export function TableRow({
   last = false,
   active = false,
   children,
+  style,
 }: {
   onPress?: () => void;
   first?: boolean;
   last?: boolean;
   active?: boolean;
   children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
   return (
@@ -107,6 +111,7 @@ export function TableRow({
         // No corner rounding here — these rows live inside a padded, bordered TableShell well.
         !last && { borderBottomWidth: 1, borderBottomColor: t.c.border },
         { backgroundColor: hovered || active ? t.c.border : 'transparent' },
+        style,
       ]}
     >
       {children}
@@ -257,11 +262,13 @@ export function TeamPill({
   onPress,
   side,
   highlight = false,
+  compact = false,
 }: {
   teamNumber?: number;
   onPress?: () => void;
   side?: 'red' | 'blue';
   highlight?: boolean;
+  compact?: boolean;
 }) {
   const t = useTheme();
   if (!teamNumber) return null;
@@ -276,6 +283,7 @@ export function TeamPill({
         const m = highlight ? MARK : hovered ? MARK_HOVER : null;
         return [
           styles.teamPill,
+          compact && styles.teamPillCompact,
           webTransition(),
           {
             backgroundColor: m ? m.bg[k] : sideBg ?? t.c.bgSubtle,
@@ -421,6 +429,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     ...(Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : {}),
   },
+  teamPillCompact: { paddingHorizontal: 4.5, gap: 3 },
   pillDot: { width: 4, height: 4, borderRadius: 2 },
   teamPillText: { fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

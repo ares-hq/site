@@ -1,16 +1,17 @@
 // SearchDropdown.tsx — global team / event search used in the header.
+import { exactTeamNumber } from '@/api/official-team';
 import { filterTeams } from '@/api/algorithms/filter';
-import { getEventsBasic } from '@/api/basic-event-service';
-import { getAllTeams } from '@/api/dashboardInfo';
-import { routeFromSeason } from '@/api/utils/seasons';
+import { routeFromSeason, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { SupportedYear } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
+import { useExactOfficialTeam } from '@/components/shared/useExactOfficialTeam';
+import { matchingEvents, useSearchIndex } from '@/components/shared/useSearchIndex';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
-  FlatList,
+  ScrollView,
   Platform,
   Pressable,
   StyleSheet,
@@ -23,6 +24,7 @@ type ResultType = 'team' | 'event';
 type Item = {
   id: string;
   type: ResultType;
+  year: SupportedYear;
   title: string;
   description?: string;
   teamNumber?: number;
@@ -36,21 +38,34 @@ type Props = {
   maxResults?: number;
   zIndex?: number;
   style?: any;
+  compact?: boolean;
 };
 
-const DEBOUNCE_MS = 140;
 const RECENTS_KEY = 'ares:recent-search';
 const MAX_RECENTS = 6;
 const isWeb = Platform.OS === 'web';
 
-const getRoutePath = routeFromSeason;
+function itemDestination(item: Item): string | null {
+  if (!SUPPORTED_YEARS.includes(item.year)) return null;
+  if (item.type === 'team' && item.teamNumber != null && Number.isSafeInteger(item.teamNumber) && item.teamNumber > 0) {
+    return `/dashboards/${routeFromSeason(item.year)}?teamnumber=${item.teamNumber}`;
+  }
+  if (item.type === 'event' && typeof item.eventCode === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(item.eventCode)) {
+    return `/analytics/events/${encodeURIComponent(item.eventCode)}?year=${item.year}`;
+  }
+  return null;
+}
 
 function readRecents(): Item[] {
   if (!isWeb || typeof window === 'undefined') return [];
   try {
     const raw = window.localStorage.getItem(RECENTS_KEY);
     const parsed = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.slice(0, MAX_RECENTS) : [];
+    // Older records did not store their season. Do not guess their destinations.
+    return Array.isArray(parsed) ? parsed.filter((item): item is Item => !!item &&
+      typeof item.id === 'string' && typeof item.title === 'string' &&
+      (item.description === undefined || typeof item.description === 'string') && !!itemDestination(item)
+    ).slice(0, MAX_RECENTS) : [];
   } catch {
     return [];
   }
@@ -98,6 +113,7 @@ const SearchDropdown: React.FC<Props> = ({
   maxResults = 24,
   zIndex = 99999,
   style,
+  compact = false,
 }) => {
   const t = useTheme();
   const router = useRouter();
@@ -106,106 +122,80 @@ const SearchDropdown: React.FC<Props> = ({
   const [open, setOpen] = useState(false);
   const [focused, setFocused] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [results, setResults] = useState<Item[]>([]);
   const [recents, setRecents] = useState<Item[]>([]);
-  const [teamsData, setTeamsData] = useState<any[] | null>(null);
-  const [eventsData, setEventsData] = useState<any[] | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-
+  const [startedYear, setStartedYear] = useState<SupportedYear | null>(null);
+  const trimmedQuery = query.trim();
+  const wantsIndex = open && trimmedQuery.length > 0;
+  // Empty focus only needs local recents. Once requested, finish the fetch even
+  // if the input blurs or the query is cleared while the sources are pending.
+  useEffect(() => {
+    if (wantsIndex) setStartedYear(year);
+  }, [wantsIndex, year]);
+  const { teams, events, loading: indexLoading, hasError: indexError, retry: retryIndex } = useSearchIndex(year, wantsIndex || startedYear === year);
+  const official = useExactOfficialTeam(year, trimmedQuery, wantsIndex, teams);
+  const officialTeam = official.team;
+  const isLoading = indexLoading || official.loading;
+  const hasError = indexError || official.hasError;
+  const retry = () => { retryIndex(); official.retry(); };
   const inputRef = useRef<TextInput>(null);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const listId = `ares-search-${useId()}`;
+  const optionId = (index: number) => `${listId}-${index}`;
+  const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => setRecents(readRecents()), []);
+  useEffect(() => () => {
+    if (blurTimer.current) clearTimeout(blurTimer.current);
+  }, []);
 
-  useEffect(() => {
-    let cancelled = false;
-    setIsLoading(true);
-    (async () => {
-      const [teams, events] = await Promise.all([
-        getAllTeams(year).catch(() => []),
-        getEventsBasic(year, true).catch(() => []),
-      ]);
-      if (cancelled) return;
-      setTeamsData(teams ?? []);
-      setEventsData(events ?? []);
-      setIsLoading(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [year]);
-
-  const runSearch = useCallback(
-    (q: string) => {
-      const trimmed = q.trim();
-      if (!trimmed) {
-        setResults([]);
-        return;
-      }
-      const lq = trimmed.toLowerCase();
-
-      const teamItems: Item[] = filterTeams(teamsData ?? [], trimmed)
-        .slice(0, Math.ceil(maxResults * 0.6))
-        .map((team: any) => ({
-          id: `team-${team.teamNumber}`,
-          type: 'team',
-          title: `Team ${team.teamNumber}`,
-          description: [team.teamName, team.location].filter(Boolean).join(' • ') || undefined,
-          teamNumber: team.teamNumber,
-        }));
-
-      const eventItems: Item[] = (eventsData ?? [])
-        .filter(
-          (ev: any) =>
-            ev.name?.toLowerCase().includes(lq) ||
-            ev.eventCode?.toLowerCase().includes(lq) ||
-            ev.location?.toLowerCase().includes(lq),
-        )
-        .slice(0, Math.floor(maxResults * 0.4))
-        .map((ev: any) => ({
-          id: `event-${ev.eventCode}`,
-          type: 'event',
-          title: ev.name || ev.eventCode,
-          description: ev.location || undefined,
-          eventCode: ev.eventCode,
-        }));
-
-      setResults([...teamItems, ...eventItems]);
-      setSelectedIndex(0);
-    },
-    [teamsData, eventsData, maxResults],
-  );
-
-  useEffect(() => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => runSearch(query), DEBOUNCE_MS);
-    return () => {
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [query, runSearch]);
+  // Calculate the visible and keyboard-selectable rows from the current query
+  // in the same render; a timer would briefly expose the previous query's rows.
+  const results = useMemo<Item[]>(() => {
+    if (!trimmedQuery) return [];
+    const rankedTeams = filterTeams(teams, exactTeamNumber(trimmedQuery)?.toString() ?? trimmedQuery);
+    const teamItems: Item[] = (officialTeam ? [officialTeam, ...rankedTeams.filter((team) => team.teamNumber !== officialTeam.teamNumber)] : rankedTeams)
+      .slice(0, Math.ceil(maxResults * 0.6))
+      .map((team) => ({
+        id: `team-${team.teamNumber}-${year}`,
+        year,
+        type: 'team',
+        title: `Team ${team.teamNumber}`,
+        description: [team.teamName, team.location].filter(Boolean).join(' • ') || undefined,
+        teamNumber: team.teamNumber,
+      }));
+    const eventItems: Item[] = matchingEvents(events, trimmedQuery)
+      .slice(0, Math.floor(maxResults * 0.4))
+      .map((event) => ({
+        id: `event-${event.eventCode}-${year}`,
+        year,
+        type: 'event',
+        title: event.name || event.eventCode,
+        description: event.location || undefined,
+        eventCode: event.eventCode,
+      }));
+    return [...teamItems, ...eventItems];
+  }, [trimmedQuery, teams, events, maxResults, officialTeam, year]);
 
   const handleSelect = useCallback(
     (item: Item) => {
+      const href = itemDestination(item);
+      if (!href) return;
       const next = [item, ...recents.filter((r) => r.id !== item.id)].slice(0, MAX_RECENTS);
       setRecents(next);
       writeRecents(next);
 
-      if (item.type === 'team' && item.teamNumber != null) {
-        router.push(`/dashboards/${getRoutePath(year)}?teamnumber=${item.teamNumber}` as any);
-        onSelectTeam?.(item.teamNumber);
-      } else if (item.type === 'event' && item.eventCode) {
-        router.push(`/analytics/events/${item.eventCode}` as any);
-      }
+      router.push(href as any);
+      if (item.type === 'team' && item.teamNumber != null) onSelectTeam?.(item.teamNumber);
       setOpen(false);
       setQuery('');
       inputRef.current?.blur();
     },
-    [recents, router, year, onSelectTeam],
+    [recents, router, onSelectTeam],
   );
 
   const clearRecents = () => {
     setRecents([]);
     writeRecents([]);
+    inputRef.current?.focus();
   };
 
   // Rows shown in the panel: either live results or (empty query) recents.
@@ -218,36 +208,50 @@ const SearchDropdown: React.FC<Props> = ({
     setSelectedIndex((i) => Math.min(i, Math.max(0, rows.length - 1)));
   }, [rows.length]);
 
-  // ⌘K opens the command palette (app/_layout.tsx) — this chip is just the hint.
-  // Arrows / Enter / Esc while the input is focused. Handled directly on the input so
-  // it always sees the current rows + selection (no stale document-listener closure).
+  const panelVisible = open && (focused || rows.length > 0 || trimmedQuery.length > 0);
+  const hasOptions = panelVisible && rows.length > 0;
+  const visibleOption = Math.min(selectedIndex, rows.length - 1);
+  const webCombobox = isWeb ? {
+    role: 'combobox' as const,
+    'aria-expanded': hasOptions,
+    'aria-autocomplete': 'list' as const,
+    'aria-controls': hasOptions ? listId : undefined,
+    'aria-activedescendant': hasOptions ? optionId(visibleOption) : undefined,
+  } : {};
+
   const onInputKey = (e: any) => {
+    if (e?.nativeEvent?.isComposing || e?.nativeEvent?.keyCode === 229) return;
     const key: string = e?.nativeEvent?.key;
-    if (key === 'ArrowDown') {
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
       e.preventDefault?.();
+      const next = !open ? (key === 'ArrowDown' ? 0 : Math.max(0, rows.length - 1)) :
+        Math.max(0, Math.min(selectedIndex + (key === 'ArrowDown' ? 1 : -1), rows.length - 1));
       setOpen(true);
-      setSelectedIndex((p) => Math.min(p + 1, rows.length - 1));
-    } else if (key === 'ArrowUp') {
+      setSelectedIndex(next);
+      if (isWeb) requestAnimationFrame(() => document.getElementById(optionId(next))?.scrollIntoView({ block: 'nearest' }));
+    } else if (key === 'Enter' && panelVisible) {
       e.preventDefault?.();
-      setSelectedIndex((p) => Math.max(p - 1, 0));
-    } else if (key === 'Enter') {
-      e.preventDefault?.();
-      const target = rows[selectedIndex] ?? rows[0];
+      const target = rows[visibleOption];
       if (target) handleSelect(target);
-    } else if (key === 'Escape') {
+    } else if (key === 'Escape' && panelVisible) {
+      e.preventDefault?.();
       setOpen(false);
-      inputRef.current?.blur();
     }
   };
 
-  const panelVisible = open && (isLoading || rows.length > 0 || query.trim().length > 0);
-
   const renderRow = (item: Item, index: number) => {
-    const selected = index === selectedIndex;
+    const selected = index === visibleOption;
+    const description = [showingRecents ? `${item.year} season` : null, item.description].filter(Boolean).join(' · ');
     return (
       <Pressable
         key={item.id}
-        onPressIn={() => handleSelect(item)}
+        accessibilityRole={isWeb ? undefined : 'button'}
+        role={isWeb ? 'option' : undefined}
+        nativeID={isWeb ? optionId(index) : undefined}
+        tabIndex={isWeb ? -1 : undefined}
+        aria-selected={isWeb ? selected : undefined}
+        accessibilityLabel={[item.title, description].filter(Boolean).join(', ')}
+        onPress={() => handleSelect(item)}
         onHoverIn={() => setSelectedIndex(index)}
         style={[
           styles.row,
@@ -266,7 +270,7 @@ const SearchDropdown: React.FC<Props> = ({
           <Text style={styles.rowTitle} numberOfLines={1}>
             <Highlight text={item.title} query={showingRecents ? '' : query} color={t.c.text} matchColor={t.c.accentText} />
           </Text>
-          {!!item.description && (
+          {!!description && (
             <Text style={[styles.rowDesc, { color: t.c.textMuted }]} numberOfLines={1}>
               {item.description}
             </Text>
@@ -285,52 +289,65 @@ const SearchDropdown: React.FC<Props> = ({
   );
 
   return (
-    <View style={[styles.wrap, { zIndex }, style]}>
+    <View style={[styles.wrap, compact && styles.wrapCompact, { zIndex }, style]}
+      onBlur={isWeb ? (event) => {
+        // Focus may move to Clear or Try again without leaving search.
+        const root = event.currentTarget as unknown as HTMLElement;
+        if (blurTimer.current) clearTimeout(blurTimer.current);
+        blurTimer.current = setTimeout(() => {
+          if (!root.contains(document.activeElement)) setOpen(false);
+        }, 120);
+      } : undefined}>
       <Pressable
+        tabIndex={isWeb ? -1 : undefined}
         onPress={() => inputRef.current?.focus()}
         style={[
           styles.inputWrap,
           webTransition('border-color, background-color'),
           {
             backgroundColor: t.c.field,
-            borderColor: focused ? t.c.accent : t.c.border,
+            borderColor: focused ? t.c.borderStrong : t.c.border,
           },
         ]}
       >
-        <Feather name="search" size={14} color={focused ? t.c.accent : t.c.textMuted} />
+        <View style={styles.inputIcon} aria-hidden><Feather name="search" size={14} color={t.c.textMuted} /></View>
         <TextInput
           ref={inputRef}
+          {...webCombobox}
           value={query}
           onChangeText={(v) => {
             setQuery(v);
+            setSelectedIndex(0);
             setOpen(true);
           }}
           onFocus={() => {
+            if (blurTimer.current) clearTimeout(blurTimer.current);
             setFocused(true);
             setOpen(true);
           }}
           onBlur={() => {
             setFocused(false);
-            setTimeout(() => setOpen(false), 120);
+            if (!isWeb) blurTimer.current = setTimeout(() => setOpen(false), 120);
           }}
           onKeyPress={onInputKey}
-          onSubmitEditing={() => {
+          onSubmitEditing={isWeb ? undefined : () => {
             const target = rows[selectedIndex] ?? rows[0];
             if (target) handleSelect(target);
           }}
           blurOnSubmit={false}
           returnKeyType="go"
-          placeholder={isLoading ? 'Loading…' : placeholder}
+          accessibilityLabel={placeholder}
+          placeholder={compact && placeholder === 'Search teams & events' ? 'Search' : placeholder}
           placeholderTextColor={t.c.textMuted}
           style={[styles.input, { color: t.c.text }]}
           autoCorrect={false}
           autoCapitalize="none"
         />
         {query.length > 0 ? (
-          <Pressable onPress={() => { setQuery(''); inputRef.current?.focus(); }} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => { setQuery(''); setSelectedIndex(0); inputRef.current?.focus(); }} hitSlop={8}>
             <Feather name="x" size={13} color={t.c.textMuted} />
           </Pressable>
-        ) : (
+        ) : !compact && (
           <View style={[styles.kbd, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
             <Text style={[styles.kbdText, { color: t.c.textFaint }]}>⌘K</Text>
           </View>
@@ -345,8 +362,8 @@ const SearchDropdown: React.FC<Props> = ({
             { backgroundColor: t.c.raised, borderColor: t.c.border, zIndex: zIndex + 10 },
           ]}
         >
-          {isLoading ? (
-            <View style={{ paddingVertical: 8 }}>
+          {!showingRecents && isLoading && rows.length === 0 ? (
+            <View accessibilityRole="progressbar" accessibilityLabel="Loading teams and events" style={{ paddingVertical: 8 }}>
               {[0, 1, 2].map((i) => (
                 <View key={i} style={styles.row}>
                   <View style={[styles.rowIcon, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]} />
@@ -357,54 +374,48 @@ const SearchDropdown: React.FC<Props> = ({
                 </View>
               ))}
             </View>
-          ) : showingRecents ? (
-            recents.length > 0 ? (
-              <FlatList
-                data={recents}
-                keyExtractor={(it) => it.id}
-                keyboardShouldPersistTaps="handled"
-                style={{ maxHeight: 320 }}
-                ListHeaderComponent={
-                  <SectionLabel
-                    right={
-                      <Pressable onPress={clearRecents} hitSlop={6}>
-                        <Text style={[styles.clearText, { color: t.c.textFaint }]}>Clear</Text>
-                      </Pressable>
-                    }
-                  >
-                    Recent
-                  </SectionLabel>
-                }
-                renderItem={({ item, index }) => renderRow(item, index)}
-              />
-            ) : (
-              <View style={styles.hintBox}>
-                <Text style={[styles.hintTitle, { color: t.c.textMuted }]}>Search anything</Text>
-                <Text style={[styles.hintText, { color: t.c.textFaint }]}>
-                  Try a team number, a team name, or an event.
-                </Text>
-              </View>
-            )
           ) : rows.length > 0 ? (
-            <FlatList
-              data={[
-                ...(teamRows.length ? [{ __section: 'Teams' }] : []),
-                ...teamRows,
-                ...(eventRows.length ? [{ __section: 'Events' }] : []),
-                ...eventRows,
-              ]}
-              keyExtractor={(row: any, i) => (row.__section ? `s-${row.__section}` : row.id + i)}
-              keyboardShouldPersistTaps="handled"
-              style={{ maxHeight: 340 }}
-              renderItem={({ item }: any) => {
-                if (item.__section) return <SectionLabel>{item.__section}</SectionLabel>;
-                const idx = rows.findIndex((r) => r.id === item.id);
-                return renderRow(item, idx);
-              }}
-            />
+            <>
+              {showingRecents && <SectionLabel right={
+                <Pressable accessibilityRole="button" accessibilityLabel="Clear recent searches" onPress={clearRecents} hitSlop={6}>
+                  <Text style={[styles.clearText, { color: t.c.textFaint }]}>Clear</Text>
+                </Pressable>
+              }>Recent</SectionLabel>}
+              {(() => {
+                const list = <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 320 }}>
+                  {showingRecents ? recents.map(renderRow) : <>
+                    {teamRows.length > 0 && <View aria-hidden={isWeb || undefined}><SectionLabel>Teams</SectionLabel></View>}
+                    {teamRows.map(renderRow)}
+                    {eventRows.length > 0 && <View aria-hidden={isWeb || undefined}><SectionLabel>Events</SectionLabel></View>}
+                    {eventRows.map((item, i) => renderRow(item, teamRows.length + i))}
+                  </>}
+                </ScrollView>;
+                return isWeb ? <div id={listId} role="listbox" aria-label={showingRecents ? 'Recent searches' : 'Search results'}>{list}</div> : list;
+              })()}
+              {!showingRecents && (isLoading || hasError) && <View style={styles.hintBox}>
+                <Text accessibilityLiveRegion="polite" style={[styles.hintText, { color: t.c.textMuted }]}>
+                  {isLoading ? 'Loading more search results…' : 'Some search results couldn’t load.'}
+                </Text>
+                {!isLoading && <Pressable accessibilityRole="button" onPress={retry}>
+                  <Text style={[styles.hintText, { color: t.c.accentText }]}>Try again</Text>
+                </Pressable>}
+              </View>}
+            </>
+          ) : showingRecents ? (
+            <View style={styles.hintBox}>
+              <Text style={[styles.hintTitle, { color: t.c.textMuted }]}>Search anything</Text>
+              <Text style={[styles.hintText, { color: t.c.textFaint }]}>Try a team number, a team name, or an event.</Text>
+            </View>
+          ) : hasError ? (
+            <View style={styles.hintBox}>
+              <Text accessibilityLiveRegion="polite" style={[styles.hintTitle, { color: t.c.textMuted }]}>Search data couldn’t load</Text>
+              <Pressable accessibilityRole="button" onPress={retry}>
+                <Text style={[styles.hintText, { color: t.c.accentText }]}>Try again</Text>
+              </Pressable>
+            </View>
           ) : (
             <View style={styles.hintBox}>
-              <Text style={[styles.hintTitle, { color: t.c.textMuted }]}>No matches for “{query.trim()}”</Text>
+              <Text accessibilityLiveRegion="polite" style={[styles.hintTitle, { color: t.c.textMuted }]}>No matches for “{trimmedQuery}”</Text>
               <Text style={[styles.hintText, { color: t.c.textFaint }]}>Check the spelling or try a team number.</Text>
             </View>
           )}
@@ -416,6 +427,8 @@ const SearchDropdown: React.FC<Props> = ({
 
 const styles = StyleSheet.create({
   wrap: { position: 'relative', width: 256, zIndex: 99999 },
+  wrapCompact: { width: '100%' },
+  inputIcon: { width: 14, height: 17, justifyContent: 'center', flexShrink: 0 },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -428,6 +441,7 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
+    minWidth: 0,
     fontSize: 13,
     padding: 0,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}),

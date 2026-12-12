@@ -1,4 +1,5 @@
 import { isPostedEventResult, isPostedMatchScore } from '../../api/event-results-state';
+import type { OfflineScheduleRow } from './offlineScout';
 
 type Row = Record<string, unknown>;
 const object = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -60,6 +61,14 @@ export function readPublishedSchedule(value: unknown, kind: 'qual' | 'playoff' |
   }
   if (value.length && !matches.size) return null;
   return [...matches.values()].sort((a, b) => a.number - b.number || a.series - b.series || a.key.localeCompare(b.key));
+}
+
+/** Persist only planned times and teams, never results. */
+export function offlineScheduleRows(matches: PublishedMatch[] | null): OfflineScheduleRow[] | null {
+  if (!matches || matches.length > 350) return null;
+  return matches.map(({ number, time, red, blue }) => ({
+    number, time: time && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(time) ? time.slice(0, 16) : null, red, blue,
+  }));
 }
 
 /** Keep pairings from the schedule and accept final scores from either FIRST feed. */

@@ -67,6 +67,9 @@ export function SectionHeader({
       {collapsible ? (
         <Pressable
           onPress={onToggle}
+          accessibilityRole="button"
+          accessibilityLabel={title}
+          aria-expanded={!collapsed}
           style={[styles.toggle, webTransition('background-color'), isWeb && ({ cursor: 'pointer' } as any)]}
         >
           {label}
@@ -141,16 +144,22 @@ export function PageHeader({
   title,
   subtitle,
   right,
+  stackRight = false,
+  inlineTitleSize,
 }: {
   title: string;
   subtitle?: string;
   right?: React.ReactNode;
+  stackRight?: boolean;
+  /** Optional compact title for a mobile-only inline accessory. */
+  inlineTitleSize?: number;
 }) {
   const t = useTheme();
+  const compactInline = inlineTitleSize !== undefined && !stackRight;
   return (
-    <View style={styles.pageHeader}>
-      <View style={{ flex: 1, minWidth: 200 }}>
-        <Text style={[t.font.display as TextStyle, { color: t.c.text }]}>{title}</Text>
+    <View style={[styles.pageHeader, stackRight && styles.pageHeaderStacked, compactInline && styles.pageHeaderCompactInline]}>
+      <View style={[stackRight ? styles.pageHeaderFullTitle : styles.pageHeaderTitle, compactInline && styles.pageHeaderCompactTitle]}>
+        <Text style={[t.font.display as TextStyle, { color: t.c.text }, compactInline && { fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }, compactInline && Platform.OS === 'web' && ({ textWrap: 'balance', overflowWrap: 'anywhere' } as TextStyle)]}>{title}</Text>
         {!!subtitle && (
           <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, marginTop: 4 }]}>{subtitle}</Text>
         )}
@@ -258,6 +267,11 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 16,
   },
+  pageHeaderStacked: { flexDirection: 'column', justifyContent: 'flex-start', flexWrap: 'nowrap', gap: 6 },
+  pageHeaderFullTitle: { width: '100%', minWidth: 0 },
+  pageHeaderTitle: { flex: 1, minWidth: 200 },
+  pageHeaderCompactInline: { flexWrap: 'nowrap', gap: 7 },
+  pageHeaderCompactTitle: { minWidth: 0 },
   chip: {
     flexDirection: 'row',
     alignItems: 'center',

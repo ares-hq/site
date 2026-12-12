@@ -1,16 +1,20 @@
 import { usePageTitleContext } from '@/app/_layout';
 import { Feather } from '@expo/vector-icons';
+import { Picker } from '@react-native-picker/picker';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { TableSkeleton } from '@/components/shared/Skeleton';
 import { MetaRow } from '@/components/shared/MetaRow';
 import { webTransition } from '@/components/shared/motion';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TablePager, TableRow, TableShell, tableStyles } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
+import { restoreEventView } from './event-view-state';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
 import { useRouter } from 'expo-router';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+    Platform,
     Pressable,
     RefreshControl,
     ScrollView,
@@ -24,13 +28,17 @@ import {
 } from 'react-native';
 import Down from '../../assets/icons/caret-down.svg';
 import Check from '../../assets/icons/check-circle.svg';
-import { BasicEventInfo, SupportedYear } from '@/api/utils/types';
+import type { SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { getEventsBasic } from '@/api/basic-event-service';
+import { ApiClient } from '@/api/utils/api-client';
+import {
+    createEventCalendar, dayKey, eventLocationKey, eventLocations, normalizeEventList, normalizeSearch, searchableEvent, matchesEventDateScope,
+    type EventDateScope, type EventListEntry,
+} from './event-list-filters';
 
 const ITEMS_PER_PAGE = 24;
 const MONTHS = ['All', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const SEARCH_DEBOUNCE_MS = 300;
 const CACHE_DURATION_MS = 15 * 60 * 1000; // 15 minutes
 
 const GAME_NAMES: Record<SupportedYear, string> = {
@@ -38,40 +46,21 @@ const GAME_NAMES: Record<SupportedYear, string> = {
     2022: 'Power Play', 2023: 'Centerstage', 2024: 'Into the Deep', 2025: 'Decode', 2026: 'BioBuzz',
 };
 
-// Global cache for API responses
-const eventsCache = new Map<SupportedYear, { data: BasicEventInfo[], timestamp: number }>();
-
-// Cache cleanup function
-const cleanupCache = () => {
-    const now = Date.now();
-    const keysToDelete: SupportedYear[] = [];
-    eventsCache.forEach((value, key) => {
-        if (now - value.timestamp > CACHE_DURATION_MS) {
-            keysToDelete.push(key);
-        }
-    });
-    keysToDelete.forEach(key => eventsCache.delete(key));
+// The all-events page keeps richer location metadata. Keep that separate from
+// the existing compact data used by Premier and Championships.
+const eventsCache = new Map<string, { data: EventListEntry[]; timestamp: number }>();
+const ALL_STATUSES = ['upcoming', 'ongoing', 'completed'] as const;
+const DATE_SHORTCUTS: ReadonlyArray<{ value: EventDateScope; label: string }> = [
+    { value: 'all', label: 'Any date' }, { value: 'today', label: 'Today' }, { value: 'weekend', label: 'This weekend' },
+];
+const initialEventView = {
+    selectedYear: DEFAULT_SEASON as SupportedYear,
+    searchQuery: '', page: 0,
+    eventSort: 'date' as 'name' | 'status' | 'date', eventSortAsc: false,
+    selectedMonth: 'All', statusFilters: [...ALL_STATUSES], country: '', region: '', dateScope: 'all' as EventDateScope,
 };
-
-// Run cleanup periodically
-setInterval(cleanupCache, 60000); // Clean every minute
-
-// Debounce hook
-const useDebounce = (value: string, delay: number) => {
-    const [debouncedValue, setDebouncedValue] = useState(value);
-    
-    useEffect(() => {
-        const handler = setTimeout(() => {
-            setDebouncedValue(value);
-        }, delay);
-        
-        return () => {
-            clearTimeout(handler);
-        };
-    }, [value, delay]);
-    
-    return debouncedValue;
-};
+type EventLoad = { year: SupportedYear; events: EventListEntry[]; timestamp: number } | null;
+const shortDateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
 const STATUS_COLOR = { upcoming: '#3B82F6', ongoing: '#F59E0B', completed: '#059669' } as const;
 const STATUS_ORDER: Record<string, number> = { ongoing: 0, upcoming: 1, completed: 2 };
@@ -79,159 +68,200 @@ const STATUS_ORDER: Record<string, number> = { ongoing: 0, upcoming: 1, complete
 /** Compact date for the events table — "Nov 8" rather than a long locale string. */
 function shortDate(ev: { date?: string; rawDate?: string }): string {
   const raw = ev.rawDate || ev.date || '';
-  const d = new Date(raw);
+  const d = new Date(dayKey(raw) || raw);
   if (!Number.isNaN(d.getTime())) {
-    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    return shortDateFormat.format(d);
   }
   // fall back to the first date-ish token of whatever string we got
   const m = (ev.date || '').match(/[A-Za-z]{3,}\.?\s?\d{1,2}/);
   return m ? m[0].replace('.', '') : (ev.date || '').slice(0, 6);
 }
 
-const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ pageTitle, summary }) => {
-    const { width } = useWindowDimensions();
+function EventFilterPicker({ label, placeholder, value, options, enabled, compact, onChange }: {
+    label: string;
+    placeholder: string;
+    value: string;
+    options: ReadonlyArray<{ value: string; label: string }>;
+    enabled: boolean;
+    compact: boolean;
+    onChange: (value: string) => void;
+}) {
+    const t = useTheme();
+    const [focused, setFocused] = useState(false);
+    const web = Platform.OS === 'web';
+    const display = options.find((option) => option.value === value)?.label ?? placeholder;
+    return (
+        <View style={[
+            tableStyles.actionBtn, styles.filterControl, styles.pickerControl, compact && styles.compactPicker,
+            { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : t.c.border },
+        ]}>
+            <Picker
+                accessibilityLabel={label}
+                selectedValue={value}
+                enabled={enabled}
+                onValueChange={(next: string) => onChange(next)}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                dropdownIconColor={t.c.textMuted}
+                style={web ? styles.webPicker : [styles.nativePicker, { color: t.c.text }]}
+            >
+                <Picker.Item label={placeholder} value="" />
+                {options.map((option) => <Picker.Item key={option.value} label={option.label} value={option.value} />)}
+            </Picker>
+            {web && (
+                <View aria-hidden pointerEvents="none" style={styles.pickerFace}>
+                    <Text numberOfLines={1} style={[tableStyles.actionBtnText, styles.pickerLabel, { color: t.c.text }]}>{display}</Text>
+                    <Down height={12} width={12} fill={t.c.textMuted} />
+                </View>
+            )}
+        </View>
+    );
+}
+
+const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFilters?: boolean }> = ({ pageTitle, summary, locationFilters = false }) => {
     const { isDarkMode } = useDarkMode();
     const t = useTheme();
     const { setPageTitleInfo } = usePageTitleContext();
     const router = useRouter();
+    const { width } = useWindowDimensions();
+    const compact = width <= 520;
 
     // State
-    const [selectedYear, setSelectedYear] = useState<SupportedYear>(DEFAULT_SEASON);
-    const [events, setEvents] = useState<BasicEventInfo[]>([]);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [view, setView, viewReady] = useTabViewState(`event-list:${pageTitle}`, initialEventView,
+        (stored, fallback) => restoreEventView(stored, fallback, SUPPORTED_YEARS, MONTHS));
+    const { selectedYear, searchQuery, page, eventSort, eventSortAsc, selectedMonth, statusFilters, country, region, dateScope } = view;
+    const changeView = (patch: Partial<typeof initialEventView>) => setView((previous) => ({ ...previous, ...patch }));
+    const [loaded, setLoaded] = useState<EventLoad>(null);
+    const requestId = useRef(0);
     const [searchFocused, setSearchFocused] = useState(false);
     const [loading, setLoading] = useState(true);
     const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-    const [page, setPage] = useState(0);
-    const [eventSort, setEventSort] = useState<'name' | 'status' | 'date'>('date');
-    const [eventSortAsc, setEventSortAsc] = useState(false);
 
     // Dropdown Visibility
     const [statusDropdownVisible, setStatusDropdownVisible] = useState(false);
     const [monthDropdownVisible, setMonthDropdownVisible] = useState(false);
     
-    // Filters
-    const [selectedMonth, setSelectedMonth] = useState('All');
-    const [statusFilters, setStatusFilters] = useState<string[]>(['upcoming', 'ongoing', 'completed']);
 
-    // Debounced search query
-    const debouncedSearchQuery = useDebounce(searchQuery, SEARCH_DEBOUNCE_MS);
-
-    const availableYears = SUPPORTED_YEARS;
+    const events = useMemo(() => loaded?.year === selectedYear ? loaded.events : [], [loaded, selectedYear]);
+    const showLoading = !viewReady || loading || refreshing || (loaded?.year !== selectedYear && !error);
+    const lastUpdated = loaded?.year === selectedYear ? new Date(loaded.timestamp) : null;
 
     const fetchEvents = useCallback(async (year: SupportedYear, isRefresh = false) => {
+        const currentRequest = ++requestId.current;
+        setError(null);
+        setLoading(!isRefresh);
+        setRefreshing(isRefresh);
+        const cacheKey = `${locationFilters ? 'geo' : 'basic'}:${year}`;
         try {
-            // Check cache first (unless refreshing)
-            if (!isRefresh) {
-                const cached = eventsCache.get(year);
-                if (cached && (Date.now() - cached.timestamp) < CACHE_DURATION_MS) {
-                    setEvents(cached.data);
-                    setLastUpdated(new Date(cached.timestamp));
-                    setLoading(false);
-                    return;
-                }
+            const cached = eventsCache.get(cacheKey);
+            if (!isRefresh && cached && Date.now() - cached.timestamp < CACHE_DURATION_MS) {
+                setLoaded({ year, events: cached.data, timestamp: cached.timestamp });
+                return;
             }
-            
-            if (!isRefresh) setLoading(true);
-            else setRefreshing(true);
-            
-            const data = await getEventsBasic(year, true);
-            if (data) {
-                setEvents(data);
-                setLastUpdated(new Date());
-                
-                // Cache the result
-                eventsCache.set(year, { data, timestamp: Date.now() });
-            } else {
-                setError('Failed to fetch events data');
-            }
-        } catch (err) {
-            setError('Failed to fetch events data');
-        } finally {
-            setLoading(false);
-            setRefreshing(false);
-        }
-    }, []);
 
-    useEffect(() => { 
-      fetchEvents(selectedYear); 
-    }, [selectedYear]);
+            const data = locationFilters
+                ? normalizeEventList(await new ApiClient().fetchEvents(year))
+                : await getEventsBasic(year, true, { throwOnError: true });
+            if (currentRequest !== requestId.current) return;
+            const timestamp = Date.now();
+            setLoaded({ year, events: data, timestamp });
+            eventsCache.set(cacheKey, { data, timestamp });
+        } catch {
+            if (currentRequest === requestId.current) setError('Couldn’t load events for this season.');
+        } finally {
+            if (currentRequest === requestId.current) {
+                setLoading(false);
+                setRefreshing(false);
+            }
+        }
+    }, [locationFilters]);
+
+    useEffect(() => {
+        if (!viewReady) return;
+        void fetchEvents(selectedYear);
+        return () => { requestId.current += 1; };
+    }, [fetchEvents, selectedYear, viewReady]);
 
     useEffect(() => {
         setPageTitleInfo({ customSuffix: `(${GAME_NAMES[selectedYear] || selectedYear})` });
+        // The layout recreates the context setter on render, so updating only when
+        // the season changes avoids writing the same title back to it repeatedly.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [selectedYear]);
 
-    // Reset page when debounced search changes
+    const [calendarNow, setCalendarNow] = useState(() => new Date());
     useEffect(() => {
-        setPage(0);
-    }, [debouncedSearchQuery]);
+        if (!locationFilters || dateScope === 'all') return;
+        setCalendarNow(new Date());
+        const timer = setInterval(() => setCalendarNow(new Date()), 60_000);
+        return () => clearInterval(timer);
+    }, [locationFilters, dateScope]);
 
-    const getEventStatus = useCallback((event: BasicEventInfo) => {
-        const today = new Date(); today.setHours(0, 0, 0, 0);
-        if (!event.date || event.date === 'TBD') return 'upcoming';
-        const eventDate = new Date(event.date);
-        const diffDays = Math.floor((eventDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-        if (diffDays < 0) return 'completed';
-        if (diffDays === 0) return 'ongoing';
-        return 'upcoming';
-    }, []);
+    const seasonEvents = useMemo(() => {
+        const calendarFor = createEventCalendar(dateScope === 'all' ? new Date() : calendarNow);
 
-    const filteredEvents = useMemo(() => {
-        return events.filter(event => {
-            // Filter by event type based on page
-            let matchesType = true;
+        return events.filter((event) => {
             if (pageTitle === 'Premier') {
-                // Premier events have codes starting with 'FPE'
-                matchesType = event.eventCode?.startsWith('FPE') || event.name?.toLowerCase().includes('premier') || event.type?.toLowerCase() === 'premier';
-            } else if (pageTitle === 'Championships') {
-                // Championship events have codes starting with 'FRC' or contain 'championship'
-                matchesType = event.eventCode?.startsWith('FRC') || event.name?.toLowerCase().includes('championship') || event.type?.toLowerCase() === 'championship';
+                return event.eventCode.startsWith('FPE') || event.name.toLowerCase().includes('premier') || event.type?.toLowerCase() === 'premier';
             }
-            // For "All Events", show all types
-
-            const query = debouncedSearchQuery.toLowerCase();
-            const matchesSearch = !debouncedSearchQuery ||
-                event.name.toLowerCase().includes(query) ||
-                event.eventCode.toLowerCase().includes(query) ||
-                event.location.toLowerCase().includes(query) ||
-                (event.date && event.date.toLowerCase().includes(query));
-
-            const matchesStatus = statusFilters.includes(getEventStatus(event));
-            const matchesMonth = selectedMonth === 'All' || (event.date && event.date.includes(selectedMonth));
-
-            return matchesType && matchesSearch && matchesStatus && matchesMonth;
+            if (pageTitle === 'Championships') {
+                return event.eventCode.startsWith('FRC') || event.name.toLowerCase().includes('championship') || event.type?.toLowerCase() === 'championship';
+            }
+            return true;
+        }).map((event) => {
+            const calendar = calendarFor(event);
+            return { ...event, search: searchableEvent(event), status: calendar.status, calendar };
         });
-    }, [events, debouncedSearchQuery, statusFilters, selectedMonth, pageTitle]);
+    }, [events, pageTitle, calendarNow, dateScope]);
 
+    const countries = useMemo(() => eventLocations(events, 'country'), [events]);
+    const regions = useMemo(() => eventLocations(
+        country ? events.filter((event) => eventLocationKey(event.country) === country) : events, 'region',
+    ), [country, events]);
+    const filteredEvents = useMemo(() => {
+        const tokens = normalizeSearch(searchQuery).split(' ').filter(Boolean);
+        const monthIndex = MONTHS.indexOf(selectedMonth);
+        return seasonEvents.filter((event) => {
+            const rawMonth = dayKey(event.rawDate).slice(5, 7);
+            return tokens.every((token) => event.search.includes(token)) &&
+                statusFilters.includes(event.status) &&
+                matchesEventDateScope(event.calendar, dateScope) &&
+                (monthIndex === 0 || (rawMonth ? Number(rawMonth) === monthIndex : event.date.includes(selectedMonth))) &&
+                (!country || eventLocationKey(event.country) === country) &&
+                (!region || eventLocationKey(event.region) === region);
+        });
+    }, [seasonEvents, searchQuery, statusFilters, selectedMonth, country, region, dateScope]);
+
+    const hasFilters = !!(searchQuery || country || region || selectedMonth !== 'All' || dateScope !== 'all' || statusFilters.length !== ALL_STATUSES.length);
+    const clearFilters = () => {
+        changeView({ searchQuery: '', country: '', region: '', statusFilters: [...ALL_STATUSES], selectedMonth: 'All', dateScope: 'all', page: 0 });
+        setStatusDropdownVisible(false);
+        setMonthDropdownVisible(false);
+    };
 
     const sortedEvents = useMemo(() => {
         const arr = [...filteredEvents];
         arr.sort((a, b) => {
             let cmp = 0;
             if (eventSort === 'name') cmp = (a.name || '').localeCompare(b.name || '');
-            else if (eventSort === 'status') cmp = STATUS_ORDER[getEventStatus(a)] - STATUS_ORDER[getEventStatus(b)];
+            else if (eventSort === 'status') cmp = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
             else cmp = new Date(a.rawDate || a.date || 0).getTime() - new Date(b.rawDate || b.date || 0).getTime();
             return eventSortAsc ? cmp : -cmp;
         });
         return arr;
-    }, [filteredEvents, eventSort, eventSortAsc, getEventStatus]);
+    }, [filteredEvents, eventSort, eventSortAsc]);
 
+    const totalPages = Math.max(1, Math.ceil(filteredEvents.length / ITEMS_PER_PAGE));
+    const currentPage = Math.min(page, totalPages - 1);
     const paginatedEvents = useMemo(() => {
-        return sortedEvents.slice(page * ITEMS_PER_PAGE, (page + 1) * ITEMS_PER_PAGE);
-    }, [sortedEvents, page]);
+        return sortedEvents.slice(currentPage * ITEMS_PER_PAGE, (currentPage + 1) * ITEMS_PER_PAGE);
+    }, [sortedEvents, currentPage]);
 
     const sortEventsBy = (k: 'name' | 'status' | 'date') => {
-        if (eventSort === k) setEventSortAsc((v) => !v);
-        else { setEventSort(k); setEventSortAsc(k === 'name' || k === 'status'); }
-        setPage(0);
+        changeView({ eventSort: k, eventSortAsc: eventSort === k ? !eventSortAsc : k !== 'date', page: 0 });
     };
 
-
-    if (error) {
-        return <View style={styles.container}><ErrorState error={error} onRetry={() => fetchEvents(selectedYear)} /></View>;
-    }
 
     return (
         <View style={styles.container}>
@@ -250,24 +280,49 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
                     )}
                     <MetaRow
                         items={[
-                            { icon: 'calendar', label: 'Events Loaded', value: loading ? 'Loading…' : filteredEvents.length },
-                            { icon: 'radio', label: 'Ongoing', value: loading ? 'Loading…' : filteredEvents.filter((e) => getEventStatus(e) === 'ongoing').length },
-                            { icon: 'arrow-right-circle', label: 'Upcoming', value: loading ? 'Loading…' : filteredEvents.filter((e) => getEventStatus(e) === 'upcoming').length },
-                            { icon: 'check-circle', label: 'Completed', value: loading ? 'Loading…' : filteredEvents.filter((e) => getEventStatus(e) === 'completed').length },
-                            { icon: 'clock', label: 'Last Updated', value: lastUpdated?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || 'Loading…' },
+                            { icon: 'calendar', label: 'Events shown', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.length },
+                            { icon: 'radio', label: 'Ongoing', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.filter((e) => e.status === 'ongoing').length },
+                            { icon: 'arrow-right-circle', label: 'Upcoming', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.filter((e) => e.status === 'upcoming').length },
+                            { icon: 'check-circle', label: 'Completed', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.filter((e) => e.status === 'completed').length },
+                            { icon: 'clock', label: 'Last Updated', value: lastUpdated?.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) || (showLoading ? 'Loading…' : '—') },
                         ]}
                     />
                 </View>
 
-                <YearSelector selectedYear={selectedYear} availableYears={availableYears} onYearChange={(y) => {setSelectedYear(y); setPage(0);}} />
+                <YearSelector selectedYear={selectedYear} availableYears={SUPPORTED_YEARS} onYearChange={(year) => {
+                    if (year === selectedYear) return;
+                    requestId.current += 1;
+                    setLoading(true);
+                    setError(null);
+                    changeView({ selectedYear: year, country: '', region: '', dateScope: 'all', page: 0 });
+                }} />
+
+                {locationFilters && selectedYear === DEFAULT_SEASON && (
+                    <View role="group" accessibilityLabel="Quick event dates" style={styles.dateShortcuts}>
+                        {DATE_SHORTCUTS.map(({ value, label }) => {
+                            const active = value === dateScope;
+                            return <Pressable key={value} accessibilityRole="button"
+                                accessibilityState={{ selected: active }} aria-pressed={active}
+                                onPress={() => changeView({ dateScope: value, page: 0 })}
+                                style={({ pressed }) => [styles.dateShortcut, {
+                                    backgroundColor: active || pressed ? t.c.bgSubtle : 'transparent',
+                                    borderColor: active ? t.c.border : 'transparent',
+                                }]}>
+                                <Text style={[tableStyles.actionBtnText, { color: active ? t.c.text : t.c.textMuted }]}>{label}</Text>
+                            </Pressable>;
+                        })}
+                    </View>
+                )}
 
                 {(
                     <TableShell
+                        style={compact && styles.compactShell}
                         controls={
                             <>
                                 <View
                                     style={[
                                         tableStyles.filterInput,
+                                        compact && styles.compactSearch,
                                         webTransition('border-color'),
                                         { backgroundColor: t.c.field, borderColor: searchFocused ? t.c.accent : t.c.border },
                                     ]}
@@ -278,27 +333,52 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
                                         placeholder="Search name, code, location…"
                                         placeholderTextColor={t.c.textMuted}
                                         value={searchQuery}
-                                        onChangeText={setSearchQuery}
+                                        accessibilityLabel="Search events"
+                                        onChangeText={(value) => changeView({ searchQuery: value, page: 0 })}
                                         onFocus={() => setSearchFocused(true)}
                                         onBlur={() => setSearchFocused(false)}
                                     />
                                     {searchQuery.length > 0 && (
-                                        <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                                        <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => changeView({ searchQuery: '', page: 0 })} hitSlop={8}>
                                             <Feather name="x" size={12} color={t.c.textMuted} />
                                         </Pressable>
                                     )}
                                 </View>
+                                {locationFilters && (
+                                    <View style={[styles.locationPickers, compact && styles.compactPickers]}>
+                                        <EventFilterPicker
+                                            label="Country"
+                                            placeholder="All countries"
+                                            value={country}
+                                            options={countries}
+                                            enabled={!showLoading && !error && countries.length > 0}
+                                            compact={compact}
+                                            onChange={(value) => changeView({ country: value, region: '', page: 0 })}
+                                        />
+                                        <EventFilterPicker
+                                            label="State or region"
+                                            placeholder="All regions"
+                                            value={region}
+                                            options={regions}
+                                            enabled={!showLoading && !error && regions.length > 0}
+                                            compact={compact}
+                                            onChange={(value) => changeView({ region: value, page: 0 })}
+                                        />
+                                    </View>
+                                )}
                                 <View style={{ position: 'relative', zIndex: 50 }}>
-                                    <TouchableOpacity onPress={() => setMonthDropdownVisible(!monthDropdownVisible)}
-                                        style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+                                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Month filter"
+                                        accessibilityState={{ expanded: monthDropdownVisible }} aria-expanded={monthDropdownVisible}
+                                        onPress={() => { setMonthDropdownVisible(!monthDropdownVisible); setStatusDropdownVisible(false); }}
+                                        style={[tableStyles.actionBtn, styles.filterControl, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
                                         <Text style={[tableStyles.actionBtnText, { color: t.c.text }]}>{selectedMonth === 'All' ? 'Month' : selectedMonth}</Text>
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
                                     {monthDropdownVisible && (
-                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, right: 0, width: 150 }]}>
+                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, left: compact ? 0 : undefined, right: compact ? undefined : 0, width: 150 }]}>
                                             <ScrollView style={{ maxHeight: 260 }}>
                                                 {MONTHS.map(m => (
-                                                    <TouchableOpacity key={m} style={styles.menuItem} onPress={() => { setSelectedMonth(m); setMonthDropdownVisible(false); setPage(0); }}>
+                                                    <TouchableOpacity key={m} accessibilityRole="button" accessibilityState={{ selected: selectedMonth === m }} aria-pressed={selectedMonth === m} style={styles.menuItem} onPress={() => { changeView({ selectedMonth: m, page: 0 }); setMonthDropdownVisible(false); }}>
                                                         <Text style={{ fontWeight: selectedMonth === m ? '600' : '400', color: t.c.text, fontSize: 13 }}>{m}</Text>
                                                         {selectedMonth === m && <Check height={13} width={13} fill={t.c.accent} />}
                                                     </TouchableOpacity>
@@ -308,17 +388,19 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
                                     )}
                                 </View>
                                 <View style={{ position: 'relative', zIndex: 50 }}>
-                                    <TouchableOpacity onPress={() => setStatusDropdownVisible(!statusDropdownVisible)}
-                                        style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+                                    <TouchableOpacity accessibilityRole="button" accessibilityLabel="Status filter"
+                                        accessibilityState={{ expanded: statusDropdownVisible }} aria-expanded={statusDropdownVisible}
+                                        onPress={() => { setStatusDropdownVisible(!statusDropdownVisible); setMonthDropdownVisible(false); }}
+                                        style={[tableStyles.actionBtn, styles.filterControl, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
                                         <Text style={[tableStyles.actionBtnText, { color: t.c.text }]}>Status</Text>
                                         <Down height={12} width={12} fill={t.c.textMuted} />
                                     </TouchableOpacity>
                                     {statusDropdownVisible && (
-                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, right: 0, width: 160 }]}>
-                                            {['upcoming', 'ongoing', 'completed'].map(s => (
-                                                <TouchableOpacity key={s} style={styles.menuItem} onPress={() => {
+                                        <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border, left: compact ? 0 : undefined, right: compact ? undefined : 0, width: 160 }]}>
+                                            {ALL_STATUSES.map(s => (
+                                                <TouchableOpacity key={s} accessibilityRole="checkbox" accessibilityState={{ checked: statusFilters.includes(s) }} aria-checked={statusFilters.includes(s)} style={styles.menuItem} onPress={() => {
                                                     const next = statusFilters.includes(s) ? statusFilters.filter(v => v !== s) : [...statusFilters, s];
-                                                    if (next.length > 0) { setStatusFilters(next); setPage(0); }
+                                                    if (next.length > 0) changeView({ statusFilters: next, page: 0 });
                                                 }}>
                                                     <Text style={{ fontWeight: statusFilters.includes(s) ? '600' : '400', color: t.c.text, fontSize: 13, textTransform: 'capitalize' }}>{s}</Text>
                                                     {statusFilters.includes(s) && <Check height={13} width={13} fill={t.c.accent} />}
@@ -327,32 +409,48 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
                                         </View>
                                     )}
                                 </View>
+                                {hasFilters && (
+                                    <Pressable
+                                        accessibilityRole="button"
+                                        onPress={clearFilters}
+                                        style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}
+                                    >
+                                        <Text style={[tableStyles.actionBtnText, { color: t.c.text }]}>Clear filters</Text>
+                                    </Pressable>
+                                )}
                             </>
                         }
-                        footer={
+                        footer={!showLoading && !error && filteredEvents.length > 0 ? (
                             <TablePager
-                                page={page}
-                                totalPages={Math.max(1, Math.ceil(filteredEvents.length / ITEMS_PER_PAGE))}
-                                onPage={setPage}
+                                page={currentPage}
+                                totalPages={totalPages}
+                                onPage={(page) => changeView({ page })}
                                 label={`${filteredEvents.length} event${filteredEvents.length === 1 ? '' : 's'}`}
                             />
-                        }
+                        ) : undefined}
                     >
                         <TableHead>
                             <HeadCell label="Event" flex={2.6} sortable active={eventSort === 'name'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('name')} />
-                            <HeadCell label="Status" flex={1} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
-                            <HeadCell label="Location" flex={1.6} align="right" />
-                            <HeadCell label="Date" flex={0.9} align="right" sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
+                            <HeadCell label="Status" flex={1} width={compact ? 81 : undefined} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
+                            {!compact && <HeadCell label="Location" flex={1.6} align="right" />}
+                            <HeadCell label="Date" flex={0.9} width={compact ? 55 : undefined} align="right" sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
                         </TableHead>
 
-                        {loading && paginatedEvents.length === 0 ? (
-                            <TableSkeleton rows={8} />
+                        {error ? (
+                            <ErrorState error={error} onRetry={() => void fetchEvents(selectedYear, true)} />
+                        ) : showLoading ? (
+                            <TableSkeleton label="Loading events" columns={compact ? [
+                                { flex: 1.7, secondary: true }, { flex: 1 }, { flex: 0.7, align: 'right' },
+                            ] : [
+                                { flex: 2.6, secondary: true }, { flex: 1 },
+                                { flex: 1.6, align: 'right' }, { flex: 0.9, align: 'right' },
+                            ]} />
                         ) : paginatedEvents.length === 0 ? (
-                            <TableEmpty icon="calendar" text="No events match your filters" />
+                            <TableEmpty icon="calendar" text={seasonEvents.length === 0 ? 'No events are listed for this season' : 'No events match your filters'} />
                         ) : (
-                            <View style={loading ? { opacity: 0.4 } : undefined} pointerEvents={loading ? 'none' : 'auto'}>
+                            <View>
                             {paginatedEvents.map((event, idx) => {
-                                const status = getEventStatus(event);
+                                const status = event.status;
                                 return (
                                     <TableRow
                                         key={event.eventCode || idx}
@@ -361,19 +459,19 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
                                         onPress={() => router.push(`/analytics/events/${event.eventCode}?year=${selectedYear}` as any)}
                                     >
                                         <CellView flex={2.6} style={{ minWidth: 0 }}>
-                                            <View style={{ flex: 1, minWidth: 0 }}>
-                                                <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={1}>{event.name}</Text>
-                                                <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={1}>{event.eventCode}</Text>
+                                            <View style={[styles.eventCell, compact && styles.compactEventCell]}>
+                                                <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
+                                                <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>{compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}</Text>
                                             </View>
                                         </CellView>
-                                        <CellView flex={1}>
-                                            <View style={[styles.evStatus, { borderColor: STATUS_COLOR[status] }]}>
-                                                <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />
+                                        <CellView flex={1} width={compact ? 81 : undefined}>
+                                            <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
+                                                {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
                                                 <Text style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
                                             </View>
                                         </CellView>
-                                        <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>
-                                        <Cell flex={0.9} align="right" tone="faint" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+                                        {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
+                                        <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
                                     </TableRow>
                                 );
                             })}
@@ -387,6 +485,8 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string }> = ({ page
 };
 
 const styles = StyleSheet.create({
+    dateShortcuts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 8 },
+    dateShortcut: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
     container: { flex: 1 },
     scrollView: { flex: 1 },
     scrollContent: { paddingBottom: 24},
@@ -446,6 +546,20 @@ const styles = StyleSheet.create({
     pageBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 6 },
     menu: { position: 'absolute', top: 42, borderWidth: 1, borderRadius: 12, zIndex: 30, paddingVertical: 4, minWidth: 150 },
     menuItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14, paddingVertical: 9 },
+    compactShell: { padding: 8 },
+    compactSearch: { flexBasis: '100%', minWidth: 0 },
+    compactPickers: { width: '100%', flexWrap: 'nowrap' },
+    compactPicker: { flex: 1, minWidth: 0, maxWidth: undefined },
+    filterControl: { height: 36 },
+    pickerControl: { flexShrink: 1, minWidth: 115, maxWidth: 174, position: 'relative' },
+    pickerFace: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
+    pickerLabel: { flex: 1, minWidth: 0 },
+    webPicker: { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%', opacity: 0, zIndex: 1 },
+    nativePicker: { flex: 1, minWidth: 0, height: 34 },
+    eventCell: { flex: 1, minWidth: 0 },
+    compactEventCell: { paddingVertical: 8, gap: 2 },
+    compactStatus: { paddingHorizontal: 5 },
+    locationPickers: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, flexShrink: 1, minWidth: 0 },
     evName: { fontSize: 13.5, fontWeight: '600', textAlign: 'left', writingDirection: 'ltr' },
     evCode: { fontSize: 10.5, fontWeight: '600', marginTop: 1, letterSpacing: 0.3, textAlign: 'left', writingDirection: 'ltr' },
     evStatus: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999, borderWidth: 1 },

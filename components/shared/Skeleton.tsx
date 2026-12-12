@@ -1,158 +1,108 @@
-import { useDarkMode } from '@/context/DarkModeContext';
-import React, { useEffect, useRef } from 'react';
-import { Animated, DimensionValue, Platform, StyleSheet, View, ViewStyle } from 'react-native';
+import { useTheme } from '@/components/shared/theme';
+import React from 'react';
+import { DimensionValue, StyleProp, StyleSheet, Text, View, ViewStyle } from 'react-native';
 
 type SkeletonProps = {
   width?: DimensionValue;
   height?: DimensionValue;
   radius?: number;
-  style?: ViewStyle | ViewStyle[];
+  style?: StyleProp<ViewStyle>;
 };
 
-/** A single pulsing placeholder block. Theme-aware; respects reduced motion via opacity floor. */
-export function Skeleton({ width = '100%', height = 16, radius = 8, style }: SkeletonProps) {
-  const { isDarkMode } = useDarkMode();
-  const pulse = useRef(new Animated.Value(0.5)).current;
-
-  useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
-        Animated.timing(pulse, { toValue: 0.5, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [pulse]);
-
+/** Decorative neutral placeholder. Static so loading never adds continuous motion or repaint work. */
+export function Skeleton({ width = '100%', height = 12, radius = 5, style }: SkeletonProps) {
+  const t = useTheme();
   return (
-    <Animated.View
+    <View
       style={[
-        {
-          width,
-          height,
-          borderRadius: radius,
-          backgroundColor: isDarkMode ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.07)',
-          opacity: pulse,
-        },
-        style as any,
+        { width, height, borderRadius: radius, backgroundColor: t.isDark ? 'rgba(255,255,255,0.09)' : 'rgba(15,23,42,0.065)' },
+        style,
       ]}
     />
   );
 }
 
-/** Stacked lines of text-height skeletons. */
-export function SkeletonText({
-  lines = 3,
-  lastLineWidth = '60%',
-  gap = 8,
-  lineHeight = 12,
-}: {
-  lines?: number;
-  lastLineWidth?: DimensionValue;
-  gap?: number;
-  lineHeight?: number;
-}) {
-  return (
-    <View style={{ gap }}>
-      {Array.from({ length: lines }).map((_, i) => (
-        <Skeleton
-          key={i}
-          height={lineHeight}
-          width={i === lines - 1 ? lastLineWidth : '100%'}
-          radius={6}
-        />
-      ))}
-    </View>
-  );
-}
-
-const cardStyle: ViewStyle = {
-  borderRadius: 14,
-  padding: 18,
-  borderWidth: 1,
+export type SkeletonColumn = {
+  flex: number;
+  align?: 'right';
+  fill?: DimensionValue;
+  secondary?: boolean;
 };
 
-/** Full-page placeholder for the team analytics / rankings table. */
-export function TableSkeleton({ rows = 8 }: { rows?: number }) {
-  const { isDarkMode } = useDarkMode();
-  const border = isDarkMode ? '#3F3F3F' : '#E5E7EB';
+/** Table bodies only: the real heading remains available, including on narrow layouts. */
+export function TableSkeleton({ rows = 6, columns, label }: { rows?: number; columns: readonly SkeletonColumn[]; label: string }) {
+  const t = useTheme();
   return (
-    <View style={{ gap: 10, marginTop: 8 }}>
-      <View style={[styles.row, { borderColor: border }]}>
-        <Skeleton width={90} height={14} />
-        <Skeleton width={140} height={14} />
-        <Skeleton width={50} height={14} />
-        <Skeleton width={50} height={14} />
-      </View>
-      {Array.from({ length: rows }).map((_, i) => (
-        <View key={i} style={[styles.row, { borderColor: 'transparent' }]}>
-          <Skeleton width={70} height={12} />
-          <Skeleton width={i % 2 ? 180 : 120} height={12} />
-          <Skeleton width={44} height={12} />
-          <Skeleton width={44} height={12} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-/** Full-page placeholder for a team dashboard (stat cards + chart + info). */
-export function DashboardSkeleton() {
-  const { isDarkMode } = useDarkMode();
-  const border = isDarkMode ? '#3F3F3F' : '#E5E7EB';
-  return (
-    <View style={{ gap: 16, paddingHorizontal: 4 }}>
-      <View style={styles.headerRow}>
-        <Skeleton width={220} height={18} />
-        <Skeleton width={150} height={26} radius={20} />
-      </View>
-      <View style={styles.cardRow}>
-        {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={[cardStyle, styles.statCard, { borderColor: border }]}>
-            <Skeleton width={80} height={12} />
-            <Skeleton width={110} height={24} />
+    <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }} testID="table-loading">
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        {Array.from({ length: rows }, (_, i) => (
+          <View key={i} style={[styles.row, { borderBottomColor: t.c.hairline }, i === rows - 1 && { borderBottomWidth: 0 }]}>
+            {columns.map(({ flex, align, fill, secondary }, j) => (
+              <View key={j} style={[styles.cell, { flex, alignItems: align === 'right' ? 'flex-end' : 'flex-start' }]}>
+                <Skeleton width={fill ?? (i % 2 === 0 ? '76%' : '65%')} height={10} style={{ maxWidth: 144 }} />
+                {secondary && <Skeleton width="45%" height={7} style={{ maxWidth: 72 }} />}
+              </View>
+            ))}
           </View>
         ))}
       </View>
-      <Skeleton height={260} radius={16} />
-      <View style={styles.headerRow}>
-        <Skeleton width={160} height={16} />
-      </View>
-      <View style={styles.cardRow}>
-        <View style={[cardStyle, { flex: 1, minWidth: 260, borderColor: border, gap: 10 }]}>
-          <SkeletonText lines={4} />
+    </View>
+  );
+}
+
+/** Keep the top of each real dashboard recognizable without showing invented content. */
+export function DashboardSkeleton({ variant = 'team' }: { variant?: 'team' | 'event' }) {
+  const t = useTheme();
+  const event = variant === 'event';
+  const label = event ? 'Loading event details' : 'Loading team dashboard';
+  return (
+    <View accessibilityRole="progressbar" accessibilityLabel={label} accessibilityState={{ busy: true }} testID="dashboard-loading" style={styles.dashboard}>
+      <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden>
+        <View style={styles.header}>
+          <View style={styles.heading}>
+            <Skeleton height={28} width="87%" style={{ maxWidth: event ? 430 : 336 }} />
+            <Skeleton height={11} width="62%" style={{ maxWidth: 230 }} />
+          </View>
+          <Skeleton width={event ? 145 : 148} height={28} radius={7} style={{ maxWidth: '100%' }} />
         </View>
-        <View style={[cardStyle, { flex: 1, minWidth: 260, borderColor: border, gap: 10 }]}>
-          <SkeletonText lines={4} />
-        </View>
+        {event ? (
+          <View style={[styles.eventFacts, { borderColor: t.c.border }]}>
+            {Array.from({ length: 5 }, (_, i) => (
+              <View key={i} style={styles.eventFact}>
+                <Skeleton width={i === 0 ? '46%' : '82%'} height={8} />
+                <Skeleton width="43%" height={15} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={[styles.opr, { backgroundColor: t.c.surface, borderColor: t.c.border }]}>
+            <Skeleton width={74} height={9} />
+            <Skeleton width={96} height={29} />
+            <View style={[styles.phases, { borderTopColor: t.c.hairline }]}>
+              {Array.from({ length: 3 }, (_, i) => (
+                <View key={i} style={styles.phase}>
+                  <Skeleton width="72%" height={8} style={{ maxWidth: 64 }} />
+                  <Skeleton width="58%" height={16} style={{ maxWidth: 44 }} />
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
+        <Text style={[t.font.small, { color: t.c.textMuted, marginTop: 14 }]}>{label}…</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 24,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  cardRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 13,
-  },
-  statCard: {
-    flex: 1,
-    minWidth: 220,
-    height: 97,
-    justifyContent: 'space-between',
-  },
+  row: { minHeight: 46, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: StyleSheet.hairlineWidth },
+  cell: { minWidth: 0, paddingHorizontal: 7, gap: 4 },
+  dashboard: { width: '100%', minWidth: 0 },
+  header: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 16 },
+  heading: { flexGrow: 1, flexBasis: 200, minWidth: 0, gap: 7 },
+  eventFacts: { flexDirection: 'row', flexWrap: 'wrap', borderTopWidth: 1, borderBottomWidth: 1, paddingVertical: 5, rowGap: 3 },
+  eventFact: { flexGrow: 1, flexBasis: 92, minWidth: 0, paddingHorizontal: 9, paddingVertical: 5, gap: 6 },
+  opr: { borderRadius: 16, borderWidth: 1, padding: 18, gap: 12 },
+  phases: { flexDirection: 'row', gap: 14, borderTopWidth: 1, paddingTop: 12 },
+  phase: { flex: 1, minWidth: 0, gap: 5 },
 });

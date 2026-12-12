@@ -24,12 +24,13 @@ import {
   tableStyles,
   TeamPill,
 } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: 'Skystone',
@@ -43,6 +44,9 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 };
 
 const PER_PAGE = 50;
+const PHONE_RANK_WIDTH = 38;
+const PHONE_SCORE_WIDTH = 58;
+const PHONE_DATE_WIDTH = 58;
 
 type SortKey = 'score' | 'date';
 type TypeFilter = 'all' | 'QUALIFICATION' | 'PLAYOFF';
@@ -61,38 +65,53 @@ type Props = {
 
 export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Props) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const phone = width < 560;
+  const narrowPhone = width < 360;
   const router = useRouter();
   const { setPageTitleInfo } = usePageTitleContext();
 
-  const [year, setYear] = useState<SupportedYear>(DEFAULT_SEASON);
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>(filter);
+  const [view, setView, viewReady] = useTabViewState(`match-list:${pageTitle}`, {
+    year: DEFAULT_SEASON as SupportedYear, typeFilter: filter, page: 0, query: '',
+    sortKey: 'score' as SortKey, sortAsc: false,
+  }, (raw, fallback) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return fallback;
+    const data = raw as Record<string, unknown>;
+    return {
+      year: SUPPORTED_YEARS.find((year) => year === data.year) ?? fallback.year,
+      typeFilter: TYPE_OPTIONS.find(({ value }) => value === data.typeFilter)?.value ?? fallback.typeFilter,
+      page: typeof data.page === 'number' && Number.isSafeInteger(data.page) && data.page >= 0 && data.page < 500 ? data.page : fallback.page,
+      query: typeof data.query === 'string' ? data.query.slice(0, 200) : fallback.query,
+      sortKey: data.sortKey === 'date' ? 'date' : fallback.sortKey,
+      sortAsc: typeof data.sortAsc === 'boolean' ? data.sortAsc : fallback.sortAsc,
+    };
+  });
+  const { year, typeFilter, page, query, sortKey, sortAsc } = view;
+  const changeView = (patch: Partial<typeof view>) => setView((previous) => ({ ...previous, ...patch }));
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
-  const [leaders, setLeaders] = useState<AlliancePerformance[]>([]);
-  const [stats, setStats] = useState<SeasonMatchStats | null>(null);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [pageLoading, setPageLoading] = useState(true);
-  const [page, setPage] = useState(0);
+  const [leaderResult, setLeaderResult] = useState<{ scope: string; key: string; rows: AlliancePerformance[] } | null>(null);
+  const [statsResult, setStatsResult] = useState<{ scope: string; value: SeasonMatchStats } | null>(null);
 
-  const [query, setQuery] = useState('');
   const [focused, setFocused] = useState(false);
-  const [teamRows, setTeamRows] = useState<AlliancePerformance[] | null>(null);
-  const [teamLoading, setTeamLoading] = useState(false);
-  const [allTeams, setAllTeams] = useState<TeamInfo[]>([]);
-  const [sortKey, setSortKey] = useState<SortKey>('score');
-  const [sortAsc, setSortAsc] = useState(false);
+  const [teamResults, setTeamResults] = useState<{ key: string; rows: AlliancePerformance[] } | null>(null);
+  const [teamIndex, setTeamIndex] = useState<{ year: SupportedYear; teams: TeamInfo[] } | null>(null);
 
   const matchType = typeFilter === 'all' ? undefined : typeFilter;
 
   const q = query.trim().toLowerCase();
   const searching = q.length > 0;
+  const scope = `${year}:${typeFilter}`;
+  const leaderKey = `${scope}:${page}:${sortKey}:${sortAsc}`;
+  const pageLoading = leaderResult?.key !== leaderKey;
+  const leaders = leaderResult?.scope === scope ? leaderResult.rows : [];
+  const statsLoading = statsResult?.scope !== scope;
+  const stats = statsResult?.scope === scope ? statsResult.value : null;
+  const searchKey = `${scope}:${q}`;
+  const allTeams = teamIndex?.year === year ? teamIndex.teams : null;
+  const teamRows = teamResults?.key === searchKey ? teamResults.rows : null;
 
   const sortBy = (k: SortKey) => {
-    if (sortKey === k) setSortAsc((v) => !v);
-    else {
-      setSortKey(k);
-      setSortAsc(false); // score: highest first · date: newest first
-    }
-    setPage(0);
+    changeView({ sortKey: k, sortAsc: sortKey === k ? !sortAsc : false, page: 0 });
   };
 
   useEffect(() => {
@@ -101,24 +120,20 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
 
   // Season aggregates (count + score distribution) for the metadata strip.
   useEffect(() => {
+    if (!viewReady) return;
     let cancelled = false;
-    setStatsLoading(true);
-    getSeasonMatchStats(year, { matchType }).then((s) => {
-      if (!cancelled) {
-        setStats(s);
-        setStatsLoading(false);
-      }
+    getSeasonMatchStats(year, { matchType }).then((value) => {
+      if (!cancelled) setStatsResult({ scope, value });
     });
     return () => {
       cancelled = true;
     };
-  }, [year, matchType]);
+  }, [year, matchType, viewReady, scope]);
 
   // One server-ordered page of performances — never pulls the whole season.
   useEffect(() => {
-    if (searching) return;
+    if (!viewReady || searching) return;
     let cancelled = false;
-    setPageLoading(true);
     getSeasonMatchLeaders(year, {
       matchType,
       offset: page * PER_PAGE,
@@ -126,29 +141,27 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
       orderBy: sortKey,
       asc: sortAsc,
     }).then((rows) => {
-      if (!cancelled) {
-        setLeaders(rows);
-        setPageLoading(false);
-      }
+      if (!cancelled) setLeaderResult({ scope, key: leaderKey, rows });
     });
     return () => {
       cancelled = true;
     };
-  }, [year, matchType, sortKey, sortAsc, page, searching]);
+  }, [year, matchType, sortKey, sortAsc, page, searching, viewReady, scope, leaderKey]);
 
   useEffect(() => {
+    if (!viewReady) return;
     let cancelled = false;
     getAllTeams(year).then((list) => {
-      if (!cancelled) setAllTeams(list ?? []);
+      if (!cancelled) setTeamIndex({ year, teams: list ?? [] });
     });
     return () => {
       cancelled = true;
     };
-  }, [year]);
+  }, [year, viewReady]);
 
   // Smart search: any team whose number OR name *contains* the query.
   const matchedTeams = useMemo(() => {
-    if (!searching) return [];
+    if (!searching || !allTeams) return [];
     return allTeams
       .filter((tm) => String(tm.teamNumber ?? '').includes(q) || (tm.teamName ?? '').toLowerCase().includes(q))
       .sort((a, b) => (a.overallRank ?? 9999) - (b.overallRank ?? 9999))
@@ -158,13 +171,8 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const matchedNums = useMemo(() => new Set(matchedTeams.map((tm) => tm.teamNumber as number)), [matchedTeams]);
 
   useEffect(() => {
-    if (!searching || matchedTeams.length === 0) {
-      setTeamRows(searching ? [] : null);
-      return;
-    }
+    if (!searching || !allTeams || matchedTeams.length === 0) return;
     let cancelled = false;
-    setTeamLoading(true);
-    setPage(0);
     Promise.all(matchedTeams.slice(0, 8).map((tm) => getTeamSeasonPerformances(year, tm.teamNumber as number))).then(
       (chunks) => {
         if (cancelled) return;
@@ -179,14 +187,13 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           }
         }
         merged.sort((a, b) => b.score - a.score);
-        setTeamRows(merged);
-        setTeamLoading(false);
+        setTeamResults({ key: searchKey, rows: merged });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [searching, matchedTeams, matchedNums, year, matchType]);
+  }, [searching, allTeams, matchedTeams, year, matchType, searchKey]);
 
   const openTeam = (n?: number) => {
     if (n) router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${n}` as any);
@@ -211,10 +218,11 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
     return arr;
   }, [searching, teamRows, sortKey, sortAsc]);
 
-  const busy = searching ? teamLoading : pageLoading;
+  const busy = !viewReady || (searching ? !allTeams || (matchedTeams.length > 0 && !teamRows) : pageLoading);
   const totalCount = searching ? searchRows.length : stats?.total ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PER_PAGE));
-  const pageRows = searching ? searchRows.slice(page * PER_PAGE, page * PER_PAGE + PER_PAGE) : leaders;
+  const shownPage = Math.min(page, totalPages - 1);
+  const pageRows = searching ? searchRows.slice(shownPage * PER_PAGE, (shownPage + 1) * PER_PAGE) : leaders;
   // Only blank the table to a skeleton when there's genuinely nothing to show yet.
   // Paging / sorting / filtering keeps the current rows in place (just dimmed) so the layout never jumps.
   const showSkeleton = busy && pageRows.length === 0;
@@ -234,12 +242,12 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           placeholder="Search teams…"
           placeholderTextColor={t.c.textMuted}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(query) => changeView({ query, page: 0 })}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
         />
         {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
+          <Pressable onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
             <Feather name="x" size={12} color={t.c.textMuted} />
           </Pressable>
         )}
@@ -262,8 +270,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
               <Pressable
                 key={o.value}
                 onPress={() => {
-                  setTypeFilter(o.value);
-                  setPage(0);
+                  changeView({ typeFilter: o.value, page: 0 });
                   setTypeMenuOpen(false);
                 }}
                 style={styles.menuItem}
@@ -298,7 +305,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         ]}
       />
 
-      <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={setYear} />
+      <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={(year) => changeView({ year, page: 0 })} />
 
       {searching && matchedTeams.length > 0 && (
         <Text style={[styles.searchNote, { color: t.c.textMuted }]}>
@@ -309,43 +316,51 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
       )}
 
       <TableShell
+        style={narrowPhone ? styles.narrowWell : undefined}
         controls={controls}
         footer={
           totalCount > 0 ? (
             <TablePager
-              page={page}
+              page={shownPage}
               totalPages={totalPages}
-              onPage={setPage}
+              onPage={(page) => changeView({ page })}
               label={`${totalCount.toLocaleString()} ${searching ? 'matches' : 'performances'}`}
             />
           ) : null
         }
       >
-        <TableHead>
-          <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} />
+        <TableHead style={narrowPhone ? styles.narrowInset : undefined}>
+          <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} />
           <HeadCell
             label="Score"
             flex={0.8}
+            width={phone ? PHONE_SCORE_WIDTH : undefined}
             sortable
             active={sortKey === 'score'}
             dir={sortAsc ? 'asc' : 'desc'}
             onPress={() => sortBy('score')}
           />
-          <HeadCell label="Alliance" flex={2.6} />
-          <HeadCell label="Type" flex={1} align="right" />
-          <HeadCell
-            label="Date"
-            flex={1.15}
-            align="right"
-            sortable
-            active={sortKey === 'date'}
-            dir={sortAsc ? 'asc' : 'desc'}
-            onPress={() => sortBy('date')}
-          />
+          {phone ? (
+            <>
+              <HeadCell label="Alliance" />
+              <HeadCell label="Date" width={PHONE_DATE_WIDTH} align="right" sortable active={sortKey === 'date'}
+                dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
+            </>
+          ) : <>
+            <HeadCell label="Alliance" flex={2.6} />
+            <HeadCell label="Type" flex={1} align="right" />
+            <HeadCell label="Date" flex={1.15} align="right" sortable active={sortKey === 'date'}
+              dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
+          </>}
         </TableHead>
 
         {showSkeleton ? (
-          <TableSkeleton rows={10} />
+          <TableSkeleton label={searching ? 'Searching matches' : 'Loading match rankings'} columns={phone ? [
+            { flex: 0.45 }, { flex: 0.9 }, { flex: 2, secondary: true },
+          ] : [
+            { flex: 0.5 }, { flex: 0.8 }, { flex: 2.6, secondary: true },
+            { flex: 1, align: 'right' }, { flex: 1.15, align: 'right' },
+          ]} />
         ) : pageRows.length === 0 ? (
           <TableEmpty
             icon={searching ? 'user-x' : 'inbox'}
@@ -363,49 +378,43 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
             const rank = page * PER_PAGE + i;
             const t1 = p.team1;
             const t2 = p.team2;
+            const typeLabel = p.matchType === 'QUALIFICATION' ? 'Qual' : p.matchType === 'PLAYOFF' ? 'Play' : 'Prac';
+            const dateLabel = p.date ? new Date(p.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—';
+            const pills = t1 || t2 ? [t1, t2].map((team, index) => team && (
+              <TeamPill key={index} teamNumber={team.teamNumber} side={p.alliance} compact={phone}
+                highlight={searching && matchedNums.has(team.teamNumber)} onPress={() => openTeam(team.teamNumber)} />
+            )) : <Text style={{ color: t.c.textFaint, fontSize: 12 }}>—</Text>;
             return (
               <TableRow
                 key={`${p.matchCode}-${p.alliance}-${rank}`}
                 first={i === 0}
                 last={i === pageRows.length - 1}
+                style={narrowPhone ? styles.narrowInset : undefined}
                 onPress={p.eventCode ? () => openEvent(p.eventCode, p.matchCode) : undefined}
               >
-                <Cell flex={0.5} numeric tone="faint">{searching ? (p.win ? 'W' : 'L') : rank + 1}</Cell>
-                <Cell flex={0.8} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
-                <CellView flex={2.6}>
-                  {t1 || t2 ? (
-                    <>
-                      {t1 && (
-                        <TeamPill
-                          teamNumber={t1.teamNumber}
-                          side={p.alliance}
-                          highlight={searching && matchedNums.has(t1.teamNumber)}
-                          onPress={() => openTeam(t1.teamNumber)}
-                        />
-                      )}
-                      {t2 && (
-                        <TeamPill
-                          teamNumber={t2.teamNumber}
-                          side={p.alliance}
-                          highlight={searching && matchedNums.has(t2.teamNumber)}
-                          onPress={() => openTeam(t2.teamNumber)}
-                        />
-                      )}
-                    </>
-                  ) : (
-                    <Text style={{ color: t.c.textFaint, fontSize: 12 }}>—</Text>
-                  )}
-                </CellView>
-                <CellView flex={1} align="right">
-                  <View style={[styles.badge, { borderColor: t.c.border }]}>
-                    <Text style={[styles.badgeText, { color: t.c.textFaint }]}>
-                      {p.matchType === 'QUALIFICATION' ? 'Qual' : p.matchType === 'PLAYOFF' ? 'Play' : 'Prac'}
-                    </Text>
-                  </View>
-                </CellView>
-                <Cell flex={1.15} align="right" tone="faint" style={{ fontSize: 11.5 }}>
-                  {p.date ? new Date(p.date).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '—'}
+                <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint" style={phone ? styles.phoneRank : undefined}>
+                  {searching ? (p.win ? 'W' : 'L') : rank + 1}
                 </Cell>
+                <Cell flex={0.8} width={phone ? PHONE_SCORE_WIDTH : undefined} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
+                {phone ? (
+                  <>
+                    <CellView style={styles.phoneAlliance}>
+                      <View style={styles.phoneTeams}>{pills}</View>
+                    </CellView>
+                    <CellView width={PHONE_DATE_WIDTH} style={styles.phoneDate}>
+                      <Text numberOfLines={1} style={[styles.phoneDateText, { color: t.c.textMuted }]}>{dateLabel}</Text>
+                      <Text numberOfLines={1} style={[styles.phoneType, { color: t.c.textFaint }]}>{typeLabel}</Text>
+                    </CellView>
+                  </>
+                ) : <>
+                  <CellView flex={2.6}>{pills}</CellView>
+                  <CellView flex={1} align="right">
+                    <View style={[styles.badge, { borderColor: t.c.border }]}>
+                      <Text style={[styles.badgeText, { color: t.c.textFaint }]}>{typeLabel}</Text>
+                    </View>
+                  </CellView>
+                  <Cell flex={1.15} align="right" tone="faint" style={{ fontSize: 11.5 }}>{dateLabel}</Cell>
+                </>}
               </TableRow>
             );
           })}
@@ -422,6 +431,14 @@ const styles = StyleSheet.create({
   subtitle: { fontSize: 17 },
   summary: { fontSize: 13, lineHeight: 19, marginTop: 6, maxWidth: 620 },
   searchNote: { fontSize: 12, fontWeight: '500', marginBottom: 10 },
+  phoneRank: { paddingHorizontal: 4, fontSize: 10.5 },
+  narrowWell: { paddingHorizontal: 10 },
+  narrowInset: { paddingHorizontal: 6 },
+  phoneAlliance: { paddingHorizontal: 5, paddingVertical: 6 },
+  phoneTeams: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4 },
+  phoneDate: { flexDirection: 'column', alignItems: 'flex-end', justifyContent: 'center', gap: 2, paddingVertical: 5 },
+  phoneDateText: { fontSize: 11.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
+  phoneType: { fontSize: 10, lineHeight: 12 },
   badge: { paddingHorizontal: 7, paddingVertical: 2, borderRadius: 5, borderWidth: 1 },
   badgeText: { fontSize: 10, fontWeight: '700' },
   menu: {

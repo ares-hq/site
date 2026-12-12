@@ -4,8 +4,7 @@ import { ApiClient } from './utils/api-client';
 import { AllianceInfo, EventInfo, SupportedYear, TeamInfo } from './utils/types';
 import { SUPPORTED_YEARS } from './utils/seasons';
 
-const supabaseUrl = 'https://api.ares-bot.com';
-const supabaseAnonKey = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyAgCiAgICAicm9sZSI6ICJhbm9uIiwKICAgICJpc3MiOiAic3VwYWJhc2UtZGVtbyIsCiAgICAiaWF0IjogMTY0MTc2OTIwMCwKICAgICJleHAiOiAxNzk5NTM1NjAwCn0.dc_X5iR_VP_qT0zsiyj_I_OZ2T9FtRU2BBNWN8Bu4GE';
+import { supabaseAnonKey, supabaseUrl } from './publicSupabase';
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
@@ -30,7 +29,11 @@ function getCacheKey(year: SupportedYear, teamNumber: number): string {
 }
 
 // ------------------- TEAMS -------------------
-export async function getAllTeams(year: SupportedYear, retryCount = 0): Promise<TeamInfo[] | null> {
+export async function getAllTeams(
+  year: SupportedYear,
+  retryCount = 0,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
+): Promise<TeamInfo[] | null> {
   if (allTeamsCache.has(year) && allTeamsCache.get(year)) {
     const cachedData = allTeamsCache.get(year)!;
     if (cachedData.length > 0) {
@@ -82,10 +85,11 @@ export async function getAllTeams(year: SupportedYear, retryCount = 0): Promise<
     if (retryCount < 2) {
       const delay = Math.pow(2, retryCount) * 1000; // 1s, 2s delays
       await new Promise(resolve => setTimeout(resolve, delay));
-      return getAllTeams(year, retryCount + 1);
+      return getAllTeams(year, retryCount + 1, { throwOnError });
     }
     
-    // Return empty array instead of null to prevent UI issues
+    if (throwOnError) throw error;
+    // Preserve the legacy empty-array behavior for other callers.
     return [];
   }
 }

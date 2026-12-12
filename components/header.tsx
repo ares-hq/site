@@ -18,14 +18,15 @@ const webChrome = isWeb
 
 type HeaderBarProps = {
   toggleSidebar: () => void;
+  sidebarVisible: boolean;
   currentPage?: string;
   onLayout?: (width: number) => void;
   /** true once the page content has been scrolled away from the top */
   scrolled?: boolean;
 };
 
-const TopNavbar = ({ toggleSidebar, currentPage, onLayout, scrolled = false }: HeaderBarProps) => {
-  const [showRoute, setShowRoute] = useState(true);
+const TopNavbar = ({ toggleSidebar, sidebarVisible, currentPage, onLayout, scrolled = false }: HeaderBarProps) => {
+  const [showRoute, setShowRoute] = useState(false);
   const { isDarkMode } = useDarkMode();
 
   const handleLayout = (event: LayoutChangeEvent) => {
@@ -56,11 +57,11 @@ const TopNavbar = ({ toggleSidebar, currentPage, onLayout, scrolled = false }: H
       onLayout={handleLayout}
     >
       <View style={styles.container}>
-        <View style={styles.leftSide}>
-          <LeftSide toggleSidebar={toggleSidebar} pageTitle={currentPage ?? ''} showRoute={showRoute} />
+        <View style={[styles.leftSide, !showRoute && styles.leftSideCompact]}>
+          <LeftSide toggleSidebar={toggleSidebar} sidebarVisible={sidebarVisible} pageTitle={currentPage ?? ''} showRoute={showRoute} />
         </View>
-        <View style={styles.rightSide}>
-          <RightSide />
+        <View style={[styles.rightSide, !showRoute && styles.rightSideCompact]}>
+          <RightSide compact={!showRoute} />
         </View>
       </View>
     </View>
@@ -73,7 +74,7 @@ const styles = StyleSheet.create({
   wrapper: {
     borderBottomWidth: 1,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 5,
     zIndex: 100000, // Ensure header is above main content
     position: 'relative',
   },
@@ -89,13 +90,15 @@ const styles = StyleSheet.create({
   },
   leftSide: {
     flexShrink: 1,
-    minWidth: 150,
+    minWidth: 0,
     flexGrow: 1,
   },
+  leftSideCompact: { flexShrink: 0, flexGrow: 0 },
   rightSide: {
     flexShrink: 1,
-    minWidth: 150,
+    minWidth: 0,
     flexGrow: 1,
     alignItems: 'flex-end',
   },
+  rightSideCompact: { flex: 1 },
 });

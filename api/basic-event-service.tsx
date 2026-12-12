@@ -1,3 +1,4 @@
+import { dashboardEventWindow } from '@/components/scouting/match-watch/model';
 import { ApiClient } from "./utils/api-client";
 import { BasicEventInfo, EventInfo, SupportedYear } from "./utils/types";
 // import { processMatches } from "./match-processor";
@@ -77,12 +78,14 @@ import { BasicEventInfo, EventInfo, SupportedYear } from "./utils/types";
  */
 export async function getEventsBasic(
   season: SupportedYear,
-  includeCompleted = false
+  includeCompleted = false,
+  { throwOnError = false }: { throwOnError?: boolean } = {},
 ): Promise<BasicEventInfo[]> {
   try {
     const apiClient = new ApiClient();
     const eventsRes = await apiClient.fetchEvents(season);
 
+    if (!Array.isArray(eventsRes?.events) && throwOnError) throw new Error("Unexpected events response");
     if (!eventsRes.events?.length) {
       console.log("No events found for season");
       return [];
@@ -125,6 +128,7 @@ export async function getEventsBasic(
     return basicEvents;
   } catch (error) {
     console.error("Error fetching basic events:", error);
+    if (throwOnError) throw error;
     return [];
   }
 }
@@ -151,15 +155,8 @@ export async function getUpcomingEvents(
     let filteredEvents = eventsRes.events;
 
     if (!includeCompleted) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      filteredEvents = eventsRes.events.filter((event: any) => {
-        if (!event.dateEnd && !event.dateStart) return false;
-        const eventDate = new Date(event.dateEnd || event.dateStart);
-        eventDate.setHours(23, 59, 59, 999);
-        return eventDate > today;
-      });
+      const now = new Date();
+      filteredEvents = eventsRes.events.filter((event: any) => event?.dateStart && dashboardEventWindow(event, now) !== 'past');
     }
 
     const eventPromises = filteredEvents.map(
@@ -252,6 +249,7 @@ export async function getUpcomingEvents(
           eventCode: event.code || "UNKNOWN",
           location: event.venue || event.city || "TBD",
           date: new Date(event.dateStart).toDateString(),
+          schedule: { dateStart: event.dateStart, dateEnd: event.dateEnd, timezone: event.timezone },
           teamCount,
           winRate: 0,
           OPR: 0,
@@ -290,15 +288,7 @@ export async function getUpcomingEventsOnly(
   season: SupportedYear,
   team?: number
 ): Promise<EventInfo[]> {
-  const allEvents = await getUpcomingEvents(season, team, true, false);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  return allEvents.filter((event) => {
-    if (!event.date || event.date === "TBD") return true; // Include events with unknown dates
-    const eventDate = new Date(event.date);
-    return eventDate > today; // Include live events (events happening today or in the future)
-  });
+  return getUpcomingEvents(season, team, true, false);
 }
 
 /**
