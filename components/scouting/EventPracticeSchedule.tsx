@@ -16,7 +16,7 @@ function readPractice(year: SupportedYear, code: string) {
     const payload = await response.json() as { matches: PracticeRow[] };
     if (!Array.isArray(payload.matches)) throw new Error('Practice schedule invalid');
     return payload.matches.map((match) => ({
-      ...match, key: `practice:${match.number}`, label: `Practice ${match.number}`, series: 0, time: null, score: null,
+      ...match, key: `practice:${match.number}`, resultKey: `Pr-${match.number}`, label: `Practice ${match.number}`, series: 0, time: null, score: null,
     }));
   }).catch((error) => {
     if (recent.get(scope)?.result === result) recent.delete(scope);

@@ -12,12 +12,14 @@ const BASE = 'https://api.ares-bot.com/functions/v1/first';
 type FeedState = { rows: PublishedMatch[] | null; failed: boolean };
 const initial: FeedState = { rows: null, failed: false };
 
-export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus }: {
+export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice }: {
   code: string; year: SupportedYear; schedule: EventSchedule; event: EventInfo; focusMatch?: string;
   resultStatus: 'posted' | 'awaiting' | 'unavailable';
+  initialPractice: PublishedMatch[];
 }) {
   const t = useTheme();
   const practice = useEventPracticeSchedule(code, year);
+  const [practiceResults, setPracticeResults] = useState(initialPractice);
   const [qual, setQual] = useState(initial);
   const [playoff, setPlayoff] = useState(initial);
   const timezone = typeof schedule.timezone === 'string' ? schedule.timezone : null;
@@ -66,6 +68,8 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
           const rows = withPostedMatches(fresh, official);
           return { rows: rows.length || incoming !== null ? rows : last.rows, failed: incoming === null };
         };
+        const currentPractice = readPublishedSchedule(mr?.matches, 'practice');
+        if (currentPractice?.length) setPracticeResults((previous) => withPostedMatches(previous, currentPractice));
         setQual((last) => merge(last, q, qFinal));
         setPlayoff((last) => merge(last, p, pFinal));
         failures = q || p || mr ? 0 : Math.min(failures + 1, 2);
@@ -98,7 +102,7 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
     : !past && !qual.rows ? 'Checking for published matches…' : 'No matches have been published.';
   return <View>
     <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} published={{
-      practice: practice ?? [], qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
+      practice: withPostedMatches(practice ?? [], practiceResults), qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
     }} />
     {(qual.failed || playoff.failed) && (!!qual.rows?.length || !!playoff.rows?.length) && (
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>A schedule feed didn’t respond. Existing matches are still shown.</Text>

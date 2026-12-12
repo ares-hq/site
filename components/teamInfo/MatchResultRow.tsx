@@ -269,7 +269,8 @@ export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam,
           <>
             <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Practice details</Text>
             <Text style={[t.font.small, { color: t.c.text }]}>{when ? `${status} ${when}` : status}</Text>
-            <Text style={[t.font.small, { color: t.c.textMuted }]}>FIRST doesn’t publish a score breakdown for practice.</Text>
+            {match.score ? <PracticeScoreBreakdown match={match.score} seasonYear={seasonYear} />
+              : <Text style={[t.font.small, { color: t.c.textMuted }]}>No practice score posted yet.</Text>}
           </>
         ) : red !== undefined && blue !== undefined && (
           <>
@@ -298,6 +299,24 @@ export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam,
       </View>
     )}
   </View>;
+}
+
+function PracticeScoreBreakdown({ match, seasonYear }: {
+  match: NonNullable<PublishedMatch['score']>; seasonYear: SupportedYear;
+}) {
+  // FIRST's practice result combines driver control and endgame. As in the
+  // bot, subtract auto and the opponent's foul points from the final score.
+  const driver = (total: number, auto?: number, opponentFouls?: number) => {
+    if (auto === undefined || opponentFouls === undefined) return undefined;
+    const points = total - auto - opponentFouls;
+    return points >= 0 ? points : undefined;
+  };
+  return <MatchScoreBreakdown seasonYear={seasonYear} matchScoreDetails={null} loadingScores={false}
+    match={{ date: match.postedAt, matchType: 'PRACTICE',
+      redAlliance: { totalPoints: match.red, autoPoints: match.redAuto, foulPointsCommitted: match.redFouls,
+        practiceDriverPoints: driver(match.red, match.redAuto, match.blueFouls) },
+      blueAlliance: { totalPoints: match.blue, autoPoints: match.blueAuto, foulPointsCommitted: match.blueFouls,
+        practiceDriverPoints: driver(match.blue, match.blueAuto, match.redFouls) } }} />;
 }
 
 const styles = StyleSheet.create({
@@ -333,3 +352,4 @@ const styles = StyleSheet.create({
   breakdownTotals: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
   btNum: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
+

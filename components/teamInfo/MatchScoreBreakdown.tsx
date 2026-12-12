@@ -76,9 +76,9 @@ export default function MatchScoreBreakdown({
 
   // Filter point totals based on season
   const getRelevantPointTotals = (season: number): string[] => {
-    // For practice matches, only show total points (no auto points)
+    // Practice uses the phase totals available in FIRST's posted match feed.
     if (isPracticeMatch) {
-      return ['totalPoints'];
+      return ['totalPoints', 'autoPoints', 'practiceDriverPoints'];
     }
     
     // Season-specific point total fields
@@ -101,7 +101,7 @@ export default function MatchScoreBreakdown({
       {
         title: 'Point Totals',
         color: '#F59E0B',
-        fields: loadingScores ? getRelevantPointTotals(matchSeason) : (isPracticeMatch ? ['totalPoints'] : ['totalPoints', 'autoPoints', 'dcPoints', 'teleopPoints', 'driverControlledPoints', 'endgamePoints', 'endGamePoints', 'prePenaltyTotal', 'preFoulTotal']),
+        fields: loadingScores ? getRelevantPointTotals(matchSeason) : (isPracticeMatch ? getRelevantPointTotals(matchSeason) : ['totalPoints', 'autoPoints', 'dcPoints', 'teleopPoints', 'driverControlledPoints', 'endgamePoints', 'endGamePoints', 'prePenaltyTotal', 'preFoulTotal']),
         highlight: true,
         collapsible: true
       }
@@ -325,6 +325,7 @@ export default function MatchScoreBreakdown({
   const categories = getSeasonCategories(matchSeason);
 
   const formatLabel = (key: string): string => {
+    if (key === 'practiceDriverPoints') return 'Driver + endgame';
     if (key === 'totalPoints') return 'Total points';
     if (key === 'autoPoints') return 'Autonomous points';
     if (key === 'dcPoints' || key === 'driverControlledPoints') return 'Driver control points';
@@ -591,4 +592,5 @@ const styles = StyleSheet.create({
     fontVariant: ['tabular-nums'],
   },
 });
+
 

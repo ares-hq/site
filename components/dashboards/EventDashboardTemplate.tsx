@@ -486,7 +486,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
         {activeEventCode && eventData?.kind === 'event'
           ? <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule}
-              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} />
+              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} />
           : <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />}
       </CollapsibleSection>
 

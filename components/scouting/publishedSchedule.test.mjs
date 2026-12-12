@@ -9,7 +9,7 @@ const url = (path) => 'data:text/javascript;base64,' + Buffer.from(ts.transpile(
 const source = ts.transpile(readFileSync(new URL('./publishedSchedule.ts', import.meta.url), 'utf8'), {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
 }).replace('../../api/event-results-state', url('../../api/event-results-state.ts'));
-const { readPublishedSchedule, offlineScheduleRows } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+const { readPublishedSchedule, offlineScheduleRows, withPostedMatches } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const { formatScheduleTime } = await import(url('./match-watch/nextUpModel.ts'));
 const row = {
   tournamentLevel: 'QUALIFICATION', matchNumber: 4, startTime: '2026-12-12T10:52:00',
@@ -37,4 +37,21 @@ test('separates playoff series, empty schedules, and malformed data', () => {
   assert.deepEqual(readPublishedSchedule([], 'qual'), []);
   const playoff = { ...row, tournamentLevel: 'PLAYOFF' };
   assert.equal(readPublishedSchedule([{ ...playoff, series: 1 }, { ...playoff, series: 2 }], 'playoff').length, 2);
+});
+
+test('scores practice from unfiltered FIRST results without allowing practice into rankings', async () => {
+  const { isPostedEventResult } = await import(url('../../api/event-results-state.ts'));
+  const practice = { ...row, tournamentLevel: 'PRACTICE', matchNumber: 3,
+    actualStartTime: '2026-12-12T09:10:57.922', postResultTime: '2026-12-12T09:15:16.05',
+    scoreRedFinal: 90, scoreBlueFinal: 41, scoreRedAuto: 31, scoreBlueAuto: 8, scoreRedFoul: 0, scoreBlueFoul: 0 };
+  const [posted] = readPublishedSchedule([row, practice], 'practice');
+  assert.equal(posted.resultKey, 'Pr-3');
+  assert.deepEqual(posted.score, { red: 90, blue: 41, postedAt: practice.postResultTime,
+    redAuto: 31, blueAuto: 8, redFouls: 0, blueFouls: 0 });
+  assert.equal(isPostedEventResult(practice), false);
+  assert.equal(readPublishedSchedule([{ ...practice, postResultTime: null }], 'practice'), null);
+  const [merged] = withPostedMatches([{ ...posted, score: null, time: row.startTime, timeLabel: 'Scheduled for later', timeKind: 'scheduled' }], [posted]);
+  assert.equal(merged.time, practice.actualStartTime);
+  assert.equal(merged.timeLabel, null);
+  assert.equal(merged.score.red, 90);
 });
