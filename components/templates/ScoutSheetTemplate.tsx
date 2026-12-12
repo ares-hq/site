@@ -1,3 +1,4 @@
+import { EventPracticeSchedule } from '@/components/scouting/EventPracticeSchedule';
 import { PublishedMatchSchedule } from '@/components/scouting/PublishedMatchSchedule';
 import { offlineScheduleRows, readPublishedSchedule, type PublishedMatch } from '@/components/scouting/publishedSchedule';
 import { OfflineScoutControls } from '@/components/scouting/OfflineScoutControls';
@@ -1603,6 +1604,10 @@ export default function ScoutSheetTemplate() {
               </Text>
             )}
           </View>
+        )}
+        {rosterBoard && !readingSavedRoster && (
+          <EventPracticeSchedule code={rosterBoard.code} year={rosterBoard.season} refresh={checkedAt ?? 0}
+            suggestedTeam={/^\d+$/.test(yourTeam.trim()) ? Number(yourTeam) : null} />
         )}
         {!!publishedSchedule?.rows.length && !readingSavedRoster && (
           <PublishedMatchSchedule key={activeScope.current} title="Qualification schedule" rows={publishedSchedule.rows}

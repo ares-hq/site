@@ -54,7 +54,7 @@ function buildPreview() {
   // Preview-only output. Ordinary production exports do not copy this from public/.
   writeFileSync(join(output, '_headers'), headers, { flag: 'wx' });
   // Only the API endpoints execute Functions; other paths stay static.
-  writeFileSync(join(output, '_routes.json'), JSON.stringify({ version: 1, include: ['/api/feedback', '/api/service-status'], exclude: [] }), { flag: 'wx' });
+  writeFileSync(join(output, '_routes.json'), JSON.stringify({ version: 1, include: ['/api/feedback', '/api/service-status', '/api/practice-schedule'], exclude: [] }), { flag: 'wx' });
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

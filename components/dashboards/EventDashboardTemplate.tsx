@@ -484,14 +484,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         )}
         {activeEventCode && eventData?.kind === 'event' && <EventNextUp key={`${seasonYear}:${activeEventCode}`}
           code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
-        {activeEventCode && eventData?.kind === 'event' && phase !== 'past' && (
-          <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule} />
-        )}
-        {resultStatus === 'posted'
-          ? <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
-          : <TableShell><TableEmpty icon="clock" text={resultStatus === 'awaiting'
-            ? 'Detailed match results are not available yet.'
-            : 'Couldn’t check the score feed. Try Match Watch.'} /></TableShell>}
+        {activeEventCode && eventData?.kind === 'event'
+          ? <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule}
+              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} />
+          : <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />}
       </CollapsibleSection>
 
       {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">

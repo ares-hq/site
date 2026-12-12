@@ -6,8 +6,8 @@ const object = (value: unknown): value is Row => !!value && typeof value === 'ob
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
 export type PublishedMatch = {
-  key: string; number: number; series: number; label: string;
-  time: string | null; red: number[]; blue: number[];
+  key: string; number: number; series: number; label: string; resultKey?: string;
+  time: string | null; timeLabel?: string | null; timeKind?: 'actual' | 'scheduled'; red: number[]; blue: number[];
   score: { red: number; blue: number; postedAt: string } | null;
 };
 
@@ -40,6 +40,8 @@ export function readPublishedSchedule(value: unknown, kind: 'qual' | 'playoff'):
     const red = alliance('red'), blue = alliance('blue');
     matches.set(key, {
       key, series, number: row.matchNumber,
+      resultKey: kind === 'qual' ? `Q-${row.matchNumber}` :
+        `P-${(typeof row.matchSeries === 'string' || positive(row.matchSeries) ? row.matchSeries : null) || series || 'F'}-${row.matchNumber}`,
       label: kind === 'qual' ? `Qual ${row.matchNumber}` :
         (typeof row.description === 'string' && row.description.trim() ? row.description.trim().slice(0, 100) : `Playoff ${row.matchNumber}`),
       time: typeof row.startTime === 'string' && row.startTime.length <= 40 ? row.startTime : old?.time ?? null,
@@ -56,4 +58,21 @@ export function offlineScheduleRows(matches: PublishedMatch[] | null): OfflineSc
   return matches.map(({ number, time, red, blue }) => ({
     number, time: time && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(time) ? time.slice(0, 16) : null, red, blue,
   }));
+}
+
+/** Keep pairings from the schedule and accept final scores from either FIRST feed. */
+export function withPostedMatches(schedule: PublishedMatch[], results: PublishedMatch[]) {
+  const rows = new Map(schedule.map((row) => [row.resultKey || row.key, row]));
+  for (const result of results) {
+    if (!result.score) continue;
+    const key = result.resultKey || result.key;
+    const previous = rows.get(key);
+    if (previous?.score && Date.parse(previous.score.postedAt) > Date.parse(result.score.postedAt)) continue;
+    rows.set(key, previous ? {
+      ...previous, score: result.score,
+      red: previous.red.length ? previous.red : result.red,
+      blue: previous.blue.length ? previous.blue : result.blue,
+    } : result);
+  }
+  return [...rows.values()];
 }

@@ -1,18 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { Link, type Href } from 'expo-router';
-import type { EventSchedule, SupportedYear } from '@/api/utils/types';
+import type { EventInfo, EventSchedule, SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { dashboardEventWindow } from './match-watch/model';
-import { PublishedMatchSchedule } from './PublishedMatchSchedule';
-import { readPublishedSchedule, type PublishedMatch } from './publishedSchedule';
+import EventMatchCard from '@/components/teamInfo/eventMatchCard';
+import { useEventPracticeSchedule } from './EventPracticeSchedule';
+import { readPublishedSchedule, withPostedMatches, type PublishedMatch } from './publishedSchedule';
 
 const BASE = 'https://api.ares-bot.com/functions/v1/first';
 type FeedState = { rows: PublishedMatch[] | null; failed: boolean };
 const initial: FeedState = { rows: null, failed: false };
 
-export function EventPublishedSchedule({ code, year, schedule }: { code: string; year: SupportedYear; schedule: EventSchedule }) {
+export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus }: {
+  code: string; year: SupportedYear; schedule: EventSchedule; event: EventInfo; focusMatch?: string;
+  resultStatus: 'posted' | 'awaiting' | 'unavailable';
+}) {
   const t = useTheme();
+  const practice = useEventPracticeSchedule(code, year);
   const [qual, setQual] = useState(initial);
   const [playoff, setPlayoff] = useState(initial);
   const timezone = typeof schedule.timezone === 'string' ? schedule.timezone : null;
@@ -20,6 +25,7 @@ export function EventPublishedSchedule({ code, year, schedule }: { code: string;
   useEffect(() => {
     let stop = false;
     let failures = 0;
+    let alreadyChecked = false;
     let request: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const phase = () => dashboardEventWindow({ dateStart, dateEnd, timezone });
@@ -31,24 +37,38 @@ export function EventPublishedSchedule({ code, year, schedule }: { code: string;
       const controller = new AbortController();
       request = controller;
       const timeout = setTimeout(() => controller.abort(), 8000);
-      const read = async (kind: 'qual' | 'playoff') => {
+      const raw = async (path: string) => {
         try {
           const key = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
-          const response = await fetch(`${BASE}/${year}/schedule/${encodeURIComponent(code)}/${kind}/hybrid`, {
-            signal: controller.signal, headers: key ? { apikey: key } : undefined,
+          const response = await fetch(`${BASE}/${year}/${path}`, {
+            signal: controller.signal, headers: key ? { apikey: key } : undefined, cache: 'no-store',
           });
-          return response.ok ? readPublishedSchedule((await response.json())?.schedule, kind) : null;
+          return response.ok ? await response.json() : null;
         } catch {
           return null;
         }
       };
-      await Promise.all([read('qual'), read('playoff')]).then(([q, p]) => {
+      const id = encodeURIComponent(code);
+      // The dashboard already reads /matches on initial load. Subsequent
+      // checks follow the bot's posted-score source as well as the schedules.
+      const direct = alreadyChecked && phase() === 'scheduled now' ? raw(`matches/${id}`) : Promise.resolve(null);
+      alreadyChecked = true;
+      await Promise.all([raw(`schedule/${id}/qual/hybrid`), raw(`schedule/${id}/playoff/hybrid`), direct]).then(([qr, pr, mr]) => {
         if (stop) return;
-        if (q) setQual({ rows: q, failed: false });
-        else setQual((last) => ({ ...last, failed: true }));
-        if (p) setPlayoff({ rows: p, failed: false });
-        else setPlayoff((last) => ({ ...last, failed: true }));
-        failures = q || p ? 0 : Math.min(failures + 1, 2);
+        const q = readPublishedSchedule(qr?.schedule, 'qual');
+        const p = readPublishedSchedule(pr?.schedule, 'playoff');
+        const qFinal = readPublishedSchedule(mr?.matches, 'qual') ?? [];
+        const pFinal = readPublishedSchedule(mr?.matches, 'playoff') ?? [];
+        const merge = (last: FeedState, incoming: PublishedMatch[] | null, official: PublishedMatch[]) => {
+          const currentKeys = new Set(incoming?.filter((row) => row.score).map((row) => row.resultKey || row.key));
+          const knownFinals = last.rows?.filter((row) => row.score && !currentKeys.has(row.resultKey || row.key)) ?? [];
+          const fresh = withPostedMatches(incoming ?? last.rows ?? [], knownFinals);
+          const rows = withPostedMatches(fresh, official);
+          return { rows: rows.length || incoming !== null ? rows : last.rows, failed: incoming === null };
+        };
+        setQual((last) => merge(last, q, qFinal));
+        setPlayoff((last) => merge(last, p, pFinal));
+        failures = q || p || mr ? 0 : Math.min(failures + 1, 2);
       }).finally(() => {
         request = null;
         clearTimeout(timeout);
@@ -56,7 +76,7 @@ export function EventPublishedSchedule({ code, year, schedule }: { code: string;
       });
     }
     const resumed = () => { if (phase() === 'scheduled now' && visible() && !timer) void refresh(); };
-    void refresh();
+    if (phase() !== 'past') void refresh();
     if (onWeb) {
       document.addEventListener('visibilitychange', resumed);
       window.addEventListener('online', resumed);
@@ -72,13 +92,16 @@ export function EventPublishedSchedule({ code, year, schedule }: { code: string;
     };
   }, [code, year, dateStart, dateEnd, timezone]);
 
+  const past = dashboardEventWindow(schedule) === 'past';
+  const empty = resultStatus === 'unavailable' || qual.failed
+    ? 'Couldn’t check all matches. See FIRST for the official schedule.'
+    : !past && !qual.rows ? 'Checking for published matches…' : 'No matches have been published.';
   return <View>
-    {!!qual.rows?.length && <PublishedMatchSchedule title="Qualification schedule" rows={qual.rows} timezone={timezone} stale={qual.failed} initiallyOpen={!qual.rows.some((row) => row.score)} />}
-    {!!playoff.rows?.length && <PublishedMatchSchedule title="Playoff schedule" rows={playoff.rows} timezone={timezone} stale={playoff.failed} />}
-    {!qual.rows?.length && (
-      <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>
-        {qual.failed ? 'Qualification schedule unavailable here.' : qual.rows ? 'FIRST hasn’t published the qualification schedule.' : 'Checking for the qualification schedule…'}
-      </Text>
+    <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} published={{
+      practice: practice ?? [], qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
+    }} />
+    {(qual.failed || playoff.failed) && (!!qual.rows?.length || !!playoff.rows?.length) && (
+      <Text style={[t.font.caption, { color: t.c.textMuted }]}>A schedule feed didn’t respond. Existing matches are still shown.</Text>
     )}
     <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/qualifications` as Href} asChild>
       <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>

@@ -5,9 +5,9 @@ import { useTheme } from '@/components/shared/theme';
 import { asTeamNumber, formatScheduleTime } from './match-watch/nextUpModel';
 import type { PublishedMatch } from './publishedSchedule';
 
-export function PublishedMatchSchedule({ title, rows, timezone, suggestedTeam, stale = false, initiallyOpen = false }: {
+export function PublishedMatchSchedule({ title, rows, timezone, suggestedTeam, stale = false, initiallyOpen = false, practice = false }: {
   title: string; rows: PublishedMatch[]; timezone: string | null;
-  suggestedTeam?: number | null; stale?: boolean; initiallyOpen?: boolean;
+  suggestedTeam?: number | null; stale?: boolean; initiallyOpen?: boolean; practice?: boolean;
 }) {
   const t = useTheme();
   const [open, setOpen] = useState(initiallyOpen);
@@ -25,6 +25,7 @@ export function PublishedMatchSchedule({ title, rows, timezone, suggestedTeam, s
       </Pressable>
       {stale && <Text style={[t.font.caption, { color: t.c.textMuted }]}>Showing the last available schedule.</Text>}
       {open && <>
+        {practice && <Text style={[t.font.caption, { color: t.c.textMuted }]}>Venue local time. Practice does not count toward rankings.</Text>}
         <View style={styles.filters}>
           <TextInput value={team} onChangeText={(value) => { setTeam(value.replace(/[^0-9]/g, '').slice(0, 8)); setTeamOnly(false); setShown(12); }}
             keyboardType="number-pad" accessibilityLabel="Filter schedule by team number" placeholder="Team number"
@@ -39,15 +40,15 @@ export function PublishedMatchSchedule({ title, rows, timezone, suggestedTeam, s
           <View key={match.key} style={[styles.match, { borderColor: t.c.hairline }]}>
             <View style={styles.line}>
               <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{match.label}</Text>
-              <Text style={[t.font.small, { color: t.c.textMuted }]}>
+              {!practice && <Text style={[t.font.small, { color: t.c.textMuted }]}>
                 {match.score ? `Final · ${match.score.red}–${match.score.blue}` : 'Score pending'}
-              </Text>
+              </Text>}
             </View>
             <View style={styles.line}>
               <Text style={[t.font.small, { color: t.c.text }]}>Red {match.red.join(', ') || 'TBD'}</Text>
               <Text style={[t.font.small, { color: t.c.text }]}>Blue {match.blue.join(', ') || 'TBD'}</Text>
               <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-                {(match.time && formatScheduleTime(match.time, timezone)) || 'Time not posted'}
+                {match.timeLabel || (match.time && formatScheduleTime(match.time, timezone)) || 'Time not posted'}
               </Text>
             </View>
           </View>
