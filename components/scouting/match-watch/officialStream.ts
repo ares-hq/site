@@ -56,21 +56,50 @@ type Row = Record<string, unknown>;
 const row = (value: unknown): Row | null =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Row : null;
 
-/** Accept specific video URLs from the exact FIRST event record, never its
- * website, a channel URL, a hand-entered string, or an arbitrary embed. */
-export function officialStreamId(response: unknown, eventCode: string): string | null {
+function exactEvent(response: unknown, eventCode: string) {
   const events = row(response)?.events;
   if (!Array.isArray(events)) return null;
-  const event = events.map(row).find((item) =>
-    typeof item?.code === 'string' && item.code.toUpperCase() === eventCode.toUpperCase());
+  return events.map(row).find((item) =>
+    typeof item?.code === 'string' && item.code.toUpperCase() === eventCode.toUpperCase()) ?? null;
+}
+
+function broadcastLinks(event: Row): unknown[] {
+  const casts = Array.isArray(event.webcasts) ? event.webcasts : [];
+  return [event.liveStreamUrl, ...casts.map((value) => typeof value === 'string' ? value : row(value)?.url)];
+}
+
+// FIRST Canada/US regions may publish their streams directly on their
+// organizer channels and leave FTC Events blank. Only add confirmed, exact
+// event broadcasts. Never infer a video from a standing channel link.
+// Source: https://www.youtube.com/channel/UCsGNMOCahHmM_woTxeHbwnw/streams
+const ORGANIZER_VIDEO = new Map([
+  ['2026:USAZTUQ', '349t6bC68Mo'], // Diamondback, Dec 12, 2026
+  ['2026:USAZWAQ', '_p4K27DJROE'], // Quartz, Dec 12, 2026
+]);
+
+export function officialStreamId(response: unknown, eventCode: string, season?: number): string | null {
+  const event = exactEvent(response, eventCode);
   if (!event) return null;
-  const main = youtubeVideoId(event.liveStreamUrl);
-  if (main !== null) return main;
-  if (!Array.isArray(event.webcasts)) return null;
-  for (const value of event.webcasts) {
-    const entry = row(value);
-    const link = youtubeVideoId(typeof value === 'string' ? value : entry?.url);
-    if (link !== null) return link;
+  for (const url of broadcastLinks(event)) {
+    const id = youtubeVideoId(url);
+    if (id) return id;
+  }
+  return ORGANIZER_VIDEO.get(`${season}:${eventCode.toUpperCase()}`) ?? null;
+}
+
+/** Known non-YouTube broadcasters in the official feed can be opened directly,
+ * not embedded or treated as event websites. */
+export function officialExternalBroadcast(response: unknown, eventCode: string): string | null {
+  const event = exactEvent(response, eventCode);
+  if (!event) return null;
+  for (const raw of broadcastLinks(event)) {
+    if (typeof raw !== 'string' || raw.length > 1024) continue;
+    try {
+      const url = new URL(raw);
+      if (url.protocol === 'https:' && !url.username && !url.password && !url.port &&
+          ((['twitch.tv', 'www.twitch.tv'].includes(url.hostname) && /^\/(?:videos\/\d+|[a-z0-9_]{3,25})\/?$/i.test(url.pathname)) ||
+          (['vimeo.com', 'www.vimeo.com'].includes(url.hostname) && /^\/(?:event\/)?\d+\/?$/.test(url.pathname)))) return url.href;
+    } catch { /* not a valid link */ }
   }
   return null;
 }

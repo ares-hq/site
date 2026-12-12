@@ -6,7 +6,7 @@ import { Link } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { eventOptions, officialPostLabel, validEventCode, venueWindow, type WatchEvent, type WatchResult } from './model';
-import { officialMatchVideo, officialStreamId, videoTimeLabel, type MatchVideo } from './officialStream';
+import { officialExternalBroadcast, officialMatchVideo, officialStreamId, videoTimeLabel, type MatchVideo } from './officialStream';
 import OfficialStreamPlayer from './OfficialStreamPlayer';
 import { useFloatingMatchWatch } from './FloatingMatchWatch';
 import { useMatchWatch } from './useMatchWatch';
@@ -96,12 +96,12 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
   const [selection, setSelection] = useState<{ clip: ChosenVideo | null; revision: number }>({ clip: null, revision: 0 });
   const selected = selection.clip;
   const selectClip = (clip: ChosenVideo | null) => setSelection((current) => ({ clip, revision: current.revision + 1 }));
-  const [result, setResult] = useState<{ event: WatchEvent; stream: string | null } | null>();
+  const [result, setResult] = useState<{ event: WatchEvent; stream: string | null; external: string | null } | null>();
   useEffect(() => {
     let active = true;
     void api.fetchEvents(year, code).then((response: unknown) => {
       const event = eventOptions(response).find((item) => item.code.toUpperCase() === code.toUpperCase());
-      if (active) setResult(event ? { event, stream: officialStreamId(response, code) } : null);
+      if (active) setResult(event ? { event, stream: officialStreamId(response, code, year), external: officialExternalBroadcast(response, code) } : null);
     }).catch(() => { if (active) setResult(null); });
     return () => { active = false; };
   }, [attempt, code, year]);
@@ -141,9 +141,12 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
           </>
         )}
       </View>}
-      {!videoId && !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
-        FIRST hasn’t listed a supported event stream. Match videos appear where available.
-      </Text>}
+      {!videoId && (result.external ? (
+        <Link href={result.external as `https://${string}`} target="_blank" rel="noopener noreferrer"
+          style={[styles.link, { color: t.c.accentText }]}>Open official broadcast ↗</Link>
+      ) : !replay && <Text style={[styles.sub, { color: t.c.textMuted }]}>
+        No broadcast link found for this event. Check the organizer’s channel; match videos appear here when available.
+      </Text>)}
       <ScrollView accessibilityLabel="Match results" focusable style={[styles.scoreScroll, wide && !!videoId
         ? [styles.scoresWide, { borderLeftColor: t.c.hairline }]
         : videoId ? [styles.scoresStacked, { borderTopColor: t.c.hairline }] : null]}

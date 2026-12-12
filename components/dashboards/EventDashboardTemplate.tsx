@@ -360,7 +360,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           avgQual={metrics.qualCount ? metrics.avgQual : null} topScore={metrics.topScore} />
       ) : phase !== 'upcoming' && (
         <Text style={[t.font.small, { color: t.c.textMuted }]}>
-          {resultStatus === 'awaiting' ? 'Scores haven’t been posted yet.' : 'Scores are unavailable right now.'}
+          {resultStatus === 'awaiting' ? 'Detailed results will appear as they arrive.' : 'Scores are unavailable right now.'}
         </Text>
       )}
       {eventData?.kind === 'event' && resultStatus !== 'posted' &&
@@ -490,7 +490,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         {resultStatus === 'posted'
           ? <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
           : <TableShell><TableEmpty icon="clock" text={resultStatus === 'awaiting'
-            ? 'No qualification or playoff scores have been posted yet.'
+            ? 'Detailed match results are not available yet.'
             : 'Couldn’t check the score feed. Try Match Watch.'} /></TableShell>}
       </CollapsibleSection>
 

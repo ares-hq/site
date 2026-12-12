@@ -94,7 +94,7 @@ export default function MatchWatchScreen() {
       for (const row of response.events) {
         const code = validEventCode(row?.code);
         if (!code) continue;
-        const id = officialStreamId({ events: [row] }, code);
+        const id = officialStreamId({ events: [row] }, code, year);
         if (id && !streams.has(code)) streams.set(code, id);
       }
       return { events, streams };
