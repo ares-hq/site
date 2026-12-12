@@ -108,4 +108,3 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600' },
   card: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
 });
-

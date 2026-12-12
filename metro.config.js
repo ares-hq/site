@@ -8,6 +8,9 @@ module.exports = (() => {
   config.transformer = {
     ...transformer,
     babelTransformerPath: require.resolve("react-native-svg-transformer"),
+    ...(process.env.ARES_PREVIEW_ASSETS === "1" ? {
+      assetPlugins: [...(transformer.assetPlugins ?? []), require.resolve("./scripts/metro-preview-asset-path.cjs")],
+    } : {}),
   };
   config.resolver = {
     ...resolver,

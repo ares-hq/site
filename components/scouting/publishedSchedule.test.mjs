@@ -9,7 +9,7 @@ const url = (path) => 'data:text/javascript;base64,' + Buffer.from(ts.transpile(
 const source = ts.transpile(readFileSync(new URL('./publishedSchedule.ts', import.meta.url), 'utf8'), {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
 }).replace('../../api/event-results-state', url('../../api/event-results-state.ts'));
-const { readPublishedSchedule, withPostedMatches } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+const { readPublishedSchedule, offlineScheduleRows, withPostedMatches } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const { formatScheduleTime } = await import(url('./match-watch/nextUpModel.ts'));
 const row = {
   tournamentLevel: 'QUALIFICATION', matchNumber: 4, startTime: '2026-12-12T10:52:00',
@@ -25,9 +25,10 @@ test('published Tucson pairings are sorted by station and shown in venue time be
   assert.equal(qual.score, null);
 });
 
-test('only posted finals display as scores', () => {
+test('only posted finals display as scores; offline copy includes no finals', () => {
   const [qual] = readPublishedSchedule([row, { ...row, scoreRedFinal: 0, scoreBlueFinal: 0, postResultTime: '2026-12-12T11:01:00' }], 'qual');
   assert.deepEqual(qual.score, { red: 0, blue: 0, postedAt: '2026-12-12T11:01:00' });
+  assert.deepEqual(offlineScheduleRows([qual]), [{ number: 4, time: '2026-12-12T10:52', red: qual.red, blue: qual.blue }]);
 });
 
 test('separates playoff series, empty schedules, and malformed data', () => {

@@ -1,5 +1,6 @@
 import { getCachedMatchScoreDetails, getMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
+import FieldPreview from '@/components/field/FieldPreview';
 import { webTransition } from '@/components/shared/motion';
 import { TeamPill } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
@@ -29,7 +30,7 @@ type Props = {
   onTeam?: (n: number) => void;
 };
 
-export default function MatchResultRow({ match, seasonYear, eventCode, highlightTeam, first, last, defaultOpen, onTeam }: Props) {
+export default function MatchResultRow({ match, seasonYear, eventCode, showFieldDetails, highlightTeam, first, last, defaultOpen, onTeam }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
   const stack = width < 640;
@@ -125,6 +126,9 @@ export default function MatchResultRow({ match, seasonYear, eventCode, highlight
             </Text>
           ) : (
             <MatchScoreBreakdown match={match} seasonYear={seasonYear} matchScoreDetails={details} loadingScores={loadingDetails} />
+          )}
+          {level !== 'practice' && (
+            <FieldPreview key={detailsKey} seasonYear={seasonYear} showFieldDetails={showFieldDetails} match={{ label: String(match.matchNumber), rawScore: details, loading: loadingDetails }} />
           )}
         </View>
       )}
@@ -279,7 +283,10 @@ export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam,
                 redAlliance: { totalPoints: red }, blueAlliance: { totalPoints: blue } }} />
             {loading ? (
               <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Checking for detailed scoring…</Text>
-            ) : details ? null : (
+            ) : details ? (
+              <FieldPreview key={key} seasonYear={seasonYear} showFieldDetails={false}
+                match={{ label: code, rawScore: details, loading: false }} />
+            ) : (
               <View style={styles.detailsActions}>
                 <Text style={[t.font.small, { color: t.c.textMuted }]}>Detailed scoring isn’t available yet.</Text>
                 {!!eventCode && <Pressable accessibilityRole="button" onPress={() => retry((n) => n + 1)}>

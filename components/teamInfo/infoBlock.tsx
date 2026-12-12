@@ -16,9 +16,26 @@ function openLink(url: string) {
   Linking.openURL(prefixed).catch(() => Alert.alert("Can't open URL", url));
 }
 
+export function TeamInfoTile({ icon, label, value, multiline = false, href, onPress }: {
+  icon: keyof typeof Feather.glyphMap; label: string; value: string; multiline?: boolean; href?: string; onPress?: () => void;
+}) {
+  const { c } = useTheme();
+  const content = (
+    <View style={[multiline ? styles.cellFull : styles.cell, { backgroundColor: c.surface, borderColor: c.border }]}>
+      <View style={styles.cellHead}>
+        <Feather name={icon} size={12} color={c.textFaint} />
+        <Text style={[styles.label, { color: c.textMuted }]}>{label}</Text>
+      </View>
+      <Text style={[multiline ? styles.valueMulti : styles.value, { color: href ? c.accentText : c.text }]}
+        numberOfLines={multiline ? undefined : 1}>{value}</Text>
+    </View>
+  );
+  return href ? <Pressable accessibilityRole="link" onPress={onPress ?? (() => openLink(href))} style={webTransition()}>
+    {content}
+  </Pressable> : content;
+}
+
 const InfoBox = ({ screenWidth, teamInfo, highScore }: Props) => {
-  const t = useTheme();
-  const c = t.c;
   const cols = screenWidth > 0 && screenWidth < 520 ? 2 : screenWidth < 860 ? 3 : 5;
 
   type Cell = { icon: keyof typeof Feather.glyphMap; label: string; value: string; href?: string };
@@ -52,41 +69,14 @@ const InfoBox = ({ screenWidth, teamInfo, highScore }: Props) => {
   return (
     <View style={styles.wrap}>
       <View style={styles.grid}>
-        {cells.map((cell) => {
-          const inner = (
-            <View style={[styles.cell, { backgroundColor: c.surface, borderColor: c.border }]}>
-              <View style={styles.cellHead}>
-                <Feather name={cell.icon} size={12} color={c.textFaint} />
-                <Text style={[styles.label, { color: c.textMuted }]}>{cell.label}</Text>
-              </View>
-              <Text style={[styles.value, { color: cell.href ? c.accentText : c.text }]} numberOfLines={1}>
-                {cell.value}
-              </Text>
-            </View>
-          );
-          return (
-            <View key={cell.label} style={{ width: `${100 / cols}%` }}>
-              {cell.href ? (
-                <Pressable onPress={() => openLink(cell.href!)} style={webTransition()}>
-                  {inner}
-                </Pressable>
-              ) : (
-                inner
-              )}
-            </View>
-          );
-        })}
+        {cells.map((cell) => (
+          <View key={cell.label} style={{ width: `${100 / cols}%` }}>
+            <TeamInfoTile {...cell} />
+          </View>
+        ))}
       </View>
 
-      {stacked.map((s) => (
-        <View key={s.label} style={[styles.cellFull, { backgroundColor: c.surface, borderColor: c.border }]}>
-          <View style={styles.cellHead}>
-            <Feather name={s.icon} size={12} color={c.textFaint} />
-            <Text style={[styles.label, { color: c.textMuted }]}>{s.label}</Text>
-          </View>
-          <Text style={[styles.valueMulti, { color: c.text }]}>{s.value}</Text>
-        </View>
-      ))}
+      {stacked.map((cell) => <TeamInfoTile key={cell.label} {...cell} multiline />)}
     </View>
   );
 };

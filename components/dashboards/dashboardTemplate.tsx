@@ -1,6 +1,8 @@
+import TeamHistoryChart from '@/components/graphs/TeamHistoryChart';
+import TeamPublicProfile from './TeamPublicProfile';
 import { attachHourlyAverages, getAverageByMatchType, getAveragePlace, getAwards } from '@/api/algorithms/averageMatchScores';
-import { getUpcomingEventsOnly } from '@/api/basic-event-service';
 import { getAverageOPRs, getCurrentUserTeam, getTeamHistoricalData, getTeamInfo, getTeamMatches, getWins } from '@/api/dashboardInfo';
+import { getOfficialTeam, getRegisteredEvents, type OfficialTeam, type RegisteredEvent } from '@/api/official-team';
 import { getFirstAPI } from '@/api/event-service';
 import { AllianceInfo, EventInfo, MatchTypeAverages, SupportedYear, TeamInfo } from '@/api/utils/types';
 import { routeFromSeason } from '@/api/utils/seasons';
@@ -11,14 +13,16 @@ import UserGraphSection from '@/components/graphs/overtimeGraph';
 import PerformanceOverview from '@/components/dashboards/PerformanceOverview';
 import InfoBlock from '@/components/teamInfo/infoBlock';
 import MatchResultRow from '@/components/teamInfo/MatchResultRow';
-import { useCountUp, webTransition } from '@/components/shared/motion';
+import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
+import { dashboardEventWindow } from '@/components/scouting/match-watch/model';
+import { webTransition } from '@/components/shared/motion';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader, SectionHeader } from '@/components/shared/ui';
 import { useDarkMode } from '@/context/DarkModeContext';
 import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   Image,
@@ -26,9 +30,10 @@ import {
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View
 } from 'react-native';
-import Caret from '../../assets/icons/caret-up-down-bold.svg';
+import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: '2019 - Skystone',
@@ -49,170 +54,153 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
   const router = useRouter();
   const params = useLocalSearchParams();
   const { setPageTitleInfo } = usePageTitleContext();
+  const { width } = useWindowDimensions();
+  const inlineTeamHeader = width < 520;
+  const titleSize = inlineTeamHeader ? (width < 360 ? 21 : width < 420 ? 23 : 25) : undefined;
   const teamParam = Array.isArray(params.teamnumber) ? params.teamnumber[0] : params.teamnumber;
 
-  const { teamnumber } = useLocalSearchParams();
+  const requestKey = `${seasonYear}:${teamParam ?? ''}`;
   const [containerWidth, setContainerWidth] = useState(0);
-  const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
-  const [seasonStanding, setSeasonStanding] = useState<{ ordinal: number; total: number } | null>(null);
-  const [teamInfo, setTeamInfo] = useState<TeamInfo | null>(null);
-  const [matches, setMatches] = useState<AllianceInfo[] | null>(null);
-  const [eventData, setEventData] = useState<EventInfo[] | null>(null);
-  const [upcomingEvents, setUpcomingEvents] = useState<EventInfo[] | null>(null);
-  const [averages, setAverages] = useState<AllianceInfo[] | null>(null);
-  const [matchTypeAverages, setMatchTypeAverages] = useState<MatchTypeAverages | null>(null);
-  const [wins, setWins] = useState<number | null>(0);
-  const [highestScore, setHighScore] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [noTeamSelected, setNoTeamSelected] = useState(false);
-  const [noDataForYear, setNoDataForYear] = useState(false);
+  const [history, setHistory] = useState<{
+    teamParam: string | undefined;
+    seasons: { year: SupportedYear; opr: number | null }[];
+    data?: Map<SupportedYear, TeamInfo | null>;
+  } | null>(null);
+  const [result, setResult] = useState<DashboardResult | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const { isDarkMode } = useDarkMode();
   const t = useTheme();
-  const [averageOPR, setAverageOPR] = useState<{
-    autoOPR: number;
-    teleOPR: number;
-    endgameOPR: number;
-    overallOPR: number;
-  } | null>(null);
 
-  // Update browser tab title with team and season
   useEffect(() => {
-    if (teamnumber) {
-      const seasonName = GAME_NAMES[seasonYear];
-      setPageTitleInfo({
-        customSuffix: `Team ${teamnumber} (${seasonName})`,
-      });
+    if (teamParam) {
+      setPageTitleInfo({ customSuffix: `Team ${teamParam} (${GAME_NAMES[seasonYear]})` });
     }
-  }, [teamnumber, seasonYear, setPageTitleInfo]);
+  }, [teamParam, seasonYear, setPageTitleInfo]);
 
-  // Fetch available years for the team
   useEffect(() => {
+    let cancelled = false;
     const fetchAvailableYears = async () => {
-      let teamNumber: number;
       try {
-        if (!teamnumber) {
-          const userTeam = await getCurrentUserTeam();
-          if (!userTeam) {
-            return;
-          }
-          teamNumber = typeof userTeam === 'string' ? parseInt(userTeam, 10) : userTeam;
-        } else {
-          teamNumber = Number(teamnumber);
-        }
-        
-        if (isNaN(teamNumber)) {
-          return;
-        }
-
+        const teamNumber = Number(teamParam ?? await getCurrentUserTeam());
+        if (!Number.isSafeInteger(teamNumber) || teamNumber <= 0 || cancelled) return;
         const historicalData = await getTeamHistoricalData(teamNumber);
-        const yearsWithData: SupportedYear[] = [];
-        const oprByYear: { year: SupportedYear; opr: number }[] = [];
-
+        if (cancelled) return;
+        const seasons: { year: SupportedYear; opr: number | null }[] = [];
         historicalData.forEach((data, year) => {
           if (data !== null) {
-            yearsWithData.push(year);
-            oprByYear.push({ year, opr: data.overallOPR ?? 0 });
+            const opr = typeof data.overallOPR === 'number' && Number.isFinite(data.overallOPR) && (data.overallRank ?? 0) > 0
+              ? data.overallOPR : null;
+            seasons.push({ year, opr });
           }
         });
-
-        // Sort years in descending order
-        yearsWithData.sort((a, b) => b - a);
-        setAvailableYears(yearsWithData);
-
-        // Rank the viewed season by overall OPR against every season the team has on record.
-        if (oprByYear.length > 0) {
-          const sorted = [...oprByYear].sort((a, b) => b.opr - a.opr);
-          const idx = sorted.findIndex((s) => s.year === seasonYear);
-          setSeasonStanding(idx >= 0 ? { ordinal: idx + 1, total: sorted.length } : null);
-        } else {
-          setSeasonStanding(null);
-        }
+        setHistory({ teamParam, seasons, data: historicalData });
       } catch (err) {
+        if (!cancelled) setHistory({ teamParam, seasons: [] });
         console.error('Error fetching available years:', err);
       }
     };
-    
-    fetchAvailableYears();
-  }, [teamnumber, seasonYear]);
+    void fetchAvailableYears();
+    return () => { cancelled = true; };
+  }, [teamParam]);
 
   useEffect(() => {
+    let cancelled = false;
+    const finish = (state: DashboardState) => {
+      if (!cancelled) setResult({ requestKey, attempt, state });
+    };
     const fetchInfo = async () => {
-      setLoading(true);
-      setNoDataForYear(false);
-      
-      let teamNumber: number;
       try {
-        if (!teamnumber) {
-          const userTeam = await getCurrentUserTeam();
-          if (!userTeam) {
-            setNoTeamSelected(true);
-            setLoading(false);
-            return;
+        const selected = teamParam ?? await getCurrentUserTeam();
+        if (cancelled) return;
+        if (!selected) {
+          finish({ kind: 'no-team' });
+          return;
+        }
+        const teamNumber = Number(selected);
+        if (!Number.isSafeInteger(teamNumber) || teamNumber <= 0) {
+          finish({ kind: 'missing' });
+          return;
+        }
+
+        const loadRegistration = async (known: TeamInfo | null) => {
+          const [identity, registrations] = await Promise.allSettled([
+            getOfficialTeam(seasonYear, teamNumber),
+            getRegisteredEvents(seasonYear, teamNumber),
+          ]);
+          if (cancelled) return;
+          const officialTeam = (identity.status === 'fulfilled' ? identity.value : null) ??
+            (known ? { teamNumber, teamName: known.teamName ?? '', location: known.location ?? '' } : null);
+          const events = registrations.status === 'fulfilled' ? registrations.value : null;
+          if (officialTeam || events?.length) {
+            finish({ kind: 'registered', team: officialTeam ?? { teamNumber, teamName: '', location: '' }, events });
+          } else {
+            finish({ kind: identity.status === 'rejected' || registrations.status === 'rejected' ? 'error' : 'missing' });
           }
-          teamNumber = typeof userTeam === 'string' ? parseInt(userTeam, 10) : userTeam;
-        } else {
-          teamNumber = Number(teamnumber);
-        }
-        
-        if (isNaN(teamNumber)) {
-          console.error('Invalid team number:', teamNumber);
-          setLoading(false);
+        };
+        const team = await getTeamInfo(teamNumber, seasonYear).catch((err: unknown) => {
+          // A real absent ranking row is not a missing FIRST team.
+          if (isMissingTeam(err)) return null;
+          throw err;
+        });
+        if (cancelled) return;
+        if (!team) {
+          await loadRegistration(null);
           return;
         }
-
-        const [data, avg] = await Promise.all([
-          getTeamInfo(teamNumber, seasonYear),
-          getAverageOPRs(seasonYear),
-        ]);
-        
-        if (!data) {
-          setNoDataForYear(true);
-          setLoading(false);
+        const events = team.events ?? [];
+        const matchesRequest = getTeamMatches(teamNumber, seasonYear);
+        // Start the existing dashboard reads in parallel only when the DB
+        // actually has played-event history. Never compute no-data zeros.
+        const background = events.length > 0 ? Promise.allSettled([
+          getAverageOPRs(seasonYear).catch(() => null),
+          getFirstAPI(events, teamNumber, seasonYear),
+          getRegisteredEvents(seasonYear, teamNumber),
+        ] as const) : null;
+        const rawMatches = await matchesRequest ?? [];
+        if (cancelled) return;
+        if (!rawMatches.some((match) => match.matchType === 'QUALIFICATION' || match.matchType === 'PLAYOFF')) {
+          await loadRegistration(team);
           return;
         }
-        
-        const match = await getTeamMatches(teamNumber, seasonYear);
-
-        const [enhancedMatches, matchType, wins] = await Promise.all([
-          attachHourlyAverages(match ?? [], seasonYear),
-          getAverageByMatchType(match ?? []),
-          getWins(match ?? []),
+        const details = await (background ?? Promise.allSettled([
+          getAverageOPRs(seasonYear).catch(() => null),
+          Promise.resolve([]),
+          getRegisteredEvents(seasonYear, teamNumber),
+        ] as const));
+        const averageOPR = details[0].status === 'fulfilled' ? details[0].value : null;
+        if (details[1].status === 'rejected') throw details[1].reason;
+        const eventData = details[1].value;
+        const registrations = details[2].status === 'fulfilled' ? details[2].value : null;
+        if (cancelled) return;
+        const [matches, matchTypeAverages] = await Promise.all([
+          attachHourlyAverages(rawMatches, seasonYear).catch(() => rawMatches),
+          getAverageByMatchType(rawMatches),
         ]);
-        
-        
-        const highScore = match?.reduce((max, m) => Math.max(max, m.totalPoints), 0) ?? 0;
-        
-        const events = data?.events ?? [];
-
-        const [eventData, upcomingEventData] = await Promise.all([
-          events.length > 0 ? getFirstAPI(events, teamNumber, seasonYear) : Promise.resolve([]),
-          getUpcomingEventsOnly(seasonYear, teamNumber)
-        ]);
-
-        if (data) {
-          data.averagePlace = getAveragePlace(eventData ?? []);
-          data.achievements = getAwards(eventData ?? []);
-          setTeamInfo(data);
-        }
-        if (avg) setAverageOPR(avg);
-        if (enhancedMatches) {
-          setMatches(enhancedMatches);
-          setAverages(enhancedMatches);
-        }
-        if (highScore) setHighScore(highScore);
-        if (wins) setWins(wins);
-        if (eventData) setEventData(eventData);
-        if (upcomingEventData) setUpcomingEvents(upcomingEventData);
-        if (matchType) setMatchTypeAverages(matchType);
+        finish({
+          kind: 'ready',
+          // The service caches team metadata: enrich a copy, never the shared
+          // record used by the historical lookup or by a newer route request.
+          teamInfo: {
+            ...team,
+            averagePlace: getAveragePlace(eventData ?? []),
+            achievements: getAwards(eventData ?? []),
+          },
+          averageOPR,
+          matches,
+          eventData: eventData ?? [],
+          registrations,
+          matchTypeAverages,
+          wins: getWins(rawMatches),
+          highestScore: rawMatches.reduce((max, match) => Math.max(max, match.totalPoints), 0),
+        });
       } catch (err) {
-        console.error('Error fetching dashboard info for year', seasonYear, ':', err);
-        setNoDataForYear(true);
-      } finally {
-        setLoading(false);
+        if (!cancelled) console.error('Error fetching dashboard info for year', seasonYear, ':', err);
+        finish({ kind: 'error' });
       }
     };
-    fetchInfo();
-  }, [teamnumber, seasonYear]);
+    void fetchInfo();
+    return () => { cancelled = true; };
+  }, [requestKey, attempt, teamParam, seasonYear]);
 
   const handleLayout = (event: LayoutChangeEvent) => {
     const { width } = event.nativeEvent.layout;
@@ -229,20 +217,19 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     return GAME_NAMES[seasonYear] || `${seasonYear} Season`;
   };
 
-  const allEvents: { event: EventInfo; kind: 'upcoming' | 'completed' }[] = [
-    ...(upcomingEvents ?? []).map((event) => ({ event, kind: 'upcoming' as const })),
-    ...(eventData ?? []).map((event) => ({ event, kind: 'completed' as const })),
-  ];
+  // Never render data from another team/season for even one frame while a
+  // route transition or a manual retry starts its effects.
+  const state = result?.requestKey === requestKey && result.attempt === attempt ? result.state : null;
 
-  if (loading) {
+  if (!state) {
     return (
-      <View style={[styles.container, { backgroundColor: isDarkMode ? 'rgba(42, 42, 42, 1)' : '#ffffff' }]} onLayout={handleLayout}>
-        <DashboardSkeleton />
+      <View style={{ flex: 1 }} onLayout={handleLayout}>
+        <DashboardSkeleton variant="team" />
       </View>
     );
   }
 
-  if (noTeamSelected) {
+  if (state.kind === 'no-team') {
     return (
       <View style={[
         styles.container,
@@ -258,7 +245,19 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
-  if (noDataForYear) {
+  if (state.kind === 'error') {
+    return (
+      <View style={[styles.container, { gap: 8 }]}>
+        <Text style={[styles.header, { color: t.c.text }]}>Couldn’t load this team</Text>
+        <Text style={{ color: t.c.textMuted }}>Check your connection, then try again.</Text>
+        <Pressable accessibilityRole="button" onPress={() => setAttempt((n) => n + 1)} style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+          <Text style={{ color: t.c.accentText, fontWeight: '600' }}>Try again</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  if (state.kind === 'missing') {
     return (
       <View style={[
         styles.container,
@@ -288,6 +287,69 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     );
   }
 
+  const teamHistory = history?.teamParam === teamParam ? history : null;
+  const knownSeasons = teamHistory?.seasons ?? [];
+  const historicalData = teamHistory?.data;
+
+  if (state.kind === 'registered') {
+    const { team, events } = state;
+    const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
+    return (
+      <View style={{ flex: 1 }} onLayout={handleLayout}>
+        <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
+          subtitle={team.location && team.location !== 'N/A' ? team.location : undefined}
+          inlineTitleSize={titleSize}
+          right={
+            <DashboardSeasonSelect label="Team season" fitLabel={inlineTeamHeader} compactInline={inlineTeamHeader} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+              onChange={(value) => {
+                const year = availableYears.find((item) => String(item) === value);
+                if (year === undefined || year === seasonYear) return;
+                router.push(`/dashboards/${routeFromSeason(year)}?teamnumber=${team.teamNumber}` as any);
+              }}>
+              {availableYears.map((year) => <Picker.Item key={year} label={GAME_NAMES[year]} value={String(year)} />)}
+            </DashboardSeasonSelect>
+          } />
+        <Text style={[t.font.small, { color: t.c.textMuted, marginBottom: 16 }]}>
+          No scored matches recorded for this season. Rankings and performance metrics are not available yet.
+        </Text>
+        <SectionHeader title="Event registrations" count={events?.length} />
+        <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+          {events === null ? (
+            <View style={{ padding: 14, gap: 8 }}>
+              <Text style={[t.font.small, { color: t.c.textMuted }]}>Couldn’t check FIRST registrations.</Text>
+              <Pressable accessibilityRole="button" onPress={() => setAttempt((n) => n + 1)} style={{ alignSelf: 'flex-start', paddingVertical: 8 }}>
+                <Text style={{ color: t.c.accentText, fontWeight: '600' }}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : events.length === 0 ? (
+            <Text style={[t.font.small, { color: t.c.textMuted, padding: 14 }]}>FIRST does not list any event registrations for this team in this season.</Text>
+          ) : events.map((event, i) => (
+            <RegisteredSeasonEvent key={event.code} event={event} season={seasonYear} last={i === events.length - 1} />
+          ))}
+        </View>
+        <TeamPublicProfile team={team} season={seasonYear} history={historicalData} />
+        <CollapsibleSection title="Trend" storageKey="team-trend">
+          <TeamHistoryChart key={team.teamNumber} viewedSeason={seasonYear} seasons={historicalData} played={{ [seasonYear]: false }} loading={!teamHistory} />
+        </CollapsibleSection>
+      </View>
+    );
+  }
+
+  const { teamInfo, matches, eventData, registrations, matchTypeAverages, wins, highestScore, averageOPR } = state;
+  const playedEventCodes = new Set(eventData.map((event) => event.eventCode.toUpperCase()));
+  const remaining = (registrations ?? []).filter((event) => !playedEventCodes.has(event.code.toUpperCase()));
+  const allEvents = [
+    ...remaining.filter((entry) => !entry.past).map((registration) => ({ registration, kind: 'registered' as const })),
+    ...eventData.map((event) => ({ event, kind: 'scored' as const })),
+    ...remaining.filter((entry) => entry.past).map((registration) => ({ registration, kind: 'registered' as const })),
+  ];
+  const availableYears = [...new Set([seasonYear, ...knownSeasons.map(({ year }) => year)])].sort((a, b) => b - a);
+  const playedHistory = new Map(historicalData).set(seasonYear, teamInfo);
+  const seasonRanks = knownSeasons.filter((s): s is { year: SupportedYear; opr: number } => s.opr !== null)
+    .sort((a, b) => b.opr - a.opr);
+  const seasonRank = seasonRanks.findIndex(({ year }) => year === seasonYear) + 1;
+  const seasonStanding = seasonRank > 0 ? { ordinal: seasonRank, total: seasonRanks.length } : null;
+
   const seasonName = GAME_NAMES[seasonYear]?.replace(/^\d+\s*-\s*/, '') ?? `${seasonYear} season`;
   const ordinalLabel = (n: number) => {
     const s = ['th', 'st', 'nd', 'rd'];
@@ -308,32 +370,22 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <PageHeader
         title={`${teamInfo?.teamNumber} ${teamInfo?.teamName}`}
         subtitle={subtitleBits}
+        inlineTitleSize={titleSize}
         right={
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: inlineTeamHeader ? 4 : 8, flexShrink: 0 }}>
             {Number(teamParam) === 14584 && (
-              <Image source={require('../../assets/images/2023PioneerPatch.png')} style={{ width: 30, height: 30, resizeMode: 'contain' }} />
+              <Image source={require('../../assets/images/2023PioneerPatch.png')} style={{ width: inlineTeamHeader ? 20 : 30, height: inlineTeamHeader ? 20 : 30, resizeMode: 'contain' }} />
             )}
-            <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
-              <View style={{ position: 'relative' }}>
-                <Picker
-                  selectedValue={seasonYear}
-                  onValueChange={(itemValue: SupportedYear) => {
-                    const route = routeFromSeason(itemValue as SupportedYear);
-                    const queryString = teamnumber ? `?teamnumber=${teamnumber}` : '';
-                    router.push(`/dashboards/${route}${queryString}` as any);
-                  }}
-                  style={[styles.picker, { outline: 'none', borderWidth: 0, backgroundColor: 'transparent', opacity: 0, position: 'absolute', height: '100%', width: '100%', zIndex: 10 } as any]}
-                >
-                  {availableYears.map((year) => (
-                    <Picker.Item key={year} label={GAME_NAMES[year]} value={year} />
-                  ))}
-                </Picker>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 7, pointerEvents: 'none', width: 190 }}>
-                  <Text numberOfLines={1} style={{ color: t.c.text, fontSize: 12, fontWeight: '600', flex: 1 }}>{GAME_NAMES[seasonYear]}</Text>
-                  <Caret width={12} height={12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />
-                </View>
-              </View>
-            </View>
+            <DashboardSeasonSelect label="Team season" fitLabel={inlineTeamHeader} compactInline={inlineTeamHeader} display={GAME_NAMES[seasonYear]} value={String(seasonYear)}
+              onChange={(value) => {
+                const itemValue = availableYears.find((year) => String(year) === value);
+                if (itemValue === undefined || itemValue === seasonYear) return;
+                const route = routeFromSeason(itemValue);
+                const queryString = teamParam ? `?teamnumber=${encodeURIComponent(teamParam)}` : '';
+                router.push(`/dashboards/${route}${queryString}` as any);
+              }}>
+              {availableYears.map((year) => <Picker.Item key={year} label={GAME_NAMES[year]} value={String(year)} />)}
+            </DashboardSeasonSelect>
           </View>
         }
       />
@@ -341,9 +393,10 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <OprBreakdownCard teamInfo={teamInfo} averageOPR={averageOPR} />
 
       <CollapsibleSection title="Trend" storageKey="team-trend">
-        {containerWidth > 0 && teamInfo && matches && averages && wins ? (
-          <UserGraphSection matches={matches} averages={averages} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
+        {containerWidth > 0 && matches.length > 0 ? (
+          <UserGraphSection matches={matches} averages={matches} screenWidth={containerWidth} teamInfo={teamInfo} wins={wins} year={seasonYear} />
         ) : null}
+        <TeamHistoryChart key={teamInfo.teamNumber} viewedSeason={seasonYear} seasons={playedHistory} played={{ [seasonYear]: true }} loading={!teamHistory} />
       </CollapsibleSection>
 
       <CollapsibleSection title="Performance Overview" storageKey="team-overview">
@@ -351,7 +404,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
           <PerformanceOverview
             teamInfo={teamInfo}
             matches={matches}
-            wins={wins ?? 0}
+            wins={wins}
             year={seasonYear}
             screenWidth={containerWidth}
             averageOPR={averageOPR}
@@ -381,17 +434,19 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       <View style={[styles.eventsCard, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
         {allEvents.length === 0 ? (
           <Text style={{ color: t.c.textMuted, fontSize: 13, padding: 18, textAlign: 'center' }}>
-            No events recorded for this team in {GAME_NAMES[seasonYear]}.
+            {registrations === null ? 'FIRST registrations are unavailable right now.' : 'No events recorded for this team in ' + GAME_NAMES[seasonYear] + '.'}
           </Text>
         ) : (
-          allEvents.map(({ event, kind }, i) => (
+          allEvents.map((entry, i) => entry.kind === 'registered' ? (
+            <RegisteredSeasonEvent key={entry.registration.code} event={entry.registration} season={seasonYear} last={i === allEvents.length - 1} />
+          ) : (
             <EventRow
-              key={`${kind}-${event.eventCode || i}`}
-              event={event}
+              key={`${entry.kind}-${entry.event.eventCode || i}`}
+              event={entry.event}
               teamNumber={teamInfo?.teamNumber ?? 0}
               seasonYear={seasonYear}
               last={i === allEvents.length - 1}
-              onOpen={() => router.push(`/analytics/events/${event.eventCode}?year=${seasonYear}` as any)}
+              onOpen={() => router.push(`/analytics/events/${entry.event.eventCode}?year=${seasonYear}` as any)}
               onTeam={(n) => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${n}` as any)}
             />
           ))
@@ -400,6 +455,25 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     </View>
   );
 };
+
+function RegisteredSeasonEvent({ event, season, last }: { event: RegisteredEvent; season: SupportedYear; last: boolean }) {
+  const t = useTheme();
+  const router = useRouter();
+  const date = formatRegistrationDate(event.start, event.end);
+  return (
+    <Pressable accessibilityRole="link"
+      onPress={() => router.push(('/analytics/events/' + encodeURIComponent(event.code) + '?year=' + season) as any)}
+      style={({ pressed }) => [styles.eventRow, { borderBottomWidth: last ? 0 : 1, borderBottomColor: t.c.hairline, backgroundColor: pressed ? t.c.rowHover : 'transparent' }]}>
+      <Feather name="calendar" size={15} color={t.c.textMuted} />
+      <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
+        <Text style={[styles.eventName, { color: t.c.text }]}>{event.name}</Text>
+        <Text style={[styles.eventMeta, { color: t.c.textMuted }]}>{[date, event.location].filter(Boolean).join(' · ')}</Text>
+      </View>
+      <Text style={[t.font.small, { color: event.past ? t.c.textMuted : t.c.accentText }]}>{event.past ? 'No scores' : event.underway ? 'Scheduled now' : 'Registered'}</Text>
+      <Feather name="chevron-right" size={14} color={t.c.textMuted} />
+    </Pressable>
+  );
+}
 
 /** Compact, expandable event summary. Expanded = this team's matches at the event. */
 function EventRow({
@@ -425,14 +499,10 @@ function EventRow({
     else setHl(n);
   };
 
-  const status = (() => {
-    const d = new Date(event.date);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (d < today) return { label: 'Completed', color: t.c.success };
-    if (d.toDateString() === today.toDateString()) return { label: 'Live', color: '#F59E0B' };
-    return { label: 'Upcoming', color: t.c.accent };
-  })();
+  const phase = event.schedule ? dashboardEventWindow(event.schedule) : 'unknown';
+  const status = phase === 'past' ? { label: 'Completed', color: t.c.success }
+    : phase === 'scheduled now' ? { label: 'Live', color: '#F59E0B' }
+    : phase === 'upcoming' ? { label: 'Upcoming', color: t.c.accent } : null;
 
   const stats = [
     event.place ? { k: 'Place', v: event.place } : null,
@@ -467,9 +537,9 @@ function EventRow({
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Text style={[styles.eventName, { color: t.c.text }]} numberOfLines={1}>{event.name}</Text>
-            <View style={[styles.eventStatus, { borderColor: status.color }]}>
+            {status && <View style={[styles.eventStatus, { borderColor: status.color }]}>
               <Text style={{ color: status.color, fontSize: 10.5, fontWeight: '700' }}>{status.label}</Text>
-            </View>
+            </View>}
             {awards.length > 0 && (
               <View style={styles.awardBadge}>
                 <Feather name="award" size={11} color={t.isDark ? '#FBBF24' : '#B45309'} />
@@ -505,6 +575,8 @@ function EventRow({
               ))}
             </View>
           )}
+          {event.schedule && <EventNextUp key={`${seasonYear}:${event.eventCode}:${teamNumber}`} code={event.eventCode}
+            season={seasonYear} eventName={event.name} teamNumber={teamNumber} schedule={event.schedule} />}
           {teamMatches.length > 0 ? (
             teamMatches.map((m, i) => (
               <MatchResultRow
@@ -523,10 +595,23 @@ function EventRow({
               Match schedule not available yet.
             </Text>
           )}
-          <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 12 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 0 }]}>
             <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>Open full event dashboard</Text>
             <Feather name="arrow-right" size={13} color={t.c.accentText} />
           </Pressable>
+            {!!event.eventCode && teamNumber > 0 && (
+              <Link href={{ pathname: '/scouting/ScoutSheet', params: {
+                eventCode: event.eventCode, season: String(seasonYear), team: String(teamNumber),
+              } }} asChild>
+                <Pressable accessibilityRole="link" accessibilityLabel={`Scout ${event.name} as team ${teamNumber}`}
+                  style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border }]}>
+                  <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>ScoutSheet</Text>
+                  <Feather name="clipboard" size={13} color={t.c.accentText} />
+                </Pressable>
+              </Link>
+            )}
+          </View>
         </View>
       )}
     </View>
@@ -534,19 +619,47 @@ function EventRow({
 }
 
 type AvgOPR = { autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR: number } | null;
+function formatRegistrationDate(start: string, end: string) {
+  const formatter = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+  const first = formatter.format(new Date(start + 'T00:00:00Z'));
+  return start === end ? first : `${first} – ${formatter.format(new Date(end + 'T00:00:00Z'))}`;
+}
+
+type DashboardState = { kind: 'registered'; team: OfficialTeam; events: RegisteredEvent[] | null } | { kind: 'no-team' } | { kind: 'missing' } | { kind: 'error' } | {
+  kind: 'ready';
+  teamInfo: TeamInfo;
+  matches: AllianceInfo[];
+  eventData: EventInfo[];
+  registrations: RegisteredEvent[] | null;
+  matchTypeAverages: MatchTypeAverages | null;
+  wins: number;
+  highestScore: number;
+  averageOPR: AvgOPR;
+};
+type DashboardResult = { requestKey: string; attempt: number; state: DashboardState };
+
+function isMissingTeam(error: unknown) {
+  if (typeof error !== 'object' || error === null) return false;
+  const { code, details } = error as { code?: unknown; details?: unknown };
+  return code === 'PGRST116' && typeof details === 'string' && /\b0 rows?\b/i.test(details);
+}
+
+function metric(value: number | null | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
 
 /** "Season OPR" card — big overall number + a tight per-phase breakdown row underneath. */
-function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null; averageOPR: AvgOPR }) {
+function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averageOPR: AvgOPR }) {
   const t = useTheme();
 
-  const overall = teamInfo?.overallOPR ?? 0;
-  const shown = useCountUp(overall, { decimals: 1 });
-  const overallDiff = averageOPR ? overall - averageOPR.overallOPR : undefined;
+  const overall = metric(teamInfo.overallOPR);
+  const overallAverage = metric(averageOPR?.overallOPR);
+  const overallDiff = overall == null || overallAverage == null ? null : overall - overallAverage;
 
   const phases = [
-    { key: 'auto' as const, label: 'Auto', val: teamInfo?.autoOPR ?? 0, avg: averageOPR?.autoOPR },
-    { key: 'tele' as const, label: 'TeleOp', val: teamInfo?.teleOPR ?? 0, avg: averageOPR?.teleOPR },
-    { key: 'end' as const, label: 'Endgame', val: teamInfo?.endgameOPR ?? 0, avg: averageOPR?.endgameOPR },
+    { key: 'auto' as const, label: 'Auto', val: metric(teamInfo.autoOPR), avg: metric(averageOPR?.autoOPR) },
+    { key: 'tele' as const, label: 'TeleOp', val: metric(teamInfo.teleOPR), avg: metric(averageOPR?.teleOPR) },
+    { key: 'end' as const, label: 'Endgame', val: metric(teamInfo.endgameOPR), avg: metric(averageOPR?.endgameOPR) },
   ];
 
   return (
@@ -555,7 +668,7 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null;
         <Text style={[styles.oprLabel, { color: t.c.textMuted }]}>Season OPR</Text>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
           <Text style={[styles.oprBig, { color: t.c.text }]}>
-            {shown.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+            {overall?.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) ?? '—'}
           </Text>
           {overallDiff != null && (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingBottom: 6 }}>
@@ -570,12 +683,12 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo | null;
 
       <View style={[styles.oprPhases, { borderTopColor: t.c.hairline }]}>
         {phases.map((p, i) => {
-          const d = p.avg != null ? p.val - p.avg : undefined;
+          const d = p.avg != null && p.val != null ? p.val - p.avg : null;
           return (
             <View key={p.key} style={[styles.oprPhase, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.c.hairline, paddingLeft: 14 }]}>
               <Text style={[styles.oprPhaseLabel, { color: t.c.textMuted }]}>{p.label}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 3 }}>
-                <Text style={[styles.oprPhaseVal, { color: t.c.text }]}>{p.val.toFixed(1)}</Text>
+                <Text style={[styles.oprPhaseVal, { color: t.c.text }]}>{p.val?.toFixed(1) ?? '—'}</Text>
                 {d != null && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
                     <Feather name={d >= 0 ? 'arrow-up-right' : 'arrow-down-right'} size={10} color={d >= 0 ? t.c.success : t.c.danger} />
@@ -633,18 +746,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: -0.3,
     paddingRight: 10,
-  },
-  seasonBadge: {
-    paddingHorizontal: 7,
-    borderRadius: 20,
-  },
-  picker: {
-    height: 28,
-    width: 155,
-  },
-  pickerItem: {
-    fontSize: 12,
-    fontWeight: '600',
   },
   date: {
     fontSize: 13,

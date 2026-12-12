@@ -1,22 +1,34 @@
+import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
+import { withUnrankedRegistrations } from '@/api/registration-rankings';
+import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
+import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
+import EventSummary from '@/components/dashboards/EventSummary';
+import EventScoringModel from '@/components/dashboards/EventScoringModel';
+import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
-import { getAverageOPRs, getEventistoricalData } from '@/api/dashboardInfo';
-import { getEventDashboardMatchData, type EventDashboardMatchData } from '@/api/event-service';
+import { getAverageOPRs } from '@/api/dashboardInfo';
+import { indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } from '@/api/event-season-availability';
+import { getEventDashboardData, type EventDashboardData } from '@/api/event-service';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
-import { DEFAULT_SEASON, routeFromSeason, SUPPORTED_YEARS } from '@/api/utils/seasons';
+import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
+import FieldPreview from '@/components/field/FieldPreview';
+import EventMatchWatchModal from '@/components/scouting/match-watch/EventMatchWatchModal';
+import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
 import EventTrends from '@/components/graphs/eventTrends';
+import { dashboardEventWindow, type EventWindow } from '@/components/scouting/match-watch/model';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
 import { StatCard } from '@/components/shared/StatCard';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableRow, TableShell } from '@/components/shared/Table';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader } from '@/components/shared/ui';
-import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
+import EventMatchCard from '@/components/teamInfo/eventMatchCard';
 import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Link, router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import Caret from '../../assets/icons/caret-up-down-bold.svg';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: 'Skystone',
@@ -28,6 +40,9 @@ const GAME_NAMES: Record<SupportedYear, string> = {
   2025: 'Decode',
   2026: 'BioBuzz',
 };
+
+const AVAILABLE_SEASONS = [...SUPPORTED_YEARS].reverse();
+type SeasonAverage = Awaited<ReturnType<typeof getAverageOPRs>>;
 
 type RankRow = {
   teamNumber: number;
@@ -51,6 +66,7 @@ function alliancesOf(m: MatchInfo) {
 export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonYear?: SupportedYear }) => {
   const t = useTheme();
   const { width: winW } = useWindowDimensions();
+  const compactRank = winW <= 520;
   const wideCols = winW > 760; // room for per-phase OPR columns
   const showAvg = winW > 560;
   const params = useLocalSearchParams();
@@ -58,73 +74,73 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const eventCode = Array.isArray(params.eventCode) ? params.eventCode[0] : params.eventCode;
   const yearParam = Array.isArray(params.year) ? params.year[0] : params.year;
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
-  const seasonYear: SupportedYear = SUPPORTED_YEARS.find((y) => String(y) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
+  const seasonYear = SUPPORTED_YEARS.find((year) => String(year) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
-  const key = `${seasonYear}:${eventCode ?? ''}`;
-  const [loaded, setLoaded] = useState<{ key: string; value: EventDashboardMatchData } | null>(null);
-  const eventPage = loaded?.key === key ? loaded.value : null;
-  const eventInfo = eventPage?.event ?? null;
-  const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [seasonAvg, setSeasonAvg] = useState<{ autoOPR: number; teleOPR: number; endgameOPR: number; overallOPR: number } | null>(null);
-  const [sortKey, setSortKey] = useState<SortKey>('opr');
+  const activeEventCode = safeWatchCode(eventCode);
+  const seasonEventCode = normalizeCatalogEventCode(eventCode);
+  const [seasonAttempt, setSeasonAttempt] = useState(0);
+  const [catalog, setCatalog] = useState<Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null>(null);
+  const [catalogFailed, setCatalogFailed] = useState(false);
+
+  const [retry, setRetry] = useState(0);
+  const eventScope = `${seasonYear}:${eventCode ?? ''}:${retry}`;
+  const [load, setLoad] = useState<{ scope: string; data: EventDashboardData } | null>(null);
+  const eventData = load?.scope === eventScope ? load.data : null;
+  const eventInfo = eventData?.kind === 'event' ? eventData.event : null;
+  const resultStatus = eventData?.kind === 'event' ? eventData.results : 'unavailable';
+  const currentSeasonStatus = eventData?.kind === 'event' ? 'present'
+    : eventData?.kind === 'not-found' ? 'absent' : 'unavailable';
+  const hasEventCode = Boolean(seasonEventCode);
+  useEffect(() => {
+    if (!hasEventCode) return;
+    let mounted = true;
+    setCatalogFailed(false);
+    void loadEventSeasonCatalog().then((index) => {
+      if (mounted) setCatalog(index);
+    }, () => {
+      if (mounted) setCatalogFailed(true);
+    });
+    return () => { mounted = false; };
+  }, [hasEventCode, seasonAttempt]);
+  const [average, setAverage] = useState<{ year: SupportedYear; value: SeasonAverage } | null>(null);
+  const loading = eventData === null;
+  const seasonAvg = average?.year === seasonYear ? average.value : null;
+  const [sortKey, setSortKey] = useTabViewState<SortKey>(`event-rankings:${seasonYear + ':' + eventCode}`, 'opr',
+    (value) => value === 'avg' || value === 'wins' || value === 'auto' || value === 'tele' || value === 'endgame' ? value : 'opr');
+  const [watchOpen, setWatchOpen] = useState(false);
+  useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
 
   useEffect(() => {
     if (eventCode) setPageTitleInfo({ customSuffix: `${eventCode} (${GAME_NAMES[seasonYear]})` });
   }, [eventCode, seasonYear, setPageTitleInfo]);
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
+    let active = true;
+    void (async () => {
       try {
-        if (!eventCode) return;
-        const historical = await getEventistoricalData(eventCode);
-        if (cancelled) return;
-        const years: SupportedYear[] = [];
-        historical.forEach((d, y) => d !== null && years.push(y as SupportedYear));
-        years.sort((a, b) => b - a);
-        setAvailableYears(years);
-      } catch (err) {
-        console.error('event years:', err);
+        const data = eventCode ? await getEventDashboardData(eventCode, seasonYear) : { kind: 'not-found' } as const;
+        if (active) setLoad({ scope: eventScope, data });
+      } catch (error) {
+        if (!active) return;
+        console.error('event data:', error);
+        setLoad({ scope: eventScope, data: { kind: 'unavailable' } });
       }
     })();
-    return () => {
-      cancelled = true;
-    };
-  }, [eventCode]);
+    return () => { active = false; };
+  }, [eventCode, eventScope, seasonYear]);
 
   useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setFailed(false);
-    setSeasonAvg(null);
-    (async () => {
-      try {
-        if (!eventCode || !/^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/.test(eventCode)) {
-          setFailed(true);
-          return;
-        }
-        const full = await getEventDashboardMatchData(eventCode, seasonYear);
-        if (cancelled) return;
-        if (!full) setFailed(true);
-        else {
-          setLoaded({ key, value: full });
-          if (full.results === 'posted') void getAverageOPRs(seasonYear).then((avg) => {
-            if (!cancelled) setSeasonAvg(avg);
-          }).catch(() => {});
-        }
-      } catch (err) {
-        console.error('event data:', err);
-        setFailed(true);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [eventCode, key, seasonYear]);
+    if (loading || !eventInfo?.matches.length || average?.year === seasonYear) return;
+    let active = true;
+    // The comparison is supplementary. A slow or unavailable season-average
+    // request must not delay or replace the current event or its results.
+    void getAverageOPRs(seasonYear).then((value) => {
+      if (active) setAverage({ year: seasonYear, value });
+    }).catch((error: unknown) => {
+      if (active) console.warn('season comparison unavailable:', error);
+    });
+    return () => { active = false; };
+  }, [average?.year, eventInfo, loading, seasonYear]);
 
   const metrics = useMemo(() => {
     const matches = eventInfo?.matches ?? [];
@@ -206,86 +222,273 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     };
   }, [eventInfo]);
 
+  const registration = eventData?.kind === 'event' ? eventData.roster : null;
   const sortedRows = useMemo(() => {
     const rows = [...metrics.rows];
     rows.sort((a, b) => (sortKey === 'wins' ? b.wins - a.wins || b.opr - a.opr : b[sortKey] - a[sortKey]));
-    return rows;
-  }, [metrics.rows, sortKey]);
+    return withUnrankedRegistrations(rows, registration?.teams ?? [], (row) => row.teamNumber, (team) => ({
+      teamNumber: team.number, teamName: team.name, played: 0, opr: 0, auto: 0, tele: 0, endgame: 0, wins: 0, losses: 0, avg: 0,
+    }));
+  }, [metrics.rows, registration, sortKey]);
+  const onlyRegistered = sortedRows.length - metrics.rows.length;
+
+  const indexed = catalog && seasonEventCode ? indexedEventSeasons(catalog, seasonEventCode, AVAILABLE_SEASONS) : null;
+  const verified = AVAILABLE_SEASONS.filter((season) =>
+    season === seasonYear && currentSeasonStatus !== 'unavailable'
+      ? currentSeasonStatus === 'present'
+      : indexed?.verified.includes(season));
+  const checking = !catalog && !catalogFailed;
+  const currentVerified = verified.includes(seasonYear);
+  const catalogNote = indexed?.incomplete ? 'Season catalog is incomplete'
+    : indexed?.stale ? 'Season catalog may be out of date' : null;
+  const placeholder = checking ? 'Loading seasons…'
+    : catalogFailed ? 'Season list unavailable' : verified.length ? 'Choose season' : 'No indexed seasons';
+  const seasonTrigger = seasonEventCode ? (
+    <DashboardSeasonSelect
+      label="Event season"
+      display={currentVerified ? GAME_NAMES[seasonYear] : placeholder}
+      enabled={checking || verified.length > 0 || catalogFailed || Boolean(catalogNote)}
+      value={currentVerified ? String(seasonYear) : 'status'}
+      onChange={(value) => {
+        if (value === 'retry') {
+          setSeasonAttempt((n) => n + 1);
+          return;
+        }
+        const season = verified.find((year) => String(year) === value);
+        if (season === undefined || season === seasonYear) return;
+        router.push({ pathname: '/analytics/events/[eventCode]', params: { eventCode: seasonEventCode, year: String(season) } });
+      }}
+    >
+      {!currentVerified && <Picker.Item value="status" label={placeholder} enabled={false} />}
+      {verified.map((season) => <Picker.Item key={season} value={String(season)} label={GAME_NAMES[season]} />)}
+      {checking && currentVerified && <Picker.Item value="pending" label="Loading seasons…" enabled={false} />}
+      {catalogFailed && <Picker.Item value="retry" label="Retry season list" />}
+      {catalogNote && <Picker.Item value="catalog-note" label={catalogNote} enabled={false} />}
+    </DashboardSeasonSelect>
+  ) : null;
+  const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
+  const replay = phase === 'past';
+  const watchModal = activeEventCode && watchOpen ? (
+    <EventMatchWatchModal visible replay={replay} eventCode={activeEventCode} year={seasonYear}
+      eventName={eventInfo?.eventCode === activeEventCode ? eventInfo.name : undefined}
+      onClose={() => setWatchOpen(false)} />
+  ) : null;
 
   if (loading) {
     return (
       <View style={{ flex: 1 }}>
-        <DashboardSkeleton />
+        <DashboardSkeleton variant="event" />
       </View>
     );
   }
 
-  if (failed || !eventInfo) {
+  if (!eventInfo) {
     return (
       <View style={styles.errorWrap}>
+        {watchModal}
         <Feather name="alert-circle" size={30} color={t.c.textFaint} />
-        <Text style={[styles.errorTitle, { color: t.c.text }]}>No data for this event in {GAME_NAMES[seasonYear]}</Text>
-        <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
-          {eventCode ? `Event ${eventCode}` : 'No event selected'} — try another season.
+        <Text style={[styles.errorTitle, { color: t.c.text }]}>
+          {eventData?.kind === 'unavailable' ? 'Couldn’t load event details' : `Event not found in ${GAME_NAMES[seasonYear]}`}
         </Text>
-        {availableYears.length > 0 && (
-          <View style={styles.yearChips}>
-            {availableYears.map((y) => (
-              <Pressable
-                key={y}
-                onPress={() => router.push(`/analytics/events/${eventCode}?year=${y}` as any)}
-                style={[styles.yearChip, { borderColor: t.c.border, backgroundColor: t.c.bgSubtle }]}
-              >
-                <Text style={{ color: t.c.text, fontSize: 12, fontWeight: '600' }}>{y}</Text>
-              </Pressable>
-            ))}
-          </View>
+        <Text style={[styles.errorSub, { color: t.c.textMuted }]}>
+          {eventData?.kind === 'unavailable' ? 'The event feed didn’t respond. You can try again.' : eventCode ? `FIRST does not list event code ${eventCode} in ${seasonYear}.` : 'No event selected.'}
+        </Text>
+        {eventData?.kind === 'unavailable' && <EventAction label="Try again" icon="refresh-cw" onPress={() => setRetry((n) => n + 1)} />}
+        {activeEventCode && (
+          <EventAction
+            label="Match Watch"
+            icon="activity"
+            opensDialog
+            onPress={() => setWatchOpen(true)}
+          />
         )}
+        {seasonTrigger}
       </View>
     );
   }
 
-  const status = eventStatus(eventInfo.date);
+  const status = eventStatus(phase);
+  // The dashboard normalizes missing scores to zero. Require a timed qualification
+  // with teams and positive evidence of scoring before offering a replay.
+  const canRewind = eventInfo.matches.some((match) =>
+    match.matchType === 'QUALIFICATION' && Number.isFinite(Date.parse(match.date)) &&
+    [match.redAlliance, match.blueAlliance].every((alliance) =>
+      Number.isFinite(alliance.totalPoints) && !!(alliance.team_1?.teamNumber || alliance.team_2?.teamNumber)) &&
+    (match.redAlliance.totalPoints !== 0 || match.blueAlliance.totalPoints !== 0));
+
 
   return (
     <View style={{ flex: 1 }}>
+      {watchModal}
       <PageHeader
         title={eventInfo.name || eventCode}
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
         right={
           <View style={styles.headerRight}>
-            <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
-              <View style={[styles.statusDot, { backgroundColor: status.color }]} />
-              <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
-            </View>
-            <View style={[styles.seasonBadge, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
-              <View style={{ position: 'relative' }}>
-                <Picker
-                  selectedValue={seasonYear}
-                  onValueChange={(v: SupportedYear) => router.push(`/analytics/events/${eventCode}?year=${v}` as any)}
-                  style={styles.pickerHidden}
-                >
-                  {(availableYears.length ? availableYears : [seasonYear]).map((y) => (
-                    <Picker.Item key={y} label={GAME_NAMES[y]} value={y} />
-                  ))}
-                </Picker>
-                <View style={styles.pickerOverlay}>
-                  <Text style={{ color: t.c.text, fontSize: 12, fontWeight: '600', flex: 1 }}>{GAME_NAMES[seasonYear]}</Text>
-                  <Caret width={12} height={12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />
-                </View>
+            {activeEventCode && <EventAction label="ScoutSheet" icon="clipboard"
+              href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />}
+            {activeEventCode && (status.label === 'Live' || replay) ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={status.label}
+                accessibilityHint={replay ? 'Open event replay and results' : 'Open Match Watch'}
+                hitSlop={5} aria-haspopup="dialog" onPress={() => setWatchOpen(true)}
+                style={({ hovered, pressed }: { hovered?: boolean; pressed: boolean }) => [
+                  styles.statusPill,
+                  { borderColor: status.color, backgroundColor: hovered || pressed ? t.c.surfaceHover : t.c.bgSubtle },
+                ]}>
+                <View style={[styles.statusDot, { backgroundColor: status.color }]} />
+                <Text style={[styles.statusText, { color: status.color }, { textDecorationLine: 'underline' }]}>{status.label}</Text>
+                {status.label === 'Live' && <Feather name="chevron-right" size={10} color={status.color} />}
+              </Pressable>
+            ) : phase === 'upcoming' ? (
+              <View style={styles.statusInline}>
+                <Feather name="calendar" size={13} color={t.c.textMuted} aria-hidden />
+                <Text style={[styles.statusText, { color: t.c.textMuted }]}>Upcoming</Text>
               </View>
-            </View>
+            ) : (
+              <View style={[styles.statusPill, { borderColor: status.color, backgroundColor: t.c.bgSubtle }]}>
+                <View style={[styles.statusDot, { backgroundColor: status.color }]} />
+                <Text style={[styles.statusText, { color: status.color }]}>{status.label}</Text>
+              </View>
+            )}
+            {seasonTrigger}
           </View>
         }
       />
 
-      <View style={styles.statRow}>
-        <StatCard title="Teams" value={metrics.teamCount} icon="users" />
-        <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
-        <StatCard title="Playoff Matches" value={metrics.playoffCount} icon="award" />
-        {metrics.qualCount > 0 && <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />}
-        {eventInfo.matches.length > 0 && <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />}
-      </View>
+      {resultStatus === 'posted' ? (
+        <EventSummary teamCount={metrics.teamCount} qualCount={metrics.qualCount} playoffCount={metrics.playoffCount}
+          avgQual={metrics.qualCount ? metrics.avgQual : null} topScore={metrics.topScore} />
+      ) : phase !== 'upcoming' && (
+        <Text style={[t.font.small, { color: t.c.textMuted }]}>
+          {resultStatus === 'awaiting' ? 'Detailed results will appear as they arrive.' : 'Scores are unavailable right now.'}
+        </Text>
+      )}
+      {eventData?.kind === 'event' && resultStatus !== 'posted' &&
+        <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} />}
+
+      {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
+        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={eventData.roster} />}
+
+      <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
+
+      {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings">
+        {activeEventCode && metrics.qualCount > 0 && (
+          <EventAction
+            label="Official FIRST standings"
+            icon="external-link"
+            href={`https://ftc-events.firstinspires.org/${seasonYear}/${activeEventCode.toUpperCase()}/rankings`}
+          />
+        )}
+        <TableShell
+          style={compactRank && styles.compactRanks}
+          footer={
+            sortedRows.length > 0 ? (
+              <View style={[styles.tableFooter, { borderTopColor: t.c.border }]}>
+                <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
+                  {metrics.rows.length} with qualification scores{onlyRegistered ? ' · ' + onlyRegistered + ' registered without scores' : ''}{registration?.status === 'partial' ? ' · Partial FIRST roster' : ''}
+                </Text>
+              </View>
+            ) : null
+          }
+        >
+          <TableHead>
+            {!compactRank && <HeadCell label="#" width={40} align="right" />}
+            <HeadCell label="Team" flex={1.7} />
+            <HeadCell label="OPR" width={compactRank ? 54 : 58} align="right" sortable active={sortKey === 'opr'} onPress={() => setSortKey('opr')} />
+            {!compactRank && (wideCols ? (
+              <>
+                <HeadCell label="Auto" width={54} align="right" sortable active={sortKey === 'auto'} onPress={() => setSortKey('auto')} />
+                <HeadCell label="Tele" width={54} align="right" sortable active={sortKey === 'tele'} onPress={() => setSortKey('tele')} />
+                <HeadCell label="End" width={54} align="right" sortable active={sortKey === 'endgame'} onPress={() => setSortKey('endgame')} />
+              </>
+            ) : (
+              <HeadCell label="A / T / E" width={110} align="right" />
+            ))}
+            <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={sortKey === 'wins'} onPress={() => setSortKey('wins')} />
+            {showAvg && (
+              <HeadCell label="Avg" width={52} align="right" sortable active={sortKey === 'avg'} onPress={() => setSortKey('avg')} />
+            )}
+          </TableHead>
+
+          {sortedRows.length === 0 ? (
+            <TableEmpty icon="inbox" text="Rankings will appear after qualification scores are posted."  />
+          ) : (
+            sortedRows.map((r, i) => (
+              <TableRow
+                key={r.teamNumber}
+                first={i === 0}
+                last={i === sortedRows.length - 1}
+                onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
+              >
+                {!compactRank && <Cell width={40} align="right" numeric tone="faint">{r.played ? i + 1 : '—'}</Cell>}
+                <CellView flex={1.7}>
+                  {compactRank ? (
+                    <View style={styles.compactRankTeam}>
+                      <View style={styles.compactRankHeading}>
+                        <Text style={[t.font.caption, { color: t.c.textMuted }]}>{r.played ? (i + 1) + '.' : '—'}</Text>
+                        <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
+                      </View>
+                      <Text style={[styles.rankTeamName, { color: t.c.text }]} numberOfLines={2}>{r.teamName}</Text>
+                      <View style={styles.compactPhaseRow}>
+                        {([['Auto', r.auto], ['Tele', r.tele], ['End', r.endgame]] as const).map(([phaseLabel, value]) => (
+                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {r.played ? value.toFixed(0) : '—'}</Text>
+                        ))}
+                      </View>
+                    </View>
+                  ) : (
+                    <>
+                      <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
+                      <Text style={[styles.rankTeamName, { color: t.c.textMuted }]} numberOfLines={1}>{r.teamName}</Text>
+                    </>
+                  )}
+                </CellView>
+                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.played ? r.opr.toFixed(1) : '—'}</Cell>
+                {!compactRank && (wideCols ? (
+                  <>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.auto.toFixed(1) : '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.tele.toFixed(1) : '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.endgame.toFixed(1) : '—'}</Cell>
+                  </>
+                ) : (
+                  <Cell width={110} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
+                    {r.played ? [r.auto, r.tele, r.endgame].map(n => n.toFixed(0)).join(' / ') : '—'}
+                  </Cell>
+                ))}
+                <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.played ? r.wins + '-' + r.losses : '—'}</Cell>
+                {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.played ? r.avg.toFixed(1) : '—'}</Cell>}
+              </TableRow>
+            ))
+          )}
+        </TableShell>
+      </CollapsibleSection>}
+
+      {phase !== 'upcoming' && activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}
+
+      <CollapsibleSection title="Matches" count={eventInfo.matches.length || undefined} storageKey="event-matches">
+        {activeEventCode && (
+          <View style={styles.sectionActions}>
+            <EventAction
+              label="Match Watch"
+              icon="activity"
+              opensDialog
+              onPress={() => setWatchOpen(true)}
+            />
+            {canRewind && (
+              <EventAction
+                label="Draft Rewind"
+                icon="rewind"
+                href={{ pathname: '/scouting/DraftRewind', params: { eventCode: activeEventCode, season: String(seasonYear) } }}
+              />
+            )}
+          </View>
+        )}
+        {activeEventCode && eventData?.kind === 'event' && <EventNextUp key={`${seasonYear}:${activeEventCode}`}
+          code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
+        {activeEventCode && eventData?.kind === 'event'
+          ? <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule}
+              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} />
+          : <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />}
+      </CollapsibleSection>
 
       {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
@@ -296,97 +499,71 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         </View>
       </CollapsibleSection>}
 
+      {eventData?.kind === 'event' && (
+        <CollapsibleSection title="Scoring model illustration" storageKey="event-scoring-model">
+          <EventScoringModel data={eventData.scoringModel} />
+        </CollapsibleSection>
+      )}
+
       {metrics.rows.length > 0 && (
         <CollapsibleSection title="Score trends" storageKey="event-trends">
           <EventTrends matches={eventInfo.matches} />
         </CollapsibleSection>
       )}
-
-      <CollapsibleSection title="Event Rankings" count={sortedRows.length || undefined} storageKey="event-rankings">
-        <TableShell
-          footer={
-            sortedRows.length > 0 ? (
-              <View style={[styles.tableFooter, { borderTopColor: t.c.border }]}>
-                <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
-                  {sortedRows.length} team{sortedRows.length === 1 ? '' : 's'} ranked
-                </Text>
-              </View>
-            ) : null
-          }
-        >
-          <TableHead>
-            <HeadCell label="#" width={40} align="right" />
-            <HeadCell label="Team" flex={1.7} />
-            <HeadCell label="OPR" width={58} align="right" sortable active={sortKey === 'opr'} onPress={() => setSortKey('opr')} />
-            {wideCols ? (
-              <>
-                <HeadCell label="Auto" width={54} align="right" sortable active={sortKey === 'auto'} onPress={() => setSortKey('auto')} />
-                <HeadCell label="Tele" width={54} align="right" sortable active={sortKey === 'tele'} onPress={() => setSortKey('tele')} />
-                <HeadCell label="End" width={54} align="right" sortable active={sortKey === 'endgame'} onPress={() => setSortKey('endgame')} />
-              </>
-            ) : (
-              <HeadCell label="A / T / E" width={110} align="right" />
-            )}
-            <HeadCell label="W-L" width={54} align="right" sortable active={sortKey === 'wins'} onPress={() => setSortKey('wins')} />
-            {showAvg && (
-              <HeadCell label="Avg" width={52} align="right" sortable active={sortKey === 'avg'} onPress={() => setSortKey('avg')} />
-            )}
-          </TableHead>
-
-          {sortedRows.length === 0 ? (
-            <TableEmpty icon="inbox" text="No qualification results to rank." />
-          ) : (
-            sortedRows.map((r, i) => (
-              <TableRow
-                key={r.teamNumber}
-                first={i === 0}
-                last={i === sortedRows.length - 1}
-                onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
-              >
-                <Cell width={40} align="right" numeric tone="faint">{i + 1}</Cell>
-                <CellView flex={1.7}>
-                  <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
-                  <Text style={[styles.rankTeamName, { color: t.c.textMuted }]} numberOfLines={1}>{r.teamName}</Text>
-                </CellView>
-                <Cell width={58} align="right" numeric>{r.opr.toFixed(1)}</Cell>
-                {wideCols ? (
-                  <>
-                    <Cell width={54} align="right" numeric tone="muted">{r.auto.toFixed(1)}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.tele.toFixed(1)}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.endgame.toFixed(1)}</Cell>
-                  </>
-                ) : (
-                  <Cell width={110} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
-                    {r.auto.toFixed(0)} / {r.tele.toFixed(0)} / {r.endgame.toFixed(0)}
-                  </Cell>
-                )}
-                <Cell width={54} align="right" numeric tone="muted">{r.wins}-{r.losses}</Cell>
-                {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.avg.toFixed(1)}</Cell>}
-              </TableRow>
-            ))
-          )}
-        </TableShell>
-      </CollapsibleSection>
-
-      <CollapsibleSection title="Matches" count={eventInfo.matches.length || undefined} storageKey="event-matches">
-        {eventPage && <EventPublishedSchedule key={key} event={eventInfo} code={eventInfo.eventCode} year={seasonYear}
-          schedule={eventPage.schedule} resultStatus={eventPage.results} initialPractice={eventPage.practiceResults}
-          stream={eventPage.stream} focusMatch={focusMatch} />}
-      </CollapsibleSection>
     </View>
   );
 };
 
 /* ---- helpers ---- */
 
-function eventStatus(dateStr?: string) {
-  if (!dateStr) return { label: 'Unknown', color: '#9CA3AF' };
-  const d = new Date(dateStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  if (d < today) return { label: 'Completed', color: '#10B981' };
-  if (d.toDateString() === today.toDateString()) return { label: 'Live', color: '#F59E0B' };
-  return { label: 'Upcoming', color: '#3B82F6' };
+function safeWatchCode(code: string | undefined): string | undefined {
+  return code && /^[a-z0-9][a-z0-9_-]{0,31}$/i.test(code) ? code : undefined;
+}
+
+function EventAction({
+  label, icon, href, onPress, opensDialog,
+}: {
+  label: string;
+  icon: keyof typeof Feather.glyphMap;
+  href?: React.ComponentProps<typeof Link>['href'];
+  onPress?: () => void;
+  opensDialog?: boolean;
+}) {
+  const t = useTheme();
+  const [focused, setFocused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const button = (
+    <Pressable
+      accessibilityRole={href ? 'link' : 'button'}
+      aria-haspopup={opensDialog ? 'dialog' : undefined}
+      onPress={onPress}
+      accessibilityLabel={label}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      onHoverIn={() => setHovered(true)}
+      onHoverOut={() => setHovered(false)}
+      onPressIn={() => setPressed(true)}
+      onPressOut={() => setPressed(false)}
+      // Expo Router's asChild slot merges style objects, not style callbacks.
+      style={StyleSheet.flatten([styles.actionLink, pressed && styles.actionPressed])}
+    >
+      <Feather name={icon} size={14} color={t.c.accent} />
+      <Text style={[
+        t.font.caption,
+        { color: t.c.accent },
+        (focused || hovered) && styles.actionFocused,
+      ]}>{label}</Text>
+    </Pressable>
+  );
+  return href ? <Link href={href} asChild>{button}</Link> : button;
+}
+
+function eventStatus(phase: EventWindow) {
+  if (phase === 'past') return { label: 'Completed', color: '#10B981' };
+  if (phase === 'scheduled now') return { label: 'Live', color: '#F59E0B' };
+  if (phase === 'upcoming') return { label: 'Upcoming', color: '#3B82F6' };
+  return { label: 'Unknown', color: '#9CA3AF' };
 }
 
 function OprCard({
@@ -419,20 +596,25 @@ function OprCard({
 
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  sectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
+  actionLink: { minHeight: 44, paddingRight: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  actionFocused: { textDecorationLine: 'underline' },
+  actionPressed: { opacity: 0.7 },
+  statusInline: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   statusPill: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1 },
   statusDot: { width: 6, height: 6, borderRadius: 3 },
   statusText: { fontSize: 11, fontWeight: '700' },
-  seasonBadge: { borderRadius: 10, borderWidth: 1, overflow: 'hidden' },
-  pickerHidden: { opacity: 0, position: 'absolute', height: '100%', width: '100%', zIndex: 10 },
-  pickerOverlay: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingVertical: 7, width: 150 },
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
+  compactRanks: { padding: 8 },
+  compactRankTeam: { flex: 1, minWidth: 0, paddingVertical: 7, gap: 2 },
+  compactRankHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  compactPhaseRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
+  compactPhase: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rankTeamName: { fontSize: 11.5, flexShrink: 1 },
   errorWrap: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 40, gap: 10 },
   errorTitle: { fontSize: 17, fontWeight: '700', textAlign: 'center' },
   errorSub: { fontSize: 13, textAlign: 'center' },
-  yearChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, justifyContent: 'center' },
-  yearChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, borderWidth: 1 },
   tableFooter: { marginTop: 10, paddingTop: 12, borderTopWidth: 1 },
   tableFooterText: { fontSize: 12, fontWeight: '500' },
 });

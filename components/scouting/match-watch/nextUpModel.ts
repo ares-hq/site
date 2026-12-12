@@ -1,5 +1,23 @@
+type Scope = Record<string, unknown>;
+const isObject = (value: unknown): value is Scope =>
+  value != null && typeof value === 'object' && !Array.isArray(value);
+
+export type ScheduleTeam = { number: number; name: string };
+export type ScheduledMatch = {
+  key: string;
+  label: string;
+  series: number;
+  number: number;
+  teams: ScheduleTeam[];
+  /** Official FIRST v2 hybrid planned time. Never reinterpret it as an estimate. */
+  scheduled: string | null;
+  started: boolean;
+};
+
 const VALID_ZONES = new Map<string, Intl.DateTimeFormat>();
 const iso = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)(?::(\d\d)(?:\.(\d{1,7}))?)?(Z|[+-]\d\d:\d\d)?$/i;
+const validText = (input: unknown) => typeof input === 'string' && input.trim() ? input.trim() : null;
+
 function zoneClock(zone: string) {
   if (VALID_ZONES.has(zone)) return VALID_ZONES.get(zone) ?? null;
   try {
@@ -12,6 +30,13 @@ function zoneClock(zone: string) {
   } catch {
     return null;
   }
+}
+
+function wallClock(at: number, timeZone: string) {
+  const clock = zoneClock(timeZone);
+  if (!clock) return NaN;
+  const parts = Object.fromEntries(clock.formatToParts(new Date(at)).map(({type, value}) => [type, Number(value)]));
+  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
 }
 
 function parseTime(value: unknown) {
@@ -28,6 +53,22 @@ function parseTime(value: unknown) {
   return { wall, offset, instant: offsetInstant };
 }
 
+/** FIRST timestamps without offsets are in the official venue timezone. */
+export function scheduleInstant(value: unknown, timezone: string | null): number | null {
+  const parsed = parseTime(value);
+  if (!parsed) return null;
+  if (parsed.instant != null) return parsed.instant;
+  if (!timezone) return null;
+  const initialWall = wallClock(parsed.wall, timezone);
+  if (!Number.isFinite(initialWall)) return null;
+  const first = parsed.wall + parsed.wall - initialWall;
+  const second = first + parsed.wall - wallClock(first, timezone);
+  if (!Number.isFinite(second) || wallClock(second, timezone) !== parsed.wall) return null;
+  // Ambiguous DST fall-back wall times are not enough to infer an exact instant.
+  if (wallClock(second - 3_600_000, timezone) === parsed.wall || wallClock(second + 3_600_000, timezone) === parsed.wall) return null;
+  return second;
+}
+
 export function formatScheduleTime(value: string, timezone: string | null) {
   const parsed = parseTime(value);
   if (!parsed) return null;
@@ -39,3 +80,92 @@ export function formatScheduleTime(value: string, timezone: string | null) {
   return `${time} · ${parsed.offset ? (parsed.offset.toUpperCase() === 'Z' ? 'UTC' : 'UTC' + parsed.offset) : 'event local time'}`;
 }
 
+export function asTeamNumber(input: unknown) {
+  const raw = typeof input === 'number' ? String(input) : typeof input === 'string' ? input.trim() : '';
+  return /^[1-9]\d{0,7}$/.test(raw) ? Number(raw) : null;
+}
+
+function normalizeTeams(value: unknown): ScheduleTeam[] {
+  if (!Array.isArray(value)) return [];
+  const teams = new Map<number, ScheduleTeam>();
+  for (const entry of value) {
+    if (!isObject(entry)) continue;
+    const number = asTeamNumber(entry.teamNumber);
+    if (!number) continue;
+    const name = validText(entry.teamName) ?? '';
+    if (!teams.has(number) || name) teams.set(number, { number, name });
+  }
+  return [...teams.values()];
+}
+
+const played = (row: Scope) => Boolean(parseTime(row.actualStartTime) || parseTime(row.postResultTime) ||
+  (typeof row.scoreRedFinal === 'number' && Number.isFinite(row.scoreRedFinal) && row.scoreRedFinal >= 0 &&
+   typeof row.scoreBlueFinal === 'number' && Number.isFinite(row.scoreBlueFinal) && row.scoreBlueFinal >= 0));
+
+/** Known mirror shape is the documented FIRST v2 hybrid response; null is a failed/unusable feed. */
+export function inspectSchedule(raw: unknown, scope: 'qual' | 'playoff'): ScheduledMatch[] | null {
+  if (!isObject(raw) || !Array.isArray(raw.schedule)) return null;
+  const found = new Map<string, ScheduledMatch>();
+  for (const item of raw.schedule) {
+    if (!isObject(item)) continue;
+    const stage = validText(item.tournamentLevel)?.toUpperCase();
+    if (scope === 'qual' ? stage !== 'QUALIFICATION' : !stage || !['PLAYOFF', 'SEMIFINAL', 'QUARTERFINAL', 'FINAL', 'FINALS'].includes(stage)) continue;
+    if (typeof item.matchNumber !== 'number' || !Number.isSafeInteger(item.matchNumber) || item.matchNumber < 1) continue;
+    const series = typeof item.series === 'number' && Number.isSafeInteger(item.series) && item.series >= 0 ? item.series : 0;
+    const key = `${stage}:${series}:${item.matchNumber}`;
+    const teams = normalizeTeams(item.teams);
+    const scheduled = parseTime(item.startTime) ? item.startTime as string : null;
+    const description = validText(item.description);
+    const label = description || (scope === 'qual' ? `Qualification ${item.matchNumber}` :
+      series ? `Playoff ${series}, match ${item.matchNumber}` : `Playoff match ${item.matchNumber}`);
+    const old = found.get(key);
+    const started = played(item);
+    if (!old || started || (!old.started && teams.length > old.teams.length)) {
+      found.set(key, { key, label, series, number: item.matchNumber, teams, scheduled, started });
+    }
+  }
+  return raw.schedule.length > 0 && !found.size ? null : [...found.values()];
+}
+
+export function scheduleTeams(matches: readonly ScheduledMatch[]): ScheduleTeam[] {
+  const teams = new Map<number, ScheduleTeam>();
+  for (const match of matches) for (const team of match.teams) {
+    if (!teams.has(team.number) || team.name) teams.set(team.number, team);
+  }
+  return [...teams.values()].sort((a, b) => a.number - b.number);
+}
+
+const stageOrder = new Map([['QUALIFICATION', 0], ['QUARTERFINAL', 1], ['PLAYOFF', 1], ['SEMIFINAL', 2], ['FINAL', 3], ['FINALS', 3]]);
+const roundSort = (a: ScheduledMatch, b: ScheduledMatch) =>
+  (stageOrder.get(a.key.split(':')[0]) ?? 4) - (stageOrder.get(b.key.split(':')[0]) ?? 4) ||
+  a.series - b.series || a.number - b.number || a.key.localeCompare(b.key);
+
+export type NextUpResult =
+  | { kind: 'complete' | 'unknown-team'; assignedCount: number }
+  | { kind: 'scheduled' | 'time-unverified' | 'scheduled-time-passed'; assignedCount: number; match: ScheduledMatch };
+
+export function nextUp(matches: readonly ScheduledMatch[], team: number, timezone: string | null, now = Date.now()): NextUpResult {
+  const assigned = matches.filter((m) => m.teams.some((participant) => participant.number === team));
+  const unstarted = assigned.filter((m) => !m.started);
+  const assignedCount = assigned.length;
+  if (!unstarted.length) return { kind: assignedCount ? 'complete' : 'unknown-team', assignedCount } as const;
+
+  const ranked = unstarted.map((match) => ({ match, instant: scheduleInstant(match.scheduled, timezone) }));
+  const upcoming = ranked.filter((item) => item.instant != null && item.instant >= now)
+    .sort((a, b) => a.instant! - b.instant! || roundSort(a.match,b.match))[0];
+  if (upcoming) return { kind: 'scheduled', match: upcoming.match, assignedCount } as const;
+  const unknown = ranked.filter((item) => item.instant == null).sort((a, b) => roundSort(a.match,b.match))[0];
+  if (unknown) return { kind: 'time-unverified', match: unknown.match, assignedCount } as const;
+  const past = ranked.sort((a, b) => a.instant! - b.instant! || roundSort(a.match,b.match))[0];
+  return { kind: 'scheduled-time-passed', match: past.match, assignedCount } as const;
+}
+
+/** Compare official times for the same match; changing to a different
+ * upcoming match or receiving an unverified clock is not a correction. */
+export function scheduleChange(previous: ScheduledMatch, next: ScheduledMatch, timezone: string | null) {
+  if (previous.key !== next.key || !previous.scheduled || !next.scheduled) return null;
+  const oldTime = scheduleInstant(previous.scheduled, timezone);
+  const newTime = scheduleInstant(next.scheduled, timezone);
+  if (oldTime === null || newTime === null || oldTime === newTime) return null;
+  return { from: formatScheduleTime(previous.scheduled, timezone), to: formatScheduleTime(next.scheduled, timezone) };
+}

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useDarkMode } from '@/context/DarkModeContext';
 import { webTransition } from '@/components/shared/motion';
-import { DEFAULT_SEASON, seasonFromRoute } from '@/api/utils/seasons';
+import { searchSeasonForLocation } from './searchSeason';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
 import Refresh from '../../assets/icons/arrow-clockwise.svg';
 import Sun from '../../assets/icons/sun.svg';
@@ -11,10 +11,14 @@ import SearchDropdown from './search';
 
 const HoverIcon = ({
   children,
+  label,
+  pressed,
   onPress,
   isDarkMode,
 }: {
   children: React.ReactNode;
+  label: string;
+  pressed?: boolean;
   onPress?: () => void;
   isDarkMode: boolean;
 }) => {
@@ -22,6 +26,10 @@ const HoverIcon = ({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      aria-pressed={pressed}
+      hitSlop={6}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       onPress={onPress}
@@ -37,35 +45,35 @@ const HoverIcon = ({
   );
 };
 
-const RightSide = () => {
+const RightSide = ({ compact = false }: { compact?: boolean }) => {
   const { isDarkMode, setIsDarkMode } = useDarkMode();
   const router = useRouter();
   const pathname = usePathname();
   const params = useGlobalSearchParams();
-  const teamnumber = params.teamnumber ? parseInt(params.teamnumber as string, 10) : NaN;
-
-  // Season currently being viewed (from the dashboard route), defaulting to the latest.
-  const currentYear = seasonFromRoute(pathname) ?? DEFAULT_SEASON;
-
-  let fullPath = pathname;
-  if (!isNaN(teamnumber)) {
-    fullPath = `${pathname}?teamnumber=${teamnumber}`;
-  }
+  const currentYear = searchSeasonForLocation(pathname, params.year);
+  const refresh = () => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+    router.replace({ pathname, params } as any);
+  };
 
   return (
-    <View style={styles.container}>
-      <View style={styles.search}>
+    <View style={[styles.container, compact && styles.containerCompact]}>
+      <View style={[styles.search, compact && styles.searchCompact]}>
         <SearchDropdown
           year={currentYear}
           zIndex={999999}
+          compact={compact}
         />
       </View>
 
-      <HoverIcon isDarkMode={isDarkMode} onPress={() => setIsDarkMode(!isDarkMode)}>
+      <HoverIcon label="Dark mode" pressed={isDarkMode} isDarkMode={isDarkMode} onPress={() => setIsDarkMode(!isDarkMode)}>
         <Sun width={15} height={15} fill={isDarkMode ? '#fff' : '#000'}/>
       </HoverIcon>
 
-      <HoverIcon isDarkMode={isDarkMode} onPress={() => router.replace(fullPath as any)}>
+      <HoverIcon label="Refresh page" isDarkMode={isDarkMode} onPress={refresh}>
         <Refresh width={15} height={15} fill={isDarkMode ? '#fff' : '#000'}/>
       </HoverIcon>
     </View>
@@ -78,6 +86,7 @@ const styles = StyleSheet.create({
     gap: 11,
     alignItems: 'center',
   },
+  containerCompact: { width: '100%', gap: 8 },
   iconWrapper: {
     padding: 4.4,
     borderRadius: 7,
@@ -92,6 +101,7 @@ const styles = StyleSheet.create({
     paddingRight: 7,
     zIndex: 999999,  // Ensure search container has highest z-index
   },
+  searchCompact: { flex: 1, minWidth: 0, paddingRight: 0 },
 });
 
 export default RightSide;

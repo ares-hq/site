@@ -5,18 +5,20 @@ import type { EventInfo, EventSchedule, SupportedYear } from '@/api/utils/types'
 import { useTheme } from '@/components/shared/theme';
 import { dashboardEventWindow } from './match-watch/model';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
+import { useEventPracticeSchedule } from './EventPracticeSchedule';
 import { readPublishedSchedule, withPostedMatches, type PublishedMatch } from './publishedSchedule';
 
 const BASE = 'https://api.ares-bot.com/functions/v1/first';
 type FeedState = { rows: PublishedMatch[] | null; failed: boolean };
 const initial: FeedState = { rows: null, failed: false };
 
-export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice, stream }: {
+export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice }: {
   code: string; year: SupportedYear; schedule: EventSchedule; event: EventInfo; focusMatch?: string;
   resultStatus: 'posted' | 'awaiting' | 'unavailable';
-  initialPractice: PublishedMatch[]; stream: string | null;
+  initialPractice: PublishedMatch[];
 }) {
   const t = useTheme();
+  const practice = useEventPracticeSchedule(code, year);
   const [practiceResults, setPracticeResults] = useState(initialPractice);
   const [qual, setQual] = useState(initial);
   const [playoff, setPlayoff] = useState(initial);
@@ -99,19 +101,19 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
     ? 'Couldn’t check all matches. See FIRST for the official schedule.'
     : !past && !qual.rows ? 'Checking for published matches…' : 'No matches have been published.';
   return <View>
-    {!!stream && <Link href={stream as Href} target="_blank" rel="noopener noreferrer"
-      style={[t.font.small, { color: t.c.accentText, paddingVertical: 8 }]}>Watch official broadcast ↗</Link>}
     <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} published={{
-      practice: practiceResults, qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
+      practice: withPostedMatches(practice ?? [], practiceResults), qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
     }} />
     {(qual.failed || playoff.failed) && (!!qual.rows?.length || !!playoff.rows?.length) && (
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>A schedule feed didn’t respond. Existing matches are still shown.</Text>
     )}
-    <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/practice` as Href} asChild>
-      <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>
-        <Text style={[t.font.small, { color: t.c.accentText }]}>Official FIRST practice schedule ↗</Text>
-      </Pressable>
-    </Link>
+    {practice === undefined && (
+      <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/practice` as Href} asChild>
+        <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <Text style={[t.font.small, { color: t.c.accentText }]}>Official FIRST practice schedule ↗</Text>
+        </Pressable>
+      </Link>
+    )}
     <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/qualifications` as Href} asChild>
       <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>
         <Text style={[t.font.small, { color: t.c.accentText }]}>Official FIRST schedule ↗</Text>

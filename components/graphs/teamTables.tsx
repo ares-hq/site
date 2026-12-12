@@ -1,4 +1,6 @@
 import { filterTeams } from '@/api/algorithms/filter';
+import { exactTeamNumber, getOfficialTeam, getRegisteredEvents } from '@/api/official-team';
+import { compareRanked, registrationTeamRow, seasonMetric, verifiedEventRegistrations, withUnrankedRegistrations } from '@/api/registration-rankings';
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
 import { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
@@ -13,6 +15,7 @@ import {
   tableStyles,
 } from '@/components/shared/Table';
 import { TableSkeleton } from '@/components/shared/Skeleton';
+import { useTabViewState } from '@/components/shared/useTabViewState';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -49,80 +52,76 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   const { width } = useWindowDimensions();
   const isSmallScreen = width < 700;
 
-  const [query, setQuery] = useState('');
-  const [sortAsc, setSortAsc] = useState(true);
-  const [page, setPage] = useState(0);
-  const [sortColumn, setSortColumn] = useState<any>('overallRank');
+  type Column = 'teamNumber' | 'teamName' | 'overallOPR' | 'overallRank' | 'location';
+  const [view, setView] = useTabViewState(`team-table:${data}:${selectedYear}`, {
+    query: '', sortAsc: true, page: 0, sortColumn: 'overallRank' as Column,
+    columns: ALL_COLUMNS.map(({ value }) => value),
+  }, (raw, defaults) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
+    const saved = raw as Record<string, unknown>;
+    const sort = saved.sortColumn;
+    const requested = saved.columns;
+    const columns = ALL_COLUMNS.map(({ value }) => value).filter(value => Array.isArray(requested) && requested.includes(value));
+    return {
+      query: typeof saved.query === 'string' ? saved.query.slice(0, 200) : defaults.query,
+      sortAsc: typeof saved.sortAsc === 'boolean' ? saved.sortAsc : defaults.sortAsc,
+      page: typeof saved.page === 'number' && Number.isSafeInteger(saved.page) && saved.page >= 0 && saved.page < 1000 ? saved.page : defaults.page,
+      sortColumn: sort === 'teamNumber' || sort === 'teamName' || sort === 'overallOPR' || sort === 'location' ? sort : defaults.sortColumn,
+      columns: (columns.includes('teamNumber') || columns.includes('teamName')) && (columns.includes('opr') || columns.includes('rank')) ? columns : defaults.columns,
+    };
+  });
+  const { query, sortAsc, page, sortColumn, columns } = view;
+  const changeView = (patch: Partial<typeof view>) => setView(previous => ({ ...previous, ...patch }));
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
+  const visibleColumns = isSmallScreen ? columns.filter((column) => column !== 'location') : columns;
 
-  const [visibleColumns, setVisibleColumns] = useState<string[]>([
-    'teamNumber',
-    'teamName',
-    'opr',
-    'rank',
-    'location',
-  ]);
-
+  const exactNumber = exactTeamNumber(query);
+  const [exact, setExact] = useState<{ year: SupportedYear; number: number; row: TeamInfo | null; unavailable: boolean }>();
+  const known = useMemo(() => withUnrankedRegistrations(teams, verifiedEventRegistrations(selectedYear),
+    (team) => team.teamNumber, registrationTeamRow), [teams, selectedYear]);
+  const exactKnown = exactNumber != null && known.some((team) => team.teamNumber === exactNumber);
   useEffect(() => {
-    setVisibleColumns((current) => {
-      if (isSmallScreen && current.includes('location')) {
-        return current.filter((col) => col !== 'location');
-      }
-      if (!isSmallScreen && !current.includes('location')) {
-        return [...current, 'location'];
-      }
-      return current;
-    });
-  }, [isSmallScreen]);
+    if (loading || exactKnown || exactNumber == null) return;
+    let active = true;
+    const delay = setTimeout(() => {
+      void Promise.allSettled([getRegisteredEvents(selectedYear, exactNumber), getOfficialTeam(selectedYear, exactNumber)])
+        .then(([events, identity]) => {
+          if (!active) return;
+          const team = identity.status === 'fulfilled' ? identity.value : null;
+          setExact({ year: selectedYear, number: exactNumber, unavailable: events.status === 'rejected',
+            row: events.status === 'fulfilled' && events.value.length
+              ? registrationTeamRow({ number: exactNumber, name: team?.teamName || `Team ${exactNumber}`, location: team?.location })
+              : null });
+        });
+    }, 240);
+    return () => { active = false; clearTimeout(delay); };
+  }, [exactKnown, exactNumber, loading, selectedYear]);
+  const exactResult = exact?.year === selectedYear && exact.number === exactNumber ? exact : null;
+  const checkingExact = !loading && exactNumber != null && !exactKnown && !exactResult;
 
   const filtered = useMemo(() => {
-    const isSearching = query.trim().length > 0;
-    const base = isSearching ? filterTeams(teams, query) : [...teams];
-    if (isSearching) return base;
-
-    const sortField = ((): keyof TeamInfo => {
-      if (sortColumn === 'overallOPR') {
-        if (data === 'auto') return 'autoOPR';
-        if (data === 'teleop') return 'teleOPR';
-        if (data === 'endgame') return 'endgameOPR';
-        return 'overallOPR';
+    if (query.trim()) return exactResult?.row ? [exactResult.row, ...filterTeams(known, query)] : filterTeams(known, query);
+    return [...known].sort((a, b) => {
+      if (sortColumn === 'overallRank' || sortColumn === 'overallOPR') {
+        const field = sortColumn === 'overallRank' ? 'rank' : 'opr';
+        return compareRanked(seasonMetric(a, data, field), seasonMetric(b, data, field), sortAsc)
+          || (a.teamNumber ?? 0) - (b.teamNumber ?? 0);
       }
-      if (sortColumn === 'overallRank') {
-        if (data === 'auto') return 'autoRank';
-        if (data === 'teleop') return 'teleRank';
-        if (data === 'endgame') return 'endgameRank';
-        return 'overallRank';
-      }
-      return sortColumn;
-    })();
-
-    return base.sort((a, b) => {
-      const aVal = a[sortField];
-      const bVal = b[sortField];
-      if (typeof aVal === 'number' && typeof bVal === 'number') {
-        return sortAsc ? aVal - bVal : bVal - aVal;
-      }
-      return sortAsc
-        ? String(aVal).localeCompare(String(bVal))
-        : String(bVal).localeCompare(String(aVal));
+      const aVal = a[sortColumn], bVal = b[sortColumn];
+      if (typeof aVal === 'number' && typeof bVal === 'number') return sortAsc ? aVal - bVal : bVal - aVal;
+      return sortAsc ? String(aVal ?? '').localeCompare(String(bVal ?? ''))
+        : String(bVal ?? '').localeCompare(String(aVal ?? ''));
     });
-  }, [query, sortAsc, sortColumn, data, teams]);
+  }, [query, sortAsc, sortColumn, data, known, exactResult]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
-  const paginated = filtered.slice(page * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE + ITEMS_PER_PAGE);
+  const shownPage = Math.min(page, totalPages - 1);
+  const paginated = filtered.slice(shownPage * ITEMS_PER_PAGE, (shownPage + 1) * ITEMS_PER_PAGE);
 
-  useEffect(() => {
-    setPage((p) => Math.min(p, totalPages - 1));
-  }, [totalPages]);
-
-  const handleSort = (column: keyof TeamInfo | 'overallOPR' | 'overallRank') => {
+  const handleSort = (column: Column) => {
     if (isSmallScreen && (column === 'teamName' || column === 'teamNumber')) return;
-    if (sortColumn === column) setSortAsc(!sortAsc);
-    else {
-      setSortColumn(column);
-      setSortAsc(true);
-    }
+    changeView({ sortColumn: column, sortAsc: sortColumn === column ? !sortAsc : true, page: 0 });
   };
 
   const openTeam = (teamNumber?: number) => {
@@ -132,11 +131,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   };
 
   const statValue = (item: TeamInfo, kind: 'opr' | 'rank') => {
-    const map = {
-      opr: { overall: item.overallOPR, auto: item.autoOPR, teleop: item.teleOPR, endgame: item.endgameOPR },
-      rank: { overall: item.overallRank, auto: item.autoRank, teleop: item.teleRank, endgame: item.endgameRank },
-    } as const;
-    const v = (map[kind] as any)[data];
+    const v = seasonMetric(item, data, kind);
     if (v == null) return '—';
     return kind === 'opr' ? Number(v).toFixed(2) : v;
   };
@@ -158,18 +153,17 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           placeholder="Filter teams…"
           placeholderTextColor={t.c.textMuted}
           value={query}
-          onChangeText={setQuery}
+          onChangeText={(query) => changeView({ query, page: 0 })}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onSubmitEditing={() => {
             if (filtered.length > 0) {
               openTeam(filtered[0].teamNumber);
-              setQuery('');
             }
           }}
         />
         {query.length > 0 && (
-          <Pressable onPress={() => setQuery('')} hitSlop={8}>
+          <Pressable onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
             <Feather name="x" size={12} color={t.c.textMuted} />
           </Pressable>
         )}
@@ -197,7 +191,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
                       : [...visibleColumns, value];
                     const hasNameOrNumber = next.includes('teamName') || next.includes('teamNumber');
                     const hasStat = ['opr', 'rank', 'location'].some((c) => next.includes(c));
-                    if (hasNameOrNumber && hasStat) setVisibleColumns(next);
+                    if (hasNameOrNumber && hasStat) changeView({ columns: isSmallScreen && columns.includes('location') ? [...next, 'location'] : next });
                   }}
                   style={[styles.menuItem, webTransition('background-color')]}
                 >
@@ -217,14 +211,14 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   return (
     <TableShell
       controls={controls}
-      footer={
+      footer={loading && teams.length === 0 ? null : (
         <TablePager
-          page={page}
+          page={shownPage}
           totalPages={totalPages}
-          onPage={setPage}
+          onPage={(page) => changeView({ page })}
           label={`${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'team' : 'teams'}`}
         />
-      }
+      )}
     >
       <TableHead>
         {visibleColumns.includes('teamNumber') && (
@@ -245,9 +239,15 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
       </TableHead>
 
       {loading && paginated.length === 0 ? (
-        <TableSkeleton rows={9} />
+        <TableSkeleton label="Loading team rankings" columns={([
+          { key: 'teamNumber', flex: 1 },
+          { key: 'teamName', flex: 2 },
+          { key: 'opr', flex: 1, align: 'right' },
+          { key: 'rank', flex: 1, align: 'right' },
+          { key: 'location', flex: 1.5, align: 'right' },
+        ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
-        <TableEmpty text={query ? `No teams match “${query}”` : 'No teams to show'} />
+        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : 'No teams to show'} />
       ) : (
         <View style={loading ? { opacity: 0.4 } : undefined} pointerEvents={loading ? 'none' : 'auto'}>
         {paginated.map((item, index) => (

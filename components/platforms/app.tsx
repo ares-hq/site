@@ -3,7 +3,7 @@ import React from 'react';
 
 const features: PlatformItem[] = [
   { id: 'searchTeams', title: 'Search Teams', description: 'Look up any FTC team for their profile, season summaries and event history.', usage: 'Home → search bar → team number or name', icon: 'search' },
-  { id: 'teamAnalysts', title: 'Team Analysts', description: 'OPR / eOPR trends, consistency, schedule strength and scouting notes.', usage: 'Team page → “Analysts” tab', icon: 'trending-up' },
+  { id: 'teamAnalysts', title: 'Team Analytics', description: 'OPR / eOPR trends, consistency, schedule strength and scouting notes.', usage: 'Team page → “Analysts” tab', icon: 'trending-up' },
   { id: 'favorites', title: 'Favorite Teams', description: 'Pin your team(s) for one-tap access from anywhere in the app.', usage: 'Tap the heart on any team profile', icon: 'heart' },
   { id: 'watchlist', title: 'Teams to Watch', description: 'Build a watchlist of opponents or partners to track through the season.', usage: 'Team or search result → “Watch”', icon: 'eye' },
   { id: 'stats', title: 'General Statistics', description: 'Global and regional leaderboards, averages and distribution snapshots.', usage: 'Home → “Stats” → filter by season / region', icon: 'bar-chart-2' },
@@ -26,6 +26,7 @@ export default function MobileAppPage() {
       description="The ARES mobile app puts team profiles, analyst breakdowns, live event data and the ScoutSheet on your phone — built for the pit and the stands."
       ctaLabel="Join the TestFlight"
       ctaHref="https://testflight.apple.com/join/FYFDhmcA"
+      actionNote="TestFlight shows current beta availability."
       itemsTitle="Features"
       items={features}
       steps={steps}
