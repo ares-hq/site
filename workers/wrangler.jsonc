@@ -1,0 +1,15 @@
+{
+  "name": "ares-production-api",
+  "main": "production-api.mjs",
+  "compatibility_date": "2026-12-12",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {"pattern":"https://ares-bot.com/api/feedback","zone_name":"ares-bot.com"},
+    {"pattern":"https://ares-bot.com/api/practice-schedule*","zone_name":"ares-bot.com"},
+    {"pattern":"https://ares-bot.com/api/service-status","zone_name":"ares-bot.com"}
+  ],
+  "d1_databases": [
+    {"binding":"ARES_FEEDBACK","database_name":"ares-production-feedback","database_id":"2b030b03-90f6-4a10-86d7-260cb1e7aa67"}
+  ]
+}
