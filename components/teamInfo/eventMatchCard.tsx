@@ -93,6 +93,7 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
               defaultOpen={!!focusMatch && key === focusMatch} onTeam={onTeamPress} />
           ) : row ? (
             <ScheduledMatchRow key={key} match={row} stage={stage} timezone={published?.timezone ?? null}
+              eventCode={eventData.eventCode} seasonYear={seasonYear}
               highlightTeam={hl} onTeam={onTeamPress} last={i === shown.length - 1} />
           ) : null)
         )}

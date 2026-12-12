@@ -5,7 +5,10 @@ import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 
 interface MatchScoreBreakdownProps {
-  match: MatchInfo;
+  match: Pick<MatchInfo, 'date' | 'matchType'> & {
+    redAlliance: Partial<MatchInfo['redAlliance']>;
+    blueAlliance: Partial<MatchInfo['blueAlliance']>;
+  };
   seasonYear?: number;
   matchScoreDetails: any;
   loadingScores: boolean;

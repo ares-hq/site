@@ -1,4 +1,4 @@
-import { getCachedMatchScoreDetails } from '@/api/match-scores';
+import { getCachedMatchScoreDetails, getMatchScoreDetails } from '@/api/match-scores';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import FieldPreview from '@/components/field/FieldPreview';
 import { webTransition } from '@/components/shared/motion';
@@ -194,9 +194,10 @@ function MatchRowLayout({ stack, id, score, trailing, red, blue, highlightTeam, 
   );
 }
 
-/** Practice and unscored rows use the same layout, but have no breakdown toggle. */
-export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam, onTeam }: {
+/** Keep the same row when the posted result arrives before the detailed feed. */
+export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam, onTeam, eventCode, seasonYear }: {
   match: PublishedMatch; stage: Stage; timezone: string | null; last?: boolean;
+  eventCode: string; seasonYear: SupportedYear;
   highlightTeam?: number; onTeam?: (n: number) => void;
 }) {
   const t = useTheme();
@@ -213,10 +214,89 @@ export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam,
         {status}{compactTime ? ' ' + compactTime : ''}
       </Text>
     </View>;
-  return <View style={[styles.row, !last && { borderBottomWidth: 1, borderBottomColor: t.c.border }]}>
-    <MatchRowLayout stack={width < 640} id={<MatchId code={code} stage={stage} />} score={score}
-      trailing={<View style={styles.chevronSpace} />} red={match.red} blue={match.blue}
-      highlightTeam={highlightTeam} onTeam={onTeam} />
+  const [open, setOpen] = useState(false);
+  const [attempt, retry] = useState(0);
+  const [report, setReport] = useState<{ key: string; data: unknown } | null>(null);
+  const red = match.score?.red;
+  const blue = match.score?.blue;
+  const practice = stage === 'PRACTICE';
+  const hasScore = red !== undefined && blue !== undefined;
+  const expandable = practice || hasScore;
+  const key = `${eventCode}:${seasonYear}:${code}:${red}:${blue}:${attempt}`;
+  const details = report?.key === key ? report.data : null;
+  const loading = open && !practice && hasScore && !!eventCode && report?.key !== key;
+
+  useEffect(() => {
+    if (!open || practice || red === undefined || blue === undefined || !eventCode || report?.key === key) return;
+    let active = true;
+    const level = stage === 'PLAYOFF' ? 'playoff' : 'qual';
+    const series = level === 'playoff' ? Number(code.split('-')[1]) || 0 : undefined;
+    void getMatchScoreDetails(seasonYear, eventCode, level, series, match.number, true).then((raw: unknown) => {
+      const row = raw as { matchNumber?: number; alliances?: { alliance?: string; totalPoints?: number }[] } | null;
+      const alliances = Array.isArray(row?.alliances) ? row.alliances : [];
+      const verified = row?.matchNumber === match.number && alliances.length === 2 &&
+        alliances.some((a) => (typeof a?.alliance === 'string' ? a.alliance.trim().toLowerCase() : '') === 'red' && a.totalPoints === red) &&
+        alliances.some((a) => (typeof a?.alliance === 'string' ? a.alliance.trim().toLowerCase() : '') === 'blue' && a.totalPoints === blue);
+      if (active) setReport({ key, data: verified ? raw : null });
+    }).catch(() => { if (active) setReport({ key, data: null }); });
+    return () => { active = false; };
+  }, [open, practice, red, blue, eventCode, report?.key, key, stage, code, seasonYear, match.number]);
+
+  useEffect(() => {
+    if (!open || attempt !== 0 || report?.key !== key || report.data) return;
+    const timer = setTimeout(() => {
+      if (Platform.OS !== 'web' || (!document.hidden && navigator.onLine !== false)) retry(1);
+    }, 12_000);
+    return () => clearTimeout(timer);
+  }, [open, attempt, report, key]);
+
+  const layout = <MatchRowLayout stack={width < 640} id={<MatchId code={code} stage={stage} />} score={score}
+    trailing={expandable ? <Feather name="chevron-down" size={16} color={open ? t.c.accent : t.c.textFaint}
+      style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} /> : <View style={styles.chevronSpace} />}
+    red={match.red} blue={match.blue} highlightTeam={highlightTeam} onTeam={onTeam} />;
+  return <View style={!(last && !open) ? { borderBottomWidth: 1, borderBottomColor: t.c.border } : undefined}>
+    {expandable ? (
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+        onPress={() => setOpen(!open)}
+        style={({ hovered }: any) => [styles.row, webTransition('background-color'),
+          (open || hovered) && { backgroundColor: t.c.border }]}>
+        {layout}
+      </Pressable>
+    ) : <View style={styles.row}>{layout}</View>}
+    {open && expandable && (
+      <View style={[styles.breakdown, { backgroundColor: t.c.bg, borderTopColor: t.c.hairline }]}>
+        {practice ? (
+          <>
+            <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Practice details</Text>
+            <Text style={[t.font.small, { color: t.c.text }]}>{when ? `${status} ${when}` : status}</Text>
+            <Text style={[t.font.small, { color: t.c.textMuted }]}>FIRST doesn’t publish a score breakdown for practice.</Text>
+          </>
+        ) : red !== undefined && blue !== undefined && (
+          <>
+            <View style={styles.breakdownHead}>
+              <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Score breakdown</Text>
+              <MatchScore red={red} blue={blue} />
+            </View>
+            <MatchScoreBreakdown seasonYear={seasonYear} matchScoreDetails={details} loadingScores={false}
+              match={{ date: match.score?.postedAt ?? '', matchType: stage,
+                redAlliance: { totalPoints: red }, blueAlliance: { totalPoints: blue } }} />
+            {loading ? (
+              <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Checking for detailed scoring…</Text>
+            ) : details ? (
+              <FieldPreview key={key} seasonYear={seasonYear} showFieldDetails={false}
+                match={{ label: code, rawScore: details, loading: false }} />
+            ) : (
+              <View style={styles.detailsActions}>
+                <Text style={[t.font.small, { color: t.c.textMuted }]}>Detailed scoring isn’t available yet.</Text>
+                {!!eventCode && <Pressable accessibilityRole="button" onPress={() => retry((n) => n + 1)}>
+                  <Text style={[t.font.small, { color: t.c.accentText }]}>Retry breakdown</Text>
+                </Pressable>}
+              </View>
+            )}
+          </>
+        )}
+      </View>
+    )}
   </View>;
 }
 
@@ -247,6 +327,7 @@ const styles = StyleSheet.create({
   score: { fontSize: 18, fontVariant: ['tabular-nums'] },
   sep: { fontSize: 13 },
   breakdown: { borderTopWidth: 1, paddingHorizontal: 14, paddingVertical: 12 },
+  detailsActions: { paddingTop: 8, gap: 8, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
   breakdownHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   breakdownLabel: { fontSize: 12, fontWeight: '700' },
   breakdownTotals: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
