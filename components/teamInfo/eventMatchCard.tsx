@@ -5,7 +5,8 @@ import { useTheme } from '@/components/shared/theme';
 import { useRouter } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import MatchResultRow from './MatchResultRow';
+import MatchResultRow, { ScheduledMatchRow } from './MatchResultRow';
+import { eventMatchList, type PublishedMatches, type Stage } from './event-match-list';
 
 interface Props {
   eventData: EventInfo;
@@ -14,11 +15,12 @@ interface Props {
   highlightTeam?: number;
   /** deep-link: expand + scroll to this match number */
   focusMatch?: string;
+  published?: PublishedMatches;
 }
 
-type Filter = 'all' | 'QUALIFICATION' | 'PLAYOFF';
+type Filter = 'all' | Stage;
 
-export default function EventMatchCard({ eventData, seasonYear, highlightTeam, focusMatch }: Props) {
+export default function EventMatchCard({ eventData, seasonYear, highlightTeam, focusMatch, published }: Props) {
   const t = useTheme();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('all');
@@ -34,20 +36,21 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
   };
 
   const matches = useMemo(
-    () => (eventData.matches ?? []).filter((m) => m.matchType !== 'PRACTICE'),
-    [eventData.matches],
+    () => eventMatchList(eventData.matches ?? [], published),
+    [eventData.matches, published],
   );
 
   const counts = useMemo(
     () => ({
       all: matches.length,
-      QUALIFICATION: matches.filter((m) => m.matchType === 'QUALIFICATION').length,
-      PLAYOFF: matches.filter((m) => m.matchType === 'PLAYOFF').length,
+      PRACTICE: matches.filter((m) => m.stage === 'PRACTICE').length,
+      QUALIFICATION: matches.filter((m) => m.stage === 'QUALIFICATION').length,
+      PLAYOFF: matches.filter((m) => m.stage === 'PLAYOFF').length,
     }),
     [matches],
   );
 
-  const shown = filter === 'all' ? matches : matches.filter((m) => m.matchType === filter);
+  const shown = filter === 'all' ? matches : matches.filter((m) => m.stage === filter);
 
   const Chip = ({ id, label }: { id: Filter; label: string }) => {
     const active = filter === id;
@@ -55,6 +58,7 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
     if (id !== 'all' && n === 0) return null;
     return (
       <Pressable
+        accessibilityRole="button" accessibilityState={{ selected: active }}
         onPress={() => setFilter(id)}
         style={[
           styles.chip,
@@ -73,27 +77,25 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
     <View>
       <View style={styles.filterRow}>
         <Chip id="all" label="All" />
+        <Chip id="PRACTICE" label="Practice" />
         <Chip id="QUALIFICATION" label="Qual" />
         <Chip id="PLAYOFF" label="Playoff" />
       </View>
 
       <View style={[styles.card, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
         {shown.length === 0 ? (
-          <Text style={{ color: t.c.textMuted, fontSize: 13, padding: 18, textAlign: 'center' }}>No matches to show.</Text>
+          <Text style={{ color: t.c.textMuted, fontSize: 13, padding: 18, textAlign: 'center' }}>{published?.empty ?? 'No matches to show.'}</Text>
         ) : (
-          shown.map((m, i) => (
-            <MatchResultRow
-              key={`${m.matchNumber}-${i}`}
-              match={m}
-              seasonYear={seasonYear}
-              eventCode={eventData.eventCode}
-              highlightTeam={hl}
-              first={i === 0}
-              last={i === shown.length - 1}
-              defaultOpen={!!focusMatch && String(m.matchNumber) === String(focusMatch)}
-              onTeam={onTeamPress}
-            />
-          ))
+          shown.map(({ key, detailed, published: row, stage }, i) => detailed ? (
+            <MatchResultRow key={key} match={detailed} seasonYear={seasonYear}
+              eventCode={eventData.eventCode} showFieldDetails={false}
+              highlightTeam={hl} first={i === 0} last={i === shown.length - 1}
+              defaultOpen={!!focusMatch && key === focusMatch} onTeam={onTeamPress} />
+          ) : row ? (
+            <ScheduledMatchRow key={key} match={row} stage={stage} timezone={published?.timezone ?? null}
+              eventCode={eventData.eventCode} seasonYear={seasonYear}
+              highlightTeam={hl} onTeam={onTeamPress} last={i === shown.length - 1} />
+          ) : null)
         )}
       </View>
     </View>
@@ -106,3 +108,4 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 12, fontWeight: '600' },
   card: { borderRadius: 16, borderWidth: 1, overflow: 'hidden' },
 });
+

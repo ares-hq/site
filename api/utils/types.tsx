@@ -142,3 +142,4 @@ export interface TeamProgression {
   eventsProgression: number[];
   awardsProgression: number[];
 }
+export type EventSchedule = { dateStart: unknown; dateEnd: unknown; timezone: unknown };

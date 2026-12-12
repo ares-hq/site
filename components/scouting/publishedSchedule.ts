@@ -1,0 +1,82 @@
+import { isPostedEventResult, isPostedMatchScore } from '../../api/event-results-state';
+
+type Row = Record<string, unknown>;
+const object = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value);
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
+
+export type PublishedMatch = {
+  key: string; number: number; series: number; label: string; resultKey?: string;
+  time: string | null; timeLabel?: string | null; timeKind?: 'actual' | 'scheduled'; red: number[]; blue: number[];
+  score: {
+    red: number; blue: number; postedAt: string;
+    redAuto?: number; blueAuto?: number; redFouls?: number; blueFouls?: number;
+  } | null;
+};
+
+export function readPublishedSchedule(value: unknown, kind: 'qual' | 'playoff' | 'practice'): PublishedMatch[] | null {
+  if (!Array.isArray(value) || value.length > 500) return null;
+  const matches = new Map<string, PublishedMatch>();
+  const ambiguous = new Set<string>();
+  for (const row of value) {
+    if (!object(row) || !positive(row.matchNumber) || typeof row.tournamentLevel !== 'string') continue;
+    const level = row.tournamentLevel.trim().toUpperCase();
+    if (kind === 'qual' ? level !== 'QUALIFICATION' : kind === 'practice' ? level !== 'PRACTICE' :
+        !['PLAYOFF', 'SEMIFINAL', 'QUARTERFINAL', 'FINAL', 'FINALS'].includes(level)) continue;
+    if (kind === 'practice' && !isPostedMatchScore(row)) continue;
+    const series = kind === 'playoff' && positive(row.series) ? row.series : 0;
+    const key = `${level}:${series}:${row.matchNumber}`;
+    const old = matches.get(key);
+    const stations = new Map<string, number>();
+    for (const team of Array.isArray(row.teams) ? row.teams : []) {
+      if (object(team) && positive(team.teamNumber) && typeof team.station === 'string' && /^(red|blue)[1-3]$/i.test(team.station)) {
+        stations.set(team.station.toLowerCase(), team.teamNumber);
+      }
+    }
+    const alliance = (color: string) => [...new Set([1,2,3].flatMap((pos) => {
+      const team = stations.get(color + pos);
+      return team === undefined ? [] : [team];
+    }))];
+    const amounts = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+    let score = (kind === 'practice' ? isPostedMatchScore(row) : isPostedEventResult(row)) ? {
+      red: row.scoreRedFinal as number, blue: row.scoreBlueFinal as number, postedAt: row.postResultTime as string,
+      ...(kind === 'practice' ? { redAuto: amounts(row.scoreRedAuto), blueAuto: amounts(row.scoreBlueAuto),
+        redFouls: amounts(row.scoreRedFoul), blueFouls: amounts(row.scoreBlueFoul) } : {}),
+    } : null;
+    if (old?.score && score && (old.score.red !== score.red || old.score.blue !== score.blue)) ambiguous.add(key);
+    score = ambiguous.has(key) ? null : score ?? old?.score ?? null;
+    const red = alliance('red'), blue = alliance('blue');
+    const actual = kind === 'practice' && typeof row.actualStartTime === 'string' &&
+      row.actualStartTime.length <= 40 && Number.isFinite(Date.parse(row.actualStartTime)) ? row.actualStartTime : null;
+    matches.set(key, {
+      key, series, number: row.matchNumber,
+      resultKey: kind === 'qual' ? `Q-${row.matchNumber}` : kind === 'practice' ? `Pr-${row.matchNumber}` :
+        `P-${(typeof row.matchSeries === 'string' || positive(row.matchSeries) ? row.matchSeries : null) || series || 'F'}-${row.matchNumber}`,
+      label: kind === 'qual' ? `Qual ${row.matchNumber}` : kind === 'practice' ? `Practice ${row.matchNumber}` :
+        (typeof row.description === 'string' && row.description.trim() ? row.description.trim().slice(0, 100) : `Playoff ${row.matchNumber}`),
+      time: actual ?? (typeof row.startTime === 'string' && row.startTime.length <= 40 ? row.startTime : old?.time ?? null),
+      ...(actual ? { timeKind: 'actual' as const } : {}),
+      red: red.length ? red : old?.red ?? [], blue: blue.length ? blue : old?.blue ?? [], score,
+    });
+  }
+  if (value.length && !matches.size) return null;
+  return [...matches.values()].sort((a, b) => a.number - b.number || a.series - b.series || a.key.localeCompare(b.key));
+}
+
+/** Keep pairings from the schedule and accept final scores from either FIRST feed. */
+export function withPostedMatches(schedule: PublishedMatch[], results: PublishedMatch[]) {
+  const rows = new Map(schedule.map((row) => [row.resultKey || row.key, row]));
+  for (const result of results) {
+    if (!result.score) continue;
+    const key = result.resultKey || result.key;
+    const previous = rows.get(key);
+    if (previous?.score && Date.parse(previous.score.postedAt) > Date.parse(result.score.postedAt)) continue;
+    rows.set(key, previous ? {
+      ...previous, score: result.score,
+      ...(result.timeKind === 'actual' && previous.timeKind !== 'actual'
+        ? { time: result.time, timeKind: result.timeKind, timeLabel: null } : {}),
+      red: previous.red.length ? previous.red : result.red,
+      blue: previous.blue.length ? previous.blue : result.blue,
+    } : result);
+  }
+  return [...rows.values()];
+}

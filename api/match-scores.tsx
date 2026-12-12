@@ -75,12 +75,14 @@ export async function getMatchScoreDetails(
   eventCode: string,
   tournamentLevel: "qual" | "playoff" | "practice",
   series?: number,
-  matchNumber?: number
+  matchNumber?: number,
+  freshQualification = false
 ): Promise<any | null> {
   const apiClient = new ApiClient();
 
   try {
-    const response = await apiClient.fetchMatchScores(season, eventCode, tournamentLevel, series);
+    const response = await apiClient.fetchMatchScores(season, eventCode, tournamentLevel,
+      freshQualification && tournamentLevel === 'qual' ? matchNumber : series);
     
     // If looking for a specific match in playoffs, find by both series and match number
     if (tournamentLevel === 'playoff' && series !== undefined && matchNumber !== undefined && response.matchScores?.length > 0) {
