@@ -4,7 +4,7 @@ const origin = self.location.origin;
 const indexName = 'ares-scout-offline-index-v1';
 const prefix = 'ares-scout-offline-assets-v1-';
 const indexRequest = origin + '/scouting/__offline-index';
-const supported = ['dot.ares-bot.com', 'localhost', '127.0.0.1'].includes(self.location.hostname);
+const supported = ['ares-bot.com', 'dot.ares-bot.com', 'localhost', '127.0.0.1'].includes(self.location.hostname);
 const assetPath = /^\/(?:_expo\/static\/js\/web\/[\w.-]+-[a-f0-9]{16,}\.js|assets\/[\w@./-]+\.[a-f0-9]{16,}\.(?:ttf|woff2?|png))$/i;
 const fontPath = /\/assets\/[\w@./-]+\/(?:Feather|Ionicons|MaterialCommunityIcons)\.[a-f0-9]{16,}\.ttf/gi;
 const htmlScript = /src=["'](\/_expo\/static\/js\/web\/entry-[a-f0-9]{16,}\.js)["']/i;

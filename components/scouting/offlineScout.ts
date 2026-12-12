@@ -64,7 +64,7 @@ export function decodeOfflineScout(raw: unknown): OfflineScoutSnapshot | null {
 
 export function canSaveOfflineScout() {
   return typeof window !== 'undefined' &&
-    ['dot.ares-bot.com', 'localhost', '127.0.0.1'].includes(window.location.hostname) &&
+    ['ares-bot.com', 'dot.ares-bot.com', 'localhost', '127.0.0.1'].includes(window.location.hostname) &&
     typeof navigator !== 'undefined' && 'serviceWorker' in navigator && typeof MessageChannel !== 'undefined';
 }
 export function readOfflineScout(year: number, code: string) {

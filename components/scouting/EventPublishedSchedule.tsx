@@ -107,6 +107,13 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
     {(qual.failed || playoff.failed) && (!!qual.rows?.length || !!playoff.rows?.length) && (
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>A schedule feed didn’t respond. Existing matches are still shown.</Text>
     )}
+    {practice === undefined && (
+      <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/practice` as Href} asChild>
+        <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>
+          <Text style={[t.font.small, { color: t.c.accentText }]}>Official FIRST practice schedule ↗</Text>
+        </Pressable>
+      </Link>
+    )}
     <Link href={`https://ftc-events.firstinspires.org/${year}/${code}/qualifications` as Href} asChild>
       <Pressable accessibilityRole="link" style={{ minHeight: 42, justifyContent: 'center', alignSelf: 'flex-start' }}>
         <Text style={[t.font.small, { color: t.c.accentText }]}>Official FIRST schedule ↗</Text>
