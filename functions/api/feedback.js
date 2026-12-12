@@ -35,10 +35,10 @@ async function readSubmission(request) {
   } finally { reader.releaseLock(); }
 }
 
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, allowedOrigins = ORIGINS }) {
   if (request.method !== 'POST') return reply(405, 'Method not allowed.');
   const origin = new URL(request.url).origin;
-  if (!ORIGINS.has(origin) || request.headers.get('origin') !== origin) return reply(403, 'This form only accepts feedback from ARES.');
+  if (!allowedOrigins.has(origin) || request.headers.get('origin') !== origin) return reply(403, 'This form only accepts feedback from ARES.');
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type') ?? '')) return reply(415, 'Use the ARES feedback form to submit.');
   const body = await readSubmission(request);
   if (body.overflow) return reply(413, 'Keep feedback under 2,000 characters.');
