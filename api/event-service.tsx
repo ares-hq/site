@@ -1,3 +1,7 @@
+import { isPostedEventResult } from './event-results-state';
+import { readPublishedSchedule, type PublishedMatch } from '@/components/scouting/publishedSchedule';
+import { officialStreamId, officialExternalBroadcast } from '@/components/scouting/match-watch/officialStream';
+import type { EventSchedule } from './utils/types';
 import { calculateTeamOPR } from "./algorithms/calcOPR";
 import { extractTeamNumbers, processMatches } from "./match-processor";
 import { ApiClient } from "./utils/api-client";
@@ -58,7 +62,12 @@ function calculateTeamStats(matches: any[], team: number) {
 
 // --- Main Exported Functions ---
 
-export async function getEventData(eventCode: string, season: SupportedYear): Promise<EventInfo> {
+export type EventDashboardMatchData = {
+  event: EventInfo; schedule: EventSchedule; practiceResults: PublishedMatch[]; stream: string | null;
+  results: 'posted' | 'awaiting' | 'unavailable';
+};
+
+export async function getEventDashboardMatchData(eventCode: string, season: SupportedYear): Promise<EventDashboardMatchData | null> {
   const api = new ApiClient();
   const [eventRes, matchesRes, qualRes, playoffRes, teamsRes] = await Promise.all([
     api.fetchEvents(season, eventCode),
@@ -68,25 +77,44 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
     api.fetchTeams(season, eventCode)
   ]);
 
+  const metadata = eventRes.events?.find((row: { code?: unknown }) =>
+    typeof row.code === 'string' && row.code.toUpperCase() === eventCode.toUpperCase());
+  if (!metadata) return null;
+  const raw = Array.isArray(matchesRes?.matches) ? matchesRes.matches : [];
   const allMatches = mergeMatchData(
-    matchesRes.matches || [], 
+    raw.filter(isPostedEventResult), 
     qualRes.matchScores || [], 
     playoffRes.matchScores || []
   );
 
   const teamNameMap = new Map<number, string>(teamsRes.teams?.map((t: any) => [t.teamNumber as number, t.nameShort as string]));
   const processedMatches = processMatches(allMatches, season, teamNameMap);
-  const event = eventRes.events?.[0];
+  const event = metadata;
+  const rankedMatches = processedMatches.filter((match) => match.matchType !== 'PRACTICE');
+  const registered = teamNameMap.size;
+  const video = officialStreamId(eventRes, eventCode, season);
 
   return {
+    schedule: { dateStart: event.dateStart, dateEnd: event.dateEnd, timezone: event.timezone },
+    practiceResults: readPublishedSchedule(raw, 'practice') ?? [],
+    stream: video ? 'https://www.youtube.com/watch?v=' + video : officialExternalBroadcast(eventRes, eventCode),
+    results: rankedMatches.length ? 'posted' : Array.isArray(matchesRes?.matches) ? 'awaiting' : 'unavailable',
+    event: {
     name: event?.name || eventCode,
     date: event?.dateStart ? new Date(event.dateStart).toLocaleDateString() : 'Unknown',
-    location: `${event?.city}, ${event?.stateprov}`,
+    location: [event?.city, event?.stateprov].filter(Boolean).join(', '),
     eventCode,
-    teamCount: extractTeamNumbers(allMatches).size,
+    teamCount: registered || extractTeamNumbers(allMatches).size,
     winRate: 0, OPR: 0, averageScore: 0, place: '', record: '', achievements: '',
-    matches: processedMatches,
+    matches: rankedMatches,
+    },
   };
+}
+
+export async function getEventData(eventCode: string, season: SupportedYear): Promise<EventInfo> {
+  const data = await getEventDashboardMatchData(eventCode, season);
+  if (!data) throw new Error('Event not found in this season');
+  return data.event;
 }
 
 export async function getFirstAPI(events: string[], team: number, season: SupportedYear): Promise<EventInfo[]> {

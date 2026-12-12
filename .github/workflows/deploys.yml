@@ -34,6 +34,9 @@ jobs:
     - name: Build with Expo
       run: npx expo export -p web
     
+    - name: Keep direct links to dynamic event pages working
+      run: cp dist/index.html dist/404.html
+
     - name: Add CNAME file
       run: echo "yourdomain.com" > ./dist/CNAME
     

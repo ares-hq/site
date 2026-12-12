@@ -1,8 +1,8 @@
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs, getEventistoricalData } from '@/api/dashboardInfo';
-import { getEventData } from '@/api/event-service';
-import { EventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
-import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons';
+import { getEventDashboardMatchData, type EventDashboardMatchData } from '@/api/event-service';
+import { MatchInfo, SupportedYear } from '@/api/utils/types';
+import { DEFAULT_SEASON, routeFromSeason, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
 import EventTrends from '@/components/graphs/eventTrends';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
@@ -10,7 +10,7 @@ import { StatCard } from '@/components/shared/StatCard';
 import { Cell, CellView, HeadCell, TableEmpty, TableHead, TableRow, TableShell } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, PageHeader } from '@/components/shared/ui';
-import EventMatchCard from '@/components/teamInfo/eventMatchCard';
+import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
 import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -58,9 +58,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const eventCode = Array.isArray(params.eventCode) ? params.eventCode[0] : params.eventCode;
   const yearParam = Array.isArray(params.year) ? params.year[0] : params.year;
   const focusMatch = Array.isArray(params.match) ? params.match[0] : params.match;
-  const seasonYear: SupportedYear = ((yearParam ? parseInt(yearParam) : propSeasonYear) as SupportedYear) || DEFAULT_SEASON;
+  const seasonYear: SupportedYear = SUPPORTED_YEARS.find((y) => String(y) === yearParam) ?? propSeasonYear ?? DEFAULT_SEASON;
 
-  const [eventInfo, setEventInfo] = useState<EventInfo | null>(null);
+  const key = `${seasonYear}:${eventCode ?? ''}`;
+  const [loaded, setLoaded] = useState<{ key: string; value: EventDashboardMatchData } | null>(null);
+  const eventPage = loaded?.key === key ? loaded.value : null;
+  const eventInfo = eventPage?.event ?? null;
   const [availableYears, setAvailableYears] = useState<SupportedYear[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
@@ -95,15 +98,21 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     let cancelled = false;
     setLoading(true);
     setFailed(false);
+    setSeasonAvg(null);
     (async () => {
       try {
-        const [full, avg] = await Promise.all([getEventData(eventCode, seasonYear), getAverageOPRs(seasonYear)]);
-        if (cancelled) return;
-        if (!full || !full.matches || full.matches.length === 0) {
+        if (!eventCode || !/^[A-Za-z0-9][A-Za-z0-9_-]{1,39}$/.test(eventCode)) {
           setFailed(true);
-        } else {
-          setEventInfo(full);
-          setSeasonAvg(avg);
+          return;
+        }
+        const full = await getEventDashboardMatchData(eventCode, seasonYear);
+        if (cancelled) return;
+        if (!full) setFailed(true);
+        else {
+          setLoaded({ key, value: full });
+          if (full.results === 'posted') void getAverageOPRs(seasonYear).then((avg) => {
+            if (!cancelled) setSeasonAvg(avg);
+          }).catch(() => {});
         }
       } catch (err) {
         console.error('event data:', err);
@@ -115,7 +124,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     return () => {
       cancelled = true;
     };
-  }, [eventCode, seasonYear]);
+  }, [eventCode, key, seasonYear]);
 
   const metrics = useMemo(() => {
     const matches = eventInfo?.matches ?? [];
@@ -274,18 +283,18 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         <StatCard title="Teams" value={metrics.teamCount} icon="users" />
         <StatCard title="Qual Matches" value={metrics.qualCount} icon="grid" />
         <StatCard title="Playoff Matches" value={metrics.playoffCount} icon="award" />
-        <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />
-        <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />
+        {metrics.qualCount > 0 && <StatCard title="Avg Qual Score" value={metrics.avgQual} decimals={1} icon="bar-chart-2" />}
+        {eventInfo.matches.length > 0 && <StatCard title="Top Score" value={metrics.topScore} icon="trending-up" />}
       </View>
 
-      <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
+      {metrics.qualCount > 0 && <CollapsibleSection title="Scoring vs. season average" storageKey="event-scoring">
         <View style={styles.statRow}>
           <OprCard title="Auto" value={metrics.phaseAvg.auto} avg={seasonAvg?.autoOPR} accent={t.isDark ? '#A78BFA' : '#7C3AED'} icon="zap" />
           <OprCard title="TeleOp" value={metrics.phaseAvg.tele} avg={seasonAvg?.teleOPR} accent={t.isDark ? '#FBBF24' : '#D97706'} icon="radio" />
           <OprCard title="Endgame" value={metrics.phaseAvg.endgame} avg={seasonAvg?.endgameOPR} accent={t.isDark ? '#2DD4BF' : '#0D9488'} icon="flag" />
           <OprCard title="Overall" value={metrics.phaseAvg.overall} avg={seasonAvg?.overallOPR} accent={t.c.accent} icon="activity" />
         </View>
-      </CollapsibleSection>
+      </CollapsibleSection>}
 
       {metrics.rows.length > 0 && (
         <CollapsibleSection title="Score trends" storageKey="event-trends">
@@ -359,8 +368,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         </TableShell>
       </CollapsibleSection>
 
-      <CollapsibleSection title="Match Results" count={eventInfo.matches.length} storageKey="event-matches">
-        <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />
+      <CollapsibleSection title="Matches" count={eventInfo.matches.length || undefined} storageKey="event-matches">
+        {eventPage && <EventPublishedSchedule key={key} event={eventInfo} code={eventInfo.eventCode} year={seasonYear}
+          schedule={eventPage.schedule} resultStatus={eventPage.results} initialPractice={eventPage.practiceResults}
+          stream={eventPage.stream} focusMatch={focusMatch} />}
       </CollapsibleSection>
     </View>
   );
