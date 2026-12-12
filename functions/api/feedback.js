@@ -16,7 +16,7 @@ async function readSubmission(request) {
   if (Number(request.headers.get('content-length')) > MAX_BYTES) return { overflow: true };
   if (!request.body) return {};
   const reader = request.body.getReader();
-  const decoder = new TextDecoder('utf-8', { fatal: true });
+  const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: false });
   let size = 0, text = '';
   try {
     while (true) {
