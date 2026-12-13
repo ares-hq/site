@@ -1,3 +1,5 @@
+import EventFieldOutlook from './EventFieldOutlook';
+import { getEventForecastRatings } from '@/api/event-forecast-service';
 import { EventScoreVariability } from './ScoreVariability';
 import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
 import { withUnrankedRegistrations } from '@/api/registration-rankings';
@@ -296,6 +298,17 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     </DashboardSeasonSelect>
   ) : null;
   const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
+  const forecastEnabled = (phase === 'upcoming' || (phase === 'scheduled now' && resultStatus === 'awaiting')) && resultStatus !== 'posted' && !!registration?.teams.length && !!activeEventCode;
+  const [forecast, setForecast] = useState<{ key: string; ratings: Awaited<ReturnType<typeof getEventForecastRatings>> | null }>();
+  useEffect(() => {
+    if (!forecastEnabled || !registration || !activeEventCode) return;
+    let active = true;
+    void getEventForecastRatings(seasonYear, activeEventCode, registration.teams.map(team => team.number))
+      .then(ratings => { if (active) setForecast({ key: eventScope, ratings }); },
+        () => { if (active) setForecast({ key: eventScope, ratings: null }); });
+    return () => { active = false; };
+  }, [forecastEnabled, registration, activeEventCode, seasonYear, eventScope]);
+  const forecastRatings = forecastEnabled && forecast?.key === eventScope ? forecast.ratings : undefined;
   const replay = phase === 'past';
   const watchModal = activeEventCode && watchOpen ? (
     <EventMatchWatchModal visible replay={replay} eventCode={activeEventCode} year={seasonYear}
@@ -401,6 +414,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       )}
       {eventData?.kind === 'event' && resultStatus !== 'posted' &&
         <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} action={scoutAction} />}
+
+      {forecastEnabled && registration && <EventFieldOutlook roster={registration} year={seasonYear}
+        ratings={forecastRatings ?? undefined} failed={forecastRatings === null} />}
 
       {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
         <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={eventData.roster} />}
@@ -523,7 +539,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
         {activeEventCode && eventData?.kind === 'event'
           ? <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule}
-              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} />
+              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} forecastRatings={forecastRatings ?? undefined} />
           : <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />}
       </CollapsibleSection>
 

@@ -72,7 +72,7 @@ export default function RegionEvents({ area, year }: { area: RankingArea; year: 
         </View>
       )}
     </View>
-      {current?.values && <View style={[styles.panel, { borderColor: t.c.border }]}><RegionPlayoffPath year={year} recent={current.values.recent} /></View>}
+      {current?.values && <RegionPlayoffPath year={year} recent={current.values.recent} />}
     </View>
   );
 }

@@ -16,6 +16,7 @@ import { usePageTitleContext } from '@/app/_layout';
 import DataTable from '@/components/graphs/teamTables';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { MetaRow } from '@/components/shared/MetaRow';
+import { CollapsibleSection } from '@/components/shared/ui';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -165,6 +166,15 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
     );
   }
 
+  const table = <DataTable
+    teams={teams}
+    data={selectedMetric.id}
+    selectedYear={selectedYear}
+    loading={loading}
+    areaId={areaId || undefined}
+    focusedTeam={area ? focusedId : undefined}
+  />;
+
   return (
     <View style={[styles.container]}>
       <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
@@ -243,6 +253,10 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
           </View>
         )}
 
+        {regionDashboard
+          ? <CollapsibleSection title="Team rankings" storageKey="region-team-rankings">{table}</CollapsibleSection>
+          : table}
+
         {regionDashboard && !loading && (
           <View style={styles.regionGrid}>
             {teams.length > 0 && <View style={styles.regionPanel}><RegionOverview teams={teams} phase={selectedMetric.id} /></View>}
@@ -256,14 +270,6 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 
         {regionDashboard && !loading && <RegionAdvancementPath area={regionDashboard} year={selectedYear} />}
 
-        <DataTable
-          teams={teams}
-          data={selectedMetric.id}
-          selectedYear={selectedYear}
-          loading={loading}
-          areaId={areaId || undefined}
-          focusedTeam={area ? focusedId : undefined}
-        />
         {regionDashboard && directoryUnranked.length > 0 && (
           <RegionDirectoryList key={directoryKey} teams={directoryUnranked} year={selectedYear} />
         )}
@@ -273,7 +279,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 };
 
 const styles = StyleSheet.create({
-  regionGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12, marginBottom: 12 },
+  regionGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12, marginTop: 14, marginBottom: 12 },
   regionPanel: { flexBasis: 330, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   rankingNavigation: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
   metricRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginBottom: 10 },

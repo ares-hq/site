@@ -10,6 +10,7 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 import MatchScoreBreakdown from './MatchScoreBreakdown';
 import type { Stage } from './event-match-list';
 import type { PublishedMatch } from '@/components/scouting/publishedSchedule';
+import type { MatchForecast } from '@/components/scouting/matchForecast';
 import { formatScheduleTime } from '@/components/scouting/match-watch/nextUpModel';
 
 const RED = { light: '#DC2626', dark: '#F87171' };
@@ -200,9 +201,9 @@ function MatchRowLayout({ stack, compact, id, score, trailing, red, blue, highli
 }
 
 /** Keep the same row when the posted result arrives before the detailed feed. */
-export function ScheduledMatchRow({ match, stage, timezone, last, compact, highlightTeam, onTeam, eventCode, seasonYear }: {
+export function ScheduledMatchRow({ match, stage, timezone, last, compact, highlightTeam, onTeam, eventCode, seasonYear, forecast }: {
   match: PublishedMatch; stage: Stage; timezone: string | null; last?: boolean; compact?: boolean;
-  eventCode: string; seasonYear: SupportedYear;
+  eventCode: string; seasonYear: SupportedYear; forecast?: MatchForecast;
   highlightTeam?: number; onTeam?: (n: number) => void;
 }) {
   const t = useTheme();
@@ -212,12 +213,22 @@ export function ScheduledMatchRow({ match, stage, timezone, last, compact, highl
   const when = match.timeLabel ?? (match.time && formatScheduleTime(match.time, timezone));
   const compactTime = when?.match(/\b\d{1,2}:\d{2}\s*[AP]M\b/i)?.[0] ?? undefined;
   const status = when ? (match.timeKind === 'actual' ? 'Started at' : 'Scheduled at') : 'Time not posted';
+  const scheduleTime = <Text accessibilityLabel={when ? `${status} ${when}` : status}
+    style={[styles.scheduleText, { color: t.c.textMuted }]}>
+    {status}{compactTime ? ' ' + compactTime.replace(/\s+/g, ' ') : ''}
+  </Text>;
   const score = match.score ? <MatchScore red={match.score.red} blue={match.score.blue} /> :
     <View style={styles.scheduleCol}>
-      <Text accessibilityLabel={when ? `${status} ${when}` : status}
-        style={[styles.scheduleText, { color: t.c.textMuted }]}>
-        {status}{compactTime ? ' ' + compactTime : ''}
-      </Text>
+      {forecast && (
+        <View style={styles.forecastCol}>
+          <Text style={[styles.forecastBadge, { color: t.c.textMuted, borderColor: t.c.border }]}>PRED</Text>
+          <Text accessibilityLabel={`Predicted before opponent penalties: Red ${forecast.red}, Blue ${forecast.blue}`}
+            style={[styles.forecastScore, { color: t.c.textMuted }]}>
+            {forecast.red} – {forecast.blue}
+          </Text>
+        </View>
+      )}
+      {scheduleTime}
     </View>;
   const [open, setOpen] = useState(false);
   const [attempt, retry] = useState(0);
@@ -351,6 +362,10 @@ const styles = StyleSheet.create({
   sideTagText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   scoreCol: { width: 108, flexDirection: 'row', alignItems: 'baseline', justifyContent: 'center', gap: 9 },
   scheduleCol: { width: 108, alignItems: 'center' },
+  forecastCol: { alignItems: 'center', gap: 1, marginBottom: 2 },
+  forecastBadge: { borderWidth: 1, borderRadius: 3, fontSize: 8, lineHeight: 11, fontWeight: '700', paddingHorizontal: 4 },
+  forecastScore: { fontSize: 15, lineHeight: 19, fontWeight: '600', fontVariant: ['tabular-nums'],
+    ...Platform.select({ web: { filter: 'blur(0.2px)' } as any, default: {} }) },
   scheduleText: { textAlign: 'center', fontSize: 11, lineHeight: 14 },
   chevronSpace: { width: 16 },
   score: { fontSize: 18, fontVariant: ['tabular-nums'] },

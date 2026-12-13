@@ -56,14 +56,17 @@ function SlotSources({ area, year }: { area: RankingArea; year: SupportedYear })
         upcoming.find(event => qualTypes.has(event.type ?? '')),
         recent.find(event => qualTypes.has(event.type ?? '')),
       ].filter((event): event is LocalEvent => !!event);
-      const champs = [...upcoming, ...recent].filter(event => event.type === '4').slice(0, 4);
+      const allLocal = [...upcoming, ...recent];
+      const champs = allLocal.filter(event => event.type === '4').slice(0, 4);
       const safe = (code?: string) => allocation(year, controller.signal, code).catch(() => null);
       const [qualifierRows, global] = await Promise.all([
         Promise.all(qualifiers.map(async (event): Promise<ResultRow> => {
           const slots = officialAdvancement(await safe(event.eventCode));
+          const destination = allLocal.find(candidate => candidate.eventCode.toUpperCase() === slots?.destination?.toUpperCase())?.name
+            ?? (/\s/.test(slots?.destination ?? '') ? slots?.destination : null);
           return { event, kind: 'Qualifier', value: slots?.slots == null
-            ? 'Advancement slots not available'
-            : plural(slots.slots, 'advancement slot') + (slots.destination ? ' · to ' + slots.destination : '') };
+            ? 'Slots not published'
+            : plural(slots.slots, 'advancement slot') + (destination ? ' · ' + destination : '') };
         })),
         champs.length && advancementRules(year).points ? safe() : null,
       ]);
@@ -71,12 +74,12 @@ function SlotSources({ area, year }: { area: RankingArea; year: SupportedYear })
         const summary = regionalAllocation(global, event.eventCode);
         if (summary) return {
           event, kind: 'Regional championship',
-          value: plural(summary.reserved, 'reserved Worlds slot') + ' · ' + plural(summary.slots, 'total advancement slot'),
+          value: summary.reserved + ' to Worlds · ' + summary.slots + ' total slots',
         };
         const published = officialAdvancement(await safe(event.eventCode));
         return { event, kind: 'Regional championship',
-          value: published?.reserved == null ? 'Worlds allocation not available'
-            : plural(published.reserved, 'reserved Worlds slot') };
+          value: published?.reserved == null ? 'Worlds slots not published'
+            : published.reserved + ' to Worlds' };
       }));
       if (active) setResult({ qualifiers: qualifierRows, championships: championshipRows });
     })().catch(() => { if (active) setResult(null); }).finally(() => clearTimeout(timer));
@@ -94,26 +97,35 @@ function SlotSources({ area, year }: { area: RankingArea; year: SupportedYear })
   if (!result.qualifiers.length && !result.championships.length) return <SlotMessage text="No local qualifiers or championships are listed for this season." />;
   return (
     <View style={[styles.list, { borderColor: t.c.border }]}>
-      {[...result.qualifiers, ...result.championships].map((row, index) => (
-        <Link key={row.event.eventCode}
-          href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: row.event.eventCode, year: String(year) } }} asChild>
-          <Pressable accessibilityRole="link" style={StyleSheet.flatten([
-            styles.row, { borderTopWidth: index > 0 ? StyleSheet.hairlineWidth : 0, borderTopColor: t.c.hairline },
-          ])}>
-            <View style={styles.cell}>
-              <Text style={[t.font.small, { color: t.c.accentText, fontWeight: '600' }]}>{row.event.name}</Text>
-              <Text style={[t.font.caption, { color: t.c.textMuted }]}>{row.value}</Text>
-            </View>
-            <Feather name="chevron-right" size={14} color={t.c.textMuted} />
-          </Pressable>
-        </Link>
+      {([
+        ['Qualifiers', result.qualifiers],
+        ['Local championships', result.championships],
+      ] as const).map(([label, rows]) => rows.length > 0 && (
+        <View key={label}>
+          <Text style={[styles.group, t.font.caption, { color: t.c.textMuted }]}>{label}</Text>
+          {rows.map((row, index) => (
+            <Link key={row.event.eventCode}
+              href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: row.event.eventCode, year: String(year) } }} asChild>
+              <Pressable accessibilityRole="link" style={StyleSheet.flatten([
+                styles.row, { borderTopWidth: index > 0 ? StyleSheet.hairlineWidth : 0, borderTopColor: t.c.hairline },
+              ])}>
+                <View style={styles.cell}>
+                  <Text style={[t.font.small, { color: t.c.text, fontWeight: '600' }]}>{row.event.name}</Text>
+                  <Text style={[t.font.caption, { color: t.c.textMuted }]}>{row.value}</Text>
+                </View>
+                <Feather name="chevron-right" size={14} color={t.c.textMuted} />
+              </Pressable>
+            </Link>
+          ))}
+        </View>
       ))}
-      <Text style={[styles.footer, t.font.caption, { color: t.c.textMuted }]}>FIRST’s published allocations for these events, not qualification odds.</Text>
+      <Text style={[styles.footer, t.font.caption, { color: t.c.textMuted }]}>Published by FIRST · allocations, not odds</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  group: { paddingTop: 10 },
   list: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 12 },
   row: { alignItems: 'center', flexDirection: 'row', gap: 8, minHeight: 46, paddingVertical: 7 },
   cell: { minWidth: 0, flex: 1, gap: 3 },

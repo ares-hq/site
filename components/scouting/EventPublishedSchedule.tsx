@@ -6,16 +6,18 @@ import { useTheme } from '@/components/shared/theme';
 import { dashboardEventWindow } from './match-watch/model';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
 import { useEventPracticeSchedule } from './EventPracticeSchedule';
+import type { MatchForecastRatings } from './matchForecast';
 import { readPublishedSchedule, withPostedMatches, type PublishedMatch } from './publishedSchedule';
 
 const BASE = 'https://api.ares-bot.com/functions/v1/first';
 type FeedState = { rows: PublishedMatch[] | null; failed: boolean };
 const initial: FeedState = { rows: null, failed: false };
 
-export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice }: {
+export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice, forecastRatings }: {
   code: string; year: SupportedYear; schedule: EventSchedule; event: EventInfo; focusMatch?: string;
   resultStatus: 'posted' | 'awaiting' | 'unavailable';
   initialPractice: PublishedMatch[];
+  forecastRatings?: MatchForecastRatings;
 }) {
   const t = useTheme();
   const practice = useEventPracticeSchedule(code, year);
@@ -63,7 +65,7 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
         const pFinal = readPublishedSchedule(mr?.matches, 'playoff') ?? [];
         const merge = (last: FeedState, incoming: PublishedMatch[] | null, official: PublishedMatch[]) => {
           const currentKeys = new Set(incoming?.filter((row) => row.score).map((row) => row.resultKey || row.key));
-          const knownFinals = last.rows?.filter((row) => row.score && !currentKeys.has(row.resultKey || row.key)) ?? [];
+          const knownFinals = last.rows?.filter((row) => (row.score || row.resultPending) && !currentKeys.has(row.resultKey || row.key)) ?? [];
           const fresh = withPostedMatches(incoming ?? last.rows ?? [], knownFinals);
           const rows = withPostedMatches(fresh, official);
           return { rows: rows.length || incoming !== null ? rows : last.rows, failed: incoming === null };
@@ -101,7 +103,7 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
     ? 'Couldn’t check all matches. See FIRST for the official schedule.'
     : !past && !qual.rows ? 'Checking for published matches…' : 'No matches have been published.';
   return <View>
-    <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} published={{
+    <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} forecastRatings={past ? undefined : forecastRatings} published={{
       practice: withPostedMatches(practice ?? [], practiceResults), qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
     }} />
     {(qual.failed || playoff.failed) && (!!qual.rows?.length || !!playoff.rows?.length) && (

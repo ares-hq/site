@@ -7,7 +7,7 @@ const positive = (value: unknown): value is number => typeof value === 'number' 
 
 export type PublishedMatch = {
   key: string; number: number; series: number; label: string; resultKey?: string;
-  time: string | null; timeLabel?: string | null; timeKind?: 'actual' | 'scheduled'; red: number[]; blue: number[];
+  time: string | null; timeLabel?: string | null; timeKind?: 'actual' | 'scheduled'; resultPending?: boolean; red: number[]; blue: number[];
   score: {
     red: number; blue: number; postedAt: string;
     redAuto?: number; blueAuto?: number; redFouls?: number; blueFouls?: number;
@@ -46,16 +46,20 @@ export function readPublishedSchedule(value: unknown, kind: 'qual' | 'playoff' |
     if (old?.score && score && (old.score.red !== score.red || old.score.blue !== score.blue)) ambiguous.add(key);
     score = ambiguous.has(key) ? null : score ?? old?.score ?? null;
     const red = alliance('red'), blue = alliance('blue');
-    const actual = kind === 'practice' && typeof row.actualStartTime === 'string' &&
+    const observedStart = typeof row.actualStartTime === 'string' &&
       row.actualStartTime.length <= 40 && Number.isFinite(Date.parse(row.actualStartTime)) ? row.actualStartTime : null;
+    const actual = kind === 'practice' ? observedStart : null;
     matches.set(key, {
       key, series, number: row.matchNumber,
       resultKey: kind === 'qual' ? `Q-${row.matchNumber}` : kind === 'practice' ? `Pr-${row.matchNumber}` :
         `P-${(typeof row.matchSeries === 'string' || positive(row.matchSeries) ? row.matchSeries : null) || series || 'F'}-${row.matchNumber}`,
       label: kind === 'qual' ? `Qual ${row.matchNumber}` : kind === 'practice' ? `Practice ${row.matchNumber}` :
         (typeof row.description === 'string' && row.description.trim() ? row.description.trim().slice(0, 100) : `Playoff ${row.matchNumber}`),
-      time: actual ?? (typeof row.startTime === 'string' && row.startTime.length <= 40 ? row.startTime : old?.time ?? null),
-      ...(actual ? { timeKind: 'actual' as const } : {}),
+      time: actual ?? (old?.timeKind === 'actual' ? old.time : (typeof row.startTime === 'string' && row.startTime.length <= 40 ? row.startTime : old?.time ?? null)),
+      ...(actual || old?.timeKind === 'actual' ? { timeKind: 'actual' as const } : {}),
+      ...(old?.resultPending || !!observedStart || ambiguous.has(key) || !!row.postResultTime ||
+        [row.scoreRedFinal, row.scoreBlueFinal].some((value) => typeof value === 'number' && value > 0)
+        ? { resultPending: true } : {}),
       red: red.length ? red : old?.red ?? [], blue: blue.length ? blue : old?.blue ?? [], score,
     });
   }
@@ -75,9 +79,15 @@ export function offlineScheduleRows(matches: PublishedMatch[] | null): OfflineSc
 export function withPostedMatches(schedule: PublishedMatch[], results: PublishedMatch[]) {
   const rows = new Map(schedule.map((row) => [row.resultKey || row.key, row]));
   for (const result of results) {
-    if (!result.score) continue;
     const key = result.resultKey || result.key;
     const previous = rows.get(key);
+    if (!result.score) {
+      if (previous && !previous.score && (result.timeKind === 'actual' || result.resultPending)) {
+        rows.set(key, { ...previous, resultPending: true,
+          ...(result.timeKind === 'actual' ? { time: result.time, timeKind: result.timeKind, timeLabel: null } : {}) });
+      }
+      continue;
+    }
     if (previous?.score && Date.parse(previous.score.postedAt) > Date.parse(result.score.postedAt)) continue;
     rows.set(key, previous ? {
       ...previous, score: result.score,

@@ -5,7 +5,7 @@ import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection } from '@/components/shared/ui';
 import React, { useEffect, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const firstBase = 'https://ftc-events.firstinspires.org';
 const eventLink = (year: SupportedYear, code: string, page: string) => firstBase + '/' + year + '/' + encodeURIComponent(code) + '/' + page;
@@ -33,6 +33,7 @@ type Props = { year: SupportedYear; recent: readonly LocalEvent[] };
 
 function Details({ year, recent }: Props) {
   const t = useTheme();
+  const [sources, setSources] = useState(false);
   const [data, setData] = useState<Awaited<ReturnType<typeof load>>>();
   useEffect(() => {
     const ctrl = new AbortController();
@@ -43,26 +44,51 @@ function Details({ year, recent }: Props) {
     return () => { mounted = false; ctrl.abort(); clearTimeout(timeout); };
   }, [year, recent]);
   const regular = [t.font.small, { color: t.c.textMuted }];
-  const strong = [t.font.small, { color: t.c.text, fontWeight: '600' as const }];
   const link = [t.font.small, { color: t.c.accentText }];
 
   if (!data) return <Text accessibilityLiveRegion="polite" style={regular}>Checking published FIRST results…</Text>;
-  return <View style={{ rowGap: 10, marginTop: 4 }}>
-    <View style={{ rowGap: 4 }}>
-      {data.average ? <>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 18, rowGap: 4 }}>
-          <Text style={strong}>{data.average.wins.toFixed(1)} wins / {data.average.counted.toFixed(1)} quals avg</Text>
-          <Text style={strong}>{data.average.score.toFixed(1)} avg qual alliance score</Text>
+  if (!data.average) return <Text style={regular}>{data.checked
+    ? 'No verified playoff sample is available right now.'
+    : 'No finished local qualifiers to sample.'}</Text>;
+
+  return (
+    <View style={[styles.panel, { borderColor: t.c.border }]}>
+      <View style={styles.metrics}>
+        <View style={styles.metric}>
+          <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{data.average.wins.toFixed(1)} wins</Text>
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>per {data.average.counted.toFixed(1)} counted quals</Text>
         </View>
-        <Text style={regular}>{data.average.teams} team appearances across {data.average.events} of {data.checked} sampled local qualifiers. Includes captains and picked teams who played. Wins use official rankings; the score averages posted alliance totals, not individual points. Not a cutoff.</Text>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-          {data.examples.map(event => <Text key={event.eventCode} accessibilityRole="link" style={link}
-            onPress={() => void Linking.openURL(eventLink(year, event.eventCode, 'playoffs')).catch(() => {})}>{event.name} ↗</Text>)}
+        <View style={[styles.metric, styles.second, { borderColor: t.c.hairline }]}>
+          <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{data.average.score.toFixed(1)} points</Text>
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>avg alliance score per qual</Text>
         </View>
-      </> : <Text style={regular}>{data.checked ? 'Couldn’t verify posted playoff and qualification results for the sampled events.' : 'No finished local qualifiers to sample.'}</Text>}
+      </View>
+      <Text style={[t.font.caption, { color: t.c.textMuted }]}>
+        {data.average.teams} playoff team entries · {data.average.events} qualifiers · not a cutoff
+      </Text>
+      <Pressable accessibilityRole="button" aria-expanded={sources}
+        onPress={() => setSources(next => !next)} style={styles.action}>
+        <Text style={link}>{sources ? 'Hide sampled qualifiers' : 'Sampled qualifiers'}</Text>
+      </Pressable>
+      {sources && <View style={styles.sources}>
+        <Text style={[t.font.caption, { color: t.c.textMuted }]}>
+          Includes captains and picked teams that played. Scores are posted alliance totals.
+        </Text>
+        {data.examples.map(event => <Text key={event.eventCode} accessibilityRole="link" style={link}
+          onPress={() => void Linking.openURL(eventLink(year, event.eventCode, 'playoffs')).catch(() => {})}>{event.name} ↗</Text>)}
+      </View>}
     </View>
-  </View>;
+  );
 }
+
+const styles = StyleSheet.create({
+  panel: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 8 },
+  metrics: { flexDirection: 'row', alignItems: 'flex-start' },
+  metric: { flex: 1, minWidth: 0, gap: 3 },
+  second: { borderLeftWidth: 1, paddingLeft: 12 },
+  action: { minHeight: 34, justifyContent: 'center', alignSelf: 'flex-start' },
+  sources: { gap: 8 },
+});
 
 export default function RegionPlayoffPath(props: Props) {
   return <CollapsibleSection title="Playoff benchmarks" defaultCollapsed>

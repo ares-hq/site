@@ -102,9 +102,16 @@ function PercentilePlot({ data }: { data: NonNullable<ReturnType<typeof regionPe
           <SvgText x={(left + right) / 2} y={140} textAnchor="middle" fontSize={9} fill={t.c.textMuted}>Region average season OPR</SvgText>
         </Svg>
       </View>
-      <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-        Bars show actual regions.{data.curve.length > 0 ? ' Dashes show a fitted bell curve for reference.' : ''} Not advancement odds.
-      </Text>
+      <View style={styles.legend}>
+        <View style={styles.legendItem}>
+          <View style={[styles.legendBar, { backgroundColor: stroke }]} />
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>Actual regions</Text>
+        </View>
+        {data.curve.length > 0 && <View style={styles.legendItem}>
+          <Svg width={14} height={8}><Line x1={0} x2={14} y1={4} y2={4} stroke={t.c.textMuted} strokeDasharray="3 2" /></Svg>
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>Fitted bell curve</Text>
+        </View>}
+      </View>
     </>
   );
 }
@@ -114,4 +121,7 @@ const styles = StyleSheet.create({
   plotPanel: { minHeight: 231 },
   value: { gap: 3 },
   loading: { gap: 7, marginVertical: 3 },
+  legend: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14, rowGap: 6 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  legendBar: { width: 8, height: 8, borderRadius: 2, opacity: 0.62 },
 });
