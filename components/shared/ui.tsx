@@ -159,7 +159,7 @@ export function PageHeader({
   return (
     <View style={[styles.pageHeader, stackRight && styles.pageHeaderStacked, compactInline && styles.pageHeaderCompactInline]}>
       <View style={[stackRight ? styles.pageHeaderFullTitle : styles.pageHeaderTitle, compactInline && styles.pageHeaderCompactTitle]}>
-        <Text style={[t.font.display as TextStyle, { color: t.c.text }, compactInline && { fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }, compactInline && Platform.OS === 'web' && ({ textWrap: 'balance', overflowWrap: 'anywhere' } as TextStyle)]}>{title}</Text>
+        <Text accessibilityRole="header" aria-level={1} style={[t.font.display as TextStyle, { color: t.c.text }, compactInline && { fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }, compactInline && Platform.OS === 'web' && ({ textWrap: 'balance', overflowWrap: 'anywhere' } as TextStyle)]}>{title}</Text>
         {!!subtitle && (
           <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, marginTop: 4 }]}>{subtitle}</Text>
         )}

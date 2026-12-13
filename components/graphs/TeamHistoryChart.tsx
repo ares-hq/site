@@ -100,7 +100,7 @@ export function TeamHistoryChart({seasons,played,loading=false,incomplete=false,
   return <>
     <Card style={styles.historyCard}>
       <View style={styles.historyHeader} testID="history-card-header">
-        <Text accessibilityRole="header" style={[t.font.h3,{color:t.c.text}]}>Season history</Text>
+        <Text accessibilityRole="header" aria-level={2} style={[t.font.h3,{color:t.c.text}]}>Season history</Text>
         {rows.length > 0 && <Pressable accessibilityRole="button" accessibilityLabel={`Show ${activeLabel} season values`}
           aria-haspopup="dialog" onPress={()=>setDetailsOpen(true)} style={styles.valuesToggle}>
           <Text style={[t.font.caption,{color:t.c.textMuted}]}>Values</Text>
