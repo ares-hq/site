@@ -167,3 +167,33 @@ export function filterRankingRegions(regions: readonly RankingRegion[], query: s
     return tokens.every(token => searchable.includes(token));
   });
 }
+
+/** Fast catalog scan when an exact total is available. Reject shifted or
+ * short pages rather than publishing a leaderboard from a partial season. */
+export async function collectCountedRegionPages<T extends { teamNumber?: number }>(
+  read: (offset: number, count: boolean) => Promise<{ rows: T[]; count: number | null }>,
+  pageSize = 1000,
+  concurrency = 4,
+): Promise<T[] | null> {
+  const first = await read(0, true);
+  const total = first.count;
+  if (total == null || !Number.isSafeInteger(total) || total < 0 || total > 100_000) return null;
+  const rows = [...first.rows];
+  if (rows.length !== Math.min(pageSize, total)) return null;
+  for (let offset = pageSize; offset < total; offset += pageSize * concurrency) {
+    const offsets: number[] = Array.from({ length: Math.min(concurrency, Math.ceil((total - offset) / pageSize)) },
+      (_, i) => offset + i * pageSize);
+    const pages: { rows: T[]; count: number | null }[] = await Promise.all(offsets.map(at => read(at, at + pageSize >= total)));
+    for (let i = 0; i < pages.length; i++) {
+      const lastPage = offsets[i] + pageSize >= total;
+      if (pages[i].rows.length !== Math.min(pageSize, total - offsets[i]) || (lastPage && pages[i].count !== total)) return null;
+      rows.push(...pages[i].rows);
+    }
+  }
+  let last = 0;
+  for (const { teamNumber } of rows) {
+    if (typeof teamNumber !== 'number' || !Number.isSafeInteger(teamNumber) || teamNumber <= last) return null;
+    last = teamNumber;
+  }
+  return rows.length === total ? rows : null;
+}

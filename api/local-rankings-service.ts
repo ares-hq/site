@@ -1,5 +1,5 @@
 import { supabase } from './dashboardInfo';
-import { areaKey, areaLabel, collectLocalRankPages, localRankRows, rankingArea, rankingRegions, type RankingArea, type RankingRegion } from './local-rankings';
+import { areaKey, areaLabel, collectCountedRegionPages, collectLocalRankPages, localRankRows, rankingArea, rankingRegions, type RankingArea, type RankingRegion } from './local-rankings';
 import type { SupportedYear, TeamInfo } from './utils/types';
 
 const cache = new Map<string, { rows: TeamInfo[]; expires: number }>();
@@ -49,15 +49,23 @@ export async function getRankingRegions(year: SupportedYear): Promise<RankingReg
   // Load only on the Regions page. The standard Rankings response can be
   // capped, which would silently hide areas whose teams are further down.
   const request = (async () => {
-    const rows = await collectLocalRankPages<{ teamNumber: number; location: string | null; overallOPR: number | null; overallRank: number | null }>(async after => {
-      const { data, error } = await supabase.from(`season_${year}`)
-        .select('teamNumber,location,overallOPR,overallRank')
-        .gt('overallRank', 0)
-        .not('overallOPR', 'is', null)
-        .ilike('location', '%,%,%')
-        .gt('teamNumber', after)
-        .order('teamNumber', { ascending: true })
-        .limit(1000);
+    type CatalogRow = { teamNumber: number; location: string | null; overallOPR: number | null; overallRank: number | null };
+    const query = (count?: 'exact') => supabase.from(`season_${year}`)
+      .select('teamNumber,location,overallOPR,overallRank', { count })
+      .gt('overallRank', 0)
+      .not('overallOPR', 'is', null)
+      .ilike('location', '%,%,%')
+      .order('teamNumber', { ascending: true });
+    const counted = await collectCountedRegionPages<CatalogRow>(async (offset, count) => {
+      const { data, count: total, error } = await query(count ? 'exact' : undefined)
+        .gt('teamNumber', 0).range(offset, offset + 999);
+      if (error) throw error;
+      return { rows: data ?? [], count: total };
+    });
+    // A proxy may omit exact totals, and concurrent ingest can shift offsets.
+    // Retain the cursor scan instead of using incomplete parallel results.
+    const rows = counted ?? await collectLocalRankPages<CatalogRow>(async after => {
+      const { data, error } = await query().gt('teamNumber', after).limit(1000);
       if (error) throw error;
       return data ?? [];
     });

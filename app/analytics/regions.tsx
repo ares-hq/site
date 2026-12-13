@@ -3,6 +3,7 @@ import { getRankingRegions } from '@/api/local-rankings-service';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import type { SupportedYear } from '@/api/utils/types';
 import { ErrorState } from '@/components/shared/ErrorState';
+import { MetaRow } from '@/components/shared/MetaRow';
 import { TableSkeleton } from '@/components/shared/Skeleton';
 import { Cell, HeadCell, TableEmpty, TableHead, TablePager, TableShell, tableStyles } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
@@ -24,7 +25,7 @@ function countryName(country: string, short = false) {
 }
 
 function columnWidths(compact: boolean) {
-  return compact ? { rank: 36, teams: 62, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
+  return compact ? { rank: 52, teams: 58, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
 }
 
 export default function RegionsPage() {
@@ -61,6 +62,13 @@ export default function RegionsPage() {
     return () => { active = false; };
   }, [attempt, year]);
   const current = result?.year === year && result.attempt === attempt ? result : undefined;
+  const summary = useMemo(() => {
+    const regions = current?.rows;
+    if (!regions) return null;
+    const teams = regions.reduce((total, area) => total + area.teamCount, 0);
+    const points = regions.reduce((total, area) => total + area.averageOpr * area.teamCount, 0);
+    return { regions: regions.length, teams, averageOpr: teams > 0 ? points / teams : null };
+  }, [current]);
   const results = useMemo(() => {
     const direction = view.asc ? 1 : -1;
     const sort = view.sort;
@@ -100,6 +108,11 @@ export default function RegionsPage() {
   return (
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}>
       <PageHeader title="Region rankings" subtitle="By average season OPR" />
+      <MetaRow items={[
+        { icon: 'map-pin', label: 'Regions', value: !current ? 'Loading…' : summary?.regions.toLocaleString() },
+        { icon: 'users', label: 'Ranked teams', value: !current ? 'Loading…' : summary?.teams.toLocaleString() },
+        { icon: 'activity', label: 'Avg OPR', value: !current ? 'Loading…' : summary?.averageOpr?.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) },
+      ]} />
       <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS}
         onYearChange={next => router.setParams({ year: String(next) })} />
       {current?.rows === null ? (
@@ -110,7 +123,7 @@ export default function RegionsPage() {
             onPage={next => modify({ page: next })}
             label={results.length.toLocaleString() + (results.length === 1 ? ' region' : ' regions')} /> : undefined}>
           <TableHead style={compact && styles.compactRow}>
-            {compact ? <HeadCell label="#" width={widths.rank} align="right" />
+            {compact ? <HeadCell label="Rank" width={widths.rank} align="right" />
               : header('Rank', 'rank', widths.rank, 'Region rank')}
             {header('Region', 'name')}
             {header('Teams', 'teamCount', widths.teams, 'Ranked teams')}
@@ -159,11 +172,11 @@ function RegionStandingRow({ area, year, metric, last, compact }: {
           borderBottomColor: t.c.border,
           backgroundColor: hovered || focused ? t.c.border : 'transparent',
         }])}>
-        <Cell width={w.rank} align="right" numeric tone="muted">{area.rank}</Cell>
+        <Cell width={w.rank} align="right" numeric tone="muted" accessibilityLabel={'Region rank ' + area.rank}>{area.rank}</Cell>
         <View style={styles.name}>
           <Text style={[t.font.small, styles.nameText, { color: t.c.accentText }]}>{name}</Text>
           <Text style={[t.font.caption, { color: t.c.textMuted }]}>{countryName(area.country, compact)}
-            {compact ? ' · World avg #' + meanRank : ''}
+            {compact ? ' · World avg ' + meanRank : ''}
           </Text>
         </View>
         <Cell width={w.teams} align="right" numeric accessibilityLabel={count + ' ranked teams'}>{count}</Cell>

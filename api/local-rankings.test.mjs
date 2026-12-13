@@ -83,3 +83,35 @@ test('regional standings use all scored teams, keep true zeroes and assign tied 
   ]);
   assert.equal(filterRankingRegions(regions, 'Texas')[0].rank, 3);
 });
+
+test('counted region pages overlap requests, preserve order and validate total at the end', async () => {
+  const { collectCountedRegionPages } = await import('./local-rankings.ts');
+  const ids = Array.from({ length: 13 }, (_, i) => ({ teamNumber: i + 1 }));
+  let active = 0, max = 0;
+  const calls = [];
+  const result = await collectCountedRegionPages(async (offset, count) => {
+    calls.push([offset, count]);
+    max = Math.max(max, ++active);
+    await Promise.resolve();
+    --active;
+    return { rows: ids.slice(offset, offset + 3), count: count ? ids.length : null };
+  }, 3, 2);
+  assert.deepEqual(result, ids);
+  assert.deepEqual(calls, [[0, true], [3, false], [6, false], [9, false], [12, true]]);
+  assert.equal(max, 2);
+});
+
+test('counted region pages reject missing counts, short pages, duplicate IDs and changed totals', async () => {
+  const { collectCountedRegionPages } = await import('./local-rankings.ts');
+  const items = [1, 2, 3, 4, 5].map(teamNumber => ({ teamNumber }));
+  for (const reason of ['missing', 'short', 'duplicate', 'changed']) {
+    const result = await collectCountedRegionPages(async (offset, count) => ({
+      count: !count || reason === 'missing' ? null : reason === 'changed' && offset > 0 ? 6 : 5,
+      rows: reason === 'short' && offset === 0 ? items.slice(0, 1)
+        : reason === 'duplicate' && offset === 2 ? items.slice(1, 3)
+        : items.slice(offset, offset + 2),
+    }), 2);
+    assert.equal(result, null, reason);
+  }
+  assert.deepEqual(await collectCountedRegionPages(async () => ({ rows: [], count: 0 })), []);
+});
