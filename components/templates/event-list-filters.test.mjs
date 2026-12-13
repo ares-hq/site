@@ -9,7 +9,7 @@ import {
   normalizeEventList,
   normalizeSearch,
   searchableEvent,
-} from '../components/templates/event-list-filters.ts';
+} from './event-list-filters.ts';
 
 const events = normalizeEventList({
   events: [

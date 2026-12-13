@@ -10,6 +10,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
+    "test": "node --test",
     "predeploy": "npx expo export -p web",
     "deploy": "gh-pages -d dist"
   },

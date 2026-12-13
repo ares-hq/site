@@ -3,7 +3,7 @@ import test from 'node:test';
 import { asTeamNumber, formatScheduleTime, inspectSchedule, nextUp, scheduleInstant } from './nextUpModel.ts';
 
 const item = (matchNumber, startTime, extra = {}) => ({
-  matchNumber, startTime, tournamentLevel: 'QUALIFICATION', teams: [{ teamNumber: 19666, teamName: 'Forever Knight' }],
+  matchNumber, startTime, tournamentLevel: 'QUALIFICATION', teams: [{ teamNumber: 14584, teamName: 'Pioneer 327' }],
   ...extra,
 });
 
@@ -25,10 +25,10 @@ test('hybrid result timestamps or posted zero scores are played; old and future 
     item(4, '2026-11-15T10:45:00'),
   ] }, 'qual');
   const now = Date.parse('2026-11-15T02:43:00Z');
-  assert.equal(nextUp(feed, 19666, 'Asia/Shanghai', now).match.number, 4);
-  assert.equal(nextUp(feed, 19666, 'Asia/Shanghai', Date.parse('2026-11-15T06:45:00Z')).kind, 'scheduled-time-passed');
+  assert.equal(nextUp(feed, 14584, 'Asia/Shanghai', now).match.number, 4);
+  assert.equal(nextUp(feed, 14584, 'Asia/Shanghai', Date.parse('2026-11-15T06:45:00Z')).kind, 'scheduled-time-passed');
   assert.equal(nextUp(feed, 50, 'Asia/Shanghai', now).kind, 'unknown-team');
-  assert.equal(nextUp(feed, 19666, 'unknown/timezone', now).kind, 'time-unverified');
+  assert.equal(nextUp(feed, 14584, 'unknown/timezone', now).kind, 'time-unverified');
 });
 
 test('schedule feed errors remain separate from an empty published list and malformed team inputs', () => {
@@ -36,7 +36,7 @@ test('schedule feed errors remain separate from an empty published list and malf
   assert.equal(inspectSchedule({ schedule: [item(1, '', { tournamentLevel: 'PRACTICE' })] }, 'qual'), null);
   assert.deepEqual(inspectSchedule({ schedule: [] }, 'qual'), []);
   assert.equal(asTeamNumber('6x'), null);
-  assert.equal(asTeamNumber(19666), 19666);
+  assert.equal(asTeamNumber(14584), 14584);
 });
 
 test('duplicates favor started records, never letting a delayed schedule row revive a match', () => {
@@ -45,7 +45,7 @@ test('duplicates favor started records, never letting a delayed schedule row rev
     original, { ...original, postResultTime: '2026-11-15T11:05:00' }, original,
   ] }, 'qual');
   assert.equal(feed.length, 1);
-  assert.equal(nextUp(feed, 19666, 'Asia/Shanghai').kind, 'complete');
+  assert.equal(nextUp(feed, 14584, 'Asia/Shanghai').kind, 'complete');
 });
 
 test('marks a changed published time as an update only for the same match and verified clocks', async () => {

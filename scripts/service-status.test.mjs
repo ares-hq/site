@@ -9,7 +9,7 @@ test('checks a single current-season row with anonymous credentials, not a sign-
     assert.equal(options.method,'GET');
     assert.equal(options.redirect,'manual');
     assert.match(options.headers.authorization,/^Bearer /);
-    return Response.json([{teamNumber:19666}]);
+    return Response.json([{teamNumber:14584}]);
   },t);
   assert.equal(result.health,'operational');
   assert.equal(result.detail,'Read a public team record');
