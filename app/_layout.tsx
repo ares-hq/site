@@ -252,11 +252,12 @@ function InnerLayout() {
         <Modal visible transparent animationType="none" accessibilityLabel="Site navigation" onRequestClose={dismissDrawer}>
           <View style={styles.drawerOverlay}>
             {Platform.OS === 'web' ? (
-              // Keep the backdrop mounted until the browser's click. Removing it
-              // on touch release can retarget that tap to the page underneath.
-              <button type="button" tabIndex={-1} aria-hidden="true" data-testid="mobile-sidebar-backdrop"
-                style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', padding: 0, border: 0,
-                  appearance: 'none', touchAction: 'none', backgroundColor: 'rgba(0, 0, 0, 0.38)' }}
+              // Keep the backdrop mounted through click to prevent a tap from
+              // retargeting the page. A nonfocusable div also keeps RN Web's
+              // modal focus trap from selecting the hidden backdrop.
+              <div aria-hidden="true" data-testid="mobile-sidebar-backdrop"
+                style={{ position: 'absolute', inset: 0, touchAction: 'none',
+                  backgroundColor: 'rgba(0, 0, 0, 0.38)' }}
                 onClick={(event) => {
                   event.stopPropagation();
                   dismissDrawer();

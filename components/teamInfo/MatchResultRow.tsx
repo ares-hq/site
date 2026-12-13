@@ -22,6 +22,7 @@ type Props = {
   eventCode?: string;
   /** team number ringed inside the alliance pills (controlled by the parent) */
   highlightTeam?: number;
+  compact?: boolean;
   first?: boolean;
   last?: boolean;
   /** deep-link target: start expanded and scroll into view */
@@ -30,10 +31,10 @@ type Props = {
   onTeam?: (n: number) => void;
 };
 
-export default function MatchResultRow({ match, seasonYear, eventCode, showFieldDetails, highlightTeam, first, last, defaultOpen, onTeam }: Props) {
+export default function MatchResultRow({ match, seasonYear, eventCode, showFieldDetails, highlightTeam, compact, first, last, defaultOpen, onTeam }: Props) {
   const t = useTheme();
   const { width } = useWindowDimensions();
-  const stack = width < 640;
+  const stack = compact || width < 640;
 
   const [open, setOpen] = useState(!!defaultOpen);
   const wrapRef = useRef<any>(null);
@@ -97,15 +98,16 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
       <Pressable
         onPress={toggle}
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        aria-expanded={open}
         style={({ hovered }: any) => [
           styles.row,
+          compact && styles.compactRow,
           webTransition('background-color'),
-          (open || hovered) && { backgroundColor: t.c.border },
+          (open || hovered) && { backgroundColor: t.c.rowHover },
           Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
         ]}
       >
-        <MatchRowLayout stack={stack} id={idBlock} score={scoreBlock} trailing={chevron}
+        <MatchRowLayout compact={compact} stack={stack} id={idBlock} score={scoreBlock} trailing={chevron}
           red={teamNumbers(match.redAlliance)} blue={teamNumbers(match.blueAlliance)}
           highlightTeam={highlightTeam} onTeam={onTeam} />
       </Pressable>
@@ -160,8 +162,8 @@ function MatchScore({ red, blue }: { red: number; blue: number }) {
   </View>;
 }
 
-function MatchRowLayout({ stack, id, score, trailing, red, blue, highlightTeam, onTeam }: {
-  stack: boolean; id: React.ReactNode; score: React.ReactNode; trailing: React.ReactNode;
+function MatchRowLayout({ stack, compact, id, score, trailing, red, blue, highlightTeam, onTeam }: {
+  stack: boolean; compact?: boolean; id: React.ReactNode; score: React.ReactNode; trailing: React.ReactNode;
   red: number[]; blue: number[]; highlightTeam?: number; onTeam?: (n: number) => void;
 }) {
   const t = useTheme();
@@ -172,8 +174,11 @@ function MatchRowLayout({ stack, id, score, trailing, red, blue, highlightTeam, 
       onPress={onTeam ? () => onTeam(number) : undefined} />
   );
   return stack ? (
-    <View style={{ flex: 1, gap: 9 }}>
-      <View style={styles.stackTop}>{id}{score}{trailing}</View>
+    <View style={[styles.stack, compact && styles.stackCompact]}>
+      <View style={[styles.stackTop, compact && styles.stackTopCompact]}>
+        {compact ? <View style={styles.stackId}>{id}</View> : id}
+        {score}{trailing}
+      </View>
       <View style={styles.allianceStacked}>
         <View style={[styles.sideTag, { backgroundColor: redC }]}><Text style={styles.sideTagText}>R</Text></View>
         <View style={styles.pillWrap}>{pills(red, 'red')}</View>
@@ -327,6 +332,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 13,
   },
+  compactRow: { paddingHorizontal: 12, paddingVertical: 9 },
+  stack: { flex: 1, minWidth: 0, gap: 9 },
+  stackCompact: { gap: 5 },
+  stackTopCompact: { gap: 6 },
+  stackId: { flex: 1, minWidth: 0 },
   stackTop: { flexDirection: 'row', alignItems: 'center', gap: 12, justifyContent: 'space-between' },
   idRow: { flexDirection: 'row', alignItems: 'center', gap: 7 },
   idColWide: { width: 150 },

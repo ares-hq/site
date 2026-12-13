@@ -1152,7 +1152,7 @@ export default function ScoutSheetTemplate() {
           {filteredRoster.length === 0 ? <TableEmpty icon="search" text="No registered teams match." />
             : filteredRoster.map((team, index) => {
               const saved = savedNumbers.has(team.number);
-              const disabled = !saved && savedPicks.length >= SHORTLIST_LIMIT;
+              const disabled = !boardKey || shortlist.key !== boardKey || (!saved && savedPicks.length >= SHORTLIST_LIMIT);
               return (
                 <TableRow key={team.number} first={index === 0} last={index === filteredRoster.length - 1} style={styles.rosterRow}>
                   <CellView flex={1}>

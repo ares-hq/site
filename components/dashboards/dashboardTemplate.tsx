@@ -445,6 +445,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
               event={entry.event}
               teamNumber={teamInfo?.teamNumber ?? 0}
               seasonYear={seasonYear}
+              compact={(containerWidth || width) < 570}
               last={i === allEvents.length - 1}
               onOpen={() => router.push(`/analytics/events/${entry.event.eventCode}?year=${seasonYear}` as any)}
               onTeam={(n) => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${n}` as any)}
@@ -480,6 +481,7 @@ function EventRow({
   event,
   teamNumber,
   seasonYear,
+  compact,
   last,
   onOpen,
   onTeam,
@@ -487,6 +489,7 @@ function EventRow({
   event: EventInfo;
   teamNumber: number;
   seasonYear: SupportedYear;
+  compact: boolean;
   last: boolean;
   onOpen: () => void;
   onTeam: (n: number) => void;
@@ -518,12 +521,26 @@ function EventRow({
     .map((s) => s.trim())
     .filter((s) => s && !/^(no awards received|none)$/i.test(s));
 
+  const statRow = stats.length > 0 && (
+    <View style={[styles.eventStats, compact && styles.eventStatsCompact]}>
+      {stats.map((s) => (
+        <View key={s.k} style={[styles.eventStat, compact && styles.eventStatCompact]}>
+          <Text style={[styles.eventStatV, { color: t.c.text }]}>{s.v}</Text>
+          <Text style={[styles.eventStatK, { color: t.c.textMuted }]}>{s.k}</Text>
+        </View>
+      ))}
+    </View>
+  );
+
   return (
-    <View style={{ borderBottomColor: t.c.hairline, borderBottomWidth: last && !expanded ? 0 : 1 }}>
+    <View style={{ borderBottomColor: t.c.hairline, borderBottomWidth: last ? 0 : 1 }}>
       <Pressable
+        accessibilityRole="button"
+        aria-expanded={expanded}
         onPress={() => setExpanded((v) => !v)}
         style={({ hovered }: any) => [
           styles.eventRow,
+          compact && styles.eventRowCompact,
           webTransition('background-color'),
           { backgroundColor: hovered || expanded ? t.c.rowHover : 'transparent' },
         ]}
@@ -532,11 +549,11 @@ function EventRow({
           name="chevron-right"
           size={15}
           color={expanded ? t.c.accent : t.c.textFaint}
-          style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }] }}
+          style={{ transform: [{ rotate: expanded ? '90deg' : '0deg' }], ...(compact ? { marginTop: 1 } : {}) }}
         />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-            <Text style={[styles.eventName, { color: t.c.text }]} numberOfLines={1}>{event.name}</Text>
+        <View style={styles.eventIdentity}>
+          <View style={styles.eventTitleRow}>
+            <Text style={[styles.eventName, styles.eventTitle, { color: t.c.text }]} numberOfLines={compact ? 2 : 1}>{event.name}</Text>
             {status && <View style={[styles.eventStatus, { borderColor: status.color }]}>
               <Text style={{ color: status.color, fontSize: 10.5, fontWeight: '700' }}>{status.label}</Text>
             </View>}
@@ -549,18 +566,12 @@ function EventRow({
               </View>
             )}
           </View>
-          <Text style={[styles.eventMeta, { color: t.c.textFaint }]} numberOfLines={1}>
+          <Text style={[styles.eventMeta, { color: t.c.textMuted }]} numberOfLines={compact ? 2 : 1}>
             {[event.date, event.location].filter(Boolean).join('  ·  ')}
           </Text>
+          {compact && statRow}
         </View>
-        <View style={styles.eventStats}>
-          {stats.map((s) => (
-            <View key={s.k} style={styles.eventStat}>
-              <Text style={[styles.eventStatV, { color: t.c.text }]}>{s.v}</Text>
-              <Text style={[styles.eventStatK, { color: t.c.textFaint }]}>{s.k}</Text>
-            </View>
-          ))}
-        </View>
+        {!compact && statRow}
       </Pressable>
 
       {expanded && (
@@ -578,37 +589,38 @@ function EventRow({
           {event.schedule && <EventNextUp key={`${seasonYear}:${event.eventCode}:${teamNumber}`} code={event.eventCode}
             season={seasonYear} eventName={event.name} teamNumber={teamNumber} schedule={event.schedule} />}
           {teamMatches.length > 0 ? (
-            teamMatches.map((m, i) => (
+            <View style={compact && styles.eventMatchInset}>
+              {teamMatches.map((m, i) => (
               <MatchResultRow
                 key={`${m.matchNumber}-${i}`}
                 match={m}
                 seasonYear={seasonYear}
                 eventCode={event.eventCode}
                 highlightTeam={hl}
+                compact={compact}
                 first={i === 0}
                 last={i === teamMatches.length - 1}
                 onTeam={onTeamPress}
               />
-            ))
+              ))}
+            </View>
           ) : (
             <Text style={{ color: t.c.textFaint, fontSize: 12.5, paddingVertical: 10 }}>
               Match schedule not available yet.
             </Text>
           )}
-          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
-          <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 0 }]}>
-            <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>Open full event dashboard</Text>
-            <Feather name="arrow-right" size={13} color={t.c.accentText} />
-          </Pressable>
-            {!!event.eventCode && teamNumber > 0 && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', columnGap: 12, marginTop: 12 }}>
+            <Pressable onPress={onOpen} style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border, marginTop: 0 }]}>
+              <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>Open full event dashboard</Text>
+              <Feather name="arrow-right" size={13} color={t.c.accentText} />
+            </Pressable>
+            {!!event.eventCode && teamNumber > 0 && (phase === 'scheduled now' || phase === 'upcoming') && (
               <Link href={{ pathname: '/scouting/ScoutSheet', params: {
                 eventCode: event.eventCode, season: String(seasonYear), team: String(teamNumber),
-              } }} asChild>
-                <Pressable accessibilityRole="link" accessibilityLabel={`Scout ${event.name} as team ${teamNumber}`}
-                  style={({ hovered }: any) => [styles.eventOpenBtn, { borderColor: hovered ? t.c.accent : t.c.border }]}>
-                  <Text style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600' }}>ScoutSheet</Text>
-                  <Feather name="clipboard" size={13} color={t.c.accentText} />
-                </Pressable>
+              } }}
+                accessibilityLabel={`Open ScoutSheet for ${event.name} as team ${teamNumber}`}
+                style={{ color: t.c.accentText, fontSize: 12, fontWeight: '600', paddingVertical: 9 }}>
+                ScoutSheet
               </Link>
             )}
           </View>
@@ -844,6 +856,10 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 16,
   },
+  eventRowCompact: { alignItems: 'flex-start', paddingHorizontal: 12, paddingVertical: 12, gap: 7 },
+  eventIdentity: { flex: 1, minWidth: 0 },
+  eventTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  eventTitle: { maxWidth: '100%' },
   eventName: { fontSize: 14, fontWeight: '600' },
   eventStatus: {
     paddingHorizontal: 6,
@@ -863,9 +879,12 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(245,158,11,0.5)',
   },
   awardRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap', paddingVertical: 10 },
-  awardChip: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
+  awardChip: { maxWidth: '100%', flexShrink: 1, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
   eventStats: { flexDirection: 'row', alignItems: 'center', gap: 18 },
+  eventStatsCompact: { gap: 12, marginTop: 8, flexWrap: 'wrap' },
   eventStat: { alignItems: 'flex-end' },
+  eventStatCompact: { alignItems: 'flex-start', minWidth: 35 },
+  eventMatchInset: { marginHorizontal: -16 },
   eventStatV: { fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   eventStatK: { fontSize: 10.5, fontWeight: '600', marginTop: 1 },
   eventExpand: { paddingHorizontal: 16, paddingBottom: 12, paddingTop: 4, borderTopWidth: 1 },

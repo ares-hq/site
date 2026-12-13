@@ -308,6 +308,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   }
 
   const status = eventStatus(phase);
+  // Keep scouting beside the roster/rankings rather than competing with the
+  // event status and season controls in the header, especially on phones.
+  const scoutAction = activeEventCode ? (
+    <EventAction label="ScoutSheet" icon="clipboard"
+      href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />
+  ) : undefined;
   // The dashboard normalizes missing scores to zero. Require a timed qualification
   // with teams and positive evidence of scoring before offering a replay.
   const canRewind = eventInfo.matches.some((match) =>
@@ -325,8 +331,6 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         subtitle={[eventInfo.location, eventInfo.date].filter(Boolean).join(' · ')}
         right={
           <View style={styles.headerRight}>
-            {activeEventCode && <EventAction label="ScoutSheet" icon="clipboard"
-              href={{ pathname: '/scouting/ScoutSheet', params: { eventCode: activeEventCode, season: String(seasonYear) } }} />}
             {activeEventCode && (status.label === 'Live' || replay) ? (
               <Pressable accessibilityRole="button" accessibilityLabel={status.label}
                 accessibilityHint={replay ? 'Open event replay and results' : 'Open Match Watch'}
@@ -364,14 +368,14 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         </Text>
       )}
       {eventData?.kind === 'event' && resultStatus !== 'posted' &&
-        <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} />}
+        <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} action={scoutAction} />}
 
       {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
         <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={eventData.roster} />}
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
-      {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings">
+      {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings" action={scoutAction}>
         {activeEventCode && metrics.qualCount > 0 && (
           <EventAction
             label="Official FIRST standings"

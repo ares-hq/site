@@ -1,8 +1,8 @@
 import { TeamInfo } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
-import React from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import React, { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Cell, Pie, PieChart, ResponsiveContainer } from 'recharts';
 
 // Auto / TeleOp / Endgame — the same distinct, non-blue hues used across the app.
 const PHASE = {
@@ -19,6 +19,8 @@ interface UserGraphSectionProps {
 }
 
 const EventScores = ({ teamInfo }: UserGraphSectionProps) => {
+  const [hoveredPhase, setHoveredPhase] = useState<number | null>(null);
+  const [selectedPhase, setSelectedPhase] = useState<number | null>(null);
   const t = useTheme();
   const c = t.c;
   const COLORS = t.isDark ? PHASE.dark : PHASE.light;
@@ -42,22 +44,21 @@ const EventScores = ({ teamInfo }: UserGraphSectionProps) => {
     slice: Math.max(p.value, positiveTotal * 0.05),
   }));
 
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (!active || !payload?.length) return null;
-    const d = payload[0].payload;
-    const pct = ((Math.max(d.value, 0) / positiveTotal) * 100).toFixed(0);
-    return (
-      <View style={[styles.tooltip, { backgroundColor: c.raised, borderColor: c.border }]}>
-        <Text style={[styles.tooltipText, { color: c.text }]}>{d.name}</Text>
-        <Text style={[styles.tooltipSub, { color: c.textMuted }]}>{d.value.toFixed(1)} OPR · {pct}% of output</Text>
-      </View>
-    );
+  // Keep phase details in a fixed line outside the plot. A floating tooltip can
+  // cover the total and spill over the card on narrow screens.
+  const activePhase = hoveredPhase ?? selectedPhase;
+  const phaseDetail = (p: typeof phases[number]) => {
+    const pct = ((Math.max(p.value, 0) / positiveTotal) * 100).toFixed(0);
+    return `${p.name} · ${p.value.toFixed(1)} OPR · ${pct}% of output`;
   };
+  const togglePhase = (i: number) => setSelectedPhase((prev) => prev === i ? null : i);
 
   return (
     <View style={[styles.container, { backgroundColor: c.surface, borderColor: c.border, borderWidth: 1 }]}>
       <Text style={[styles.title, { color: c.text }]}>OPR contribution by phase</Text>
-      <Text style={[styles.sub, { color: c.textMuted }]}>Where this team&apos;s scoring output comes from</Text>
+      <Text style={[styles.sub, { color: c.textMuted }]} numberOfLines={1}>
+        {activePhase === null ? "Where this team's scoring output comes from" : phaseDetail(phases[activePhase])}
+      </Text>
 
       <View style={styles.chartArea}>
         <ResponsiveContainer width="100%" height="100%">
@@ -74,12 +75,14 @@ const EventScores = ({ teamInfo }: UserGraphSectionProps) => {
               stroke="none"
               startAngle={90}
               endAngle={-270}
+              onMouseEnter={(_, i) => setHoveredPhase(i)}
+              onMouseLeave={() => setHoveredPhase(null)}
+              onClick={(_, i) => togglePhase(i)}
             >
               {chartData.map((_, i) => (
                 <Cell key={i} fill={COLORS[i % COLORS.length]} style={{ outline: 'none' }} />
               ))}
             </Pie>
-            <Tooltip content={<CustomTooltip />} />
           </PieChart>
         </ResponsiveContainer>
         <View style={styles.centerLabel} pointerEvents="none">
@@ -90,11 +93,20 @@ const EventScores = ({ teamInfo }: UserGraphSectionProps) => {
 
       <View style={styles.legend}>
         {phases.map((p, i) => (
-          <View key={p.name} style={styles.legendRow}>
+          <Pressable
+            key={p.name}
+            style={styles.legendRow}
+            accessibilityRole="button"
+            accessibilityLabel={phaseDetail(p)}
+            aria-pressed={selectedPhase === i}
+            onHoverIn={() => setHoveredPhase(i)}
+            onHoverOut={() => setHoveredPhase(null)}
+            onPress={() => togglePhase(i)}
+          >
             <View style={[styles.legendDot, { backgroundColor: COLORS[i % COLORS.length] }]} />
             <Text style={[styles.legendName, { color: c.textMuted }]}>{p.name}</Text>
             <Text style={[styles.legendVal, { color: c.text }]}>{p.value.toFixed(1)}</Text>
-          </View>
+          </Pressable>
         ))}
       </View>
     </View>
@@ -111,7 +123,7 @@ const styles = StyleSheet.create({
     flexDirection: 'column',
   },
   title: { fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
-  sub: { fontSize: 11.5, marginTop: 3, marginBottom: 4 },
+  sub: { fontSize: 11.5, lineHeight: 16, marginTop: 3, marginBottom: 4 },
   chartArea: { flex: 1, minHeight: 0, position: 'relative' },
   centerLabel: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' },
   centerNum: { fontSize: 20, fontWeight: '800', fontVariant: ['tabular-nums'], letterSpacing: -0.4 },
@@ -121,9 +133,6 @@ const styles = StyleSheet.create({
   legendDot: { width: 7, height: 7, borderRadius: 2 },
   legendName: { fontSize: 11, fontWeight: '500' },
   legendVal: { fontSize: 11.5, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  tooltip: { borderRadius: 8, padding: 9, borderWidth: 1, gap: 1 },
-  tooltipText: { fontSize: 12, fontWeight: '700' },
-  tooltipSub: { fontSize: 11, fontWeight: '600' },
 });
 
 export default EventScores;

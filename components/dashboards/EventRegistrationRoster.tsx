@@ -11,9 +11,10 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 const PAGE_SIZE = 30;
 
-export default function EventRegistrationRoster({ roster, season }: {
+export default function EventRegistrationRoster({ roster, season, action }: {
   roster: EventRegistration;
   season: SupportedYear;
+  action?: React.ReactNode;
 }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
@@ -25,7 +26,7 @@ export default function EventRegistrationRoster({ roster, season }: {
     : 'FIRST’s registration feed is incomplete. Only verified teams are shown.';
 
   return (
-    <CollapsibleSection title="Registered teams" count={total ?? (teams.length || undefined)} storageKey="event-registration">
+    <CollapsibleSection title="Registered teams" count={total ?? (teams.length || undefined)} storageKey="event-registration" action={action}>
       <TableShell>
         {teams.length > 0 ? (
           <View role="table" aria-label="FIRST registered team roster">
