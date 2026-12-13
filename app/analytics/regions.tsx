@@ -3,23 +3,28 @@ import { getRankingRegions } from '@/api/local-rankings-service';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import type { SupportedYear } from '@/api/utils/types';
 import { ErrorState } from '@/components/shared/ErrorState';
-import { TableEmpty, tableStyles } from '@/components/shared/Table';
-import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
-import { Skeleton } from '@/components/shared/Skeleton';
+import { TableSkeleton } from '@/components/shared/Skeleton';
+import { Cell, HeadCell, TableEmpty, TableHead, TablePager, TableShell, tableStyles } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import { useTabViewState } from '@/components/shared/useTabViewState';
 import { PageHeader } from '@/components/shared/ui';
-import { Picker } from '@react-native-picker/picker';
+import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 const PAGE_SIZE = 20;
-const years = [...SUPPORTED_YEARS].reverse();
+type SortKey = 'rank' | 'name' | 'teamCount' | 'averageOpr' | 'averageWorldRank';
+const isSort = (value: unknown): value is SortKey => value === 'rank' || value === 'name'
+  || value === 'teamCount' || value === 'averageOpr' || value === 'averageWorldRank';
 
-function countryName(country: string) {
-  return /^(?:US|USA|United States(?: of America)?)$/i.test(country) ? 'United States' : country;
+function countryName(country: string, short = false) {
+  return /^(?:US|USA|United States(?: of America)?)$/i.test(country) ? short ? 'US' : 'United States' : country;
+}
+
+function columnWidths(compact: boolean) {
+  return compact ? { rank: 36, teams: 62, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
 }
 
 export default function RegionsPage() {
@@ -28,14 +33,24 @@ export default function RegionsPage() {
   const params = useLocalSearchParams<{ year?: string; metric?: string }>();
   const year = SUPPORTED_YEARS.find(candidate => String(candidate) === params.year) ?? DEFAULT_SEASON;
   const metric = localMetric(params.metric).id;
-  const [query, setQuery] = useTabViewState('region-directory-query', '', (saved, fallback) =>
-    typeof saved === 'string' ? saved.slice(0, 120) : fallback);
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [query, setQuery] = useTabViewState('region-directory-query', '', (raw, fallback) =>
+    typeof raw === 'string' ? raw.slice(0, 120) : fallback);
+  const [view, setView] = useTabViewState('region-rankings-view:' + year, {
+    page: 0, sort: 'averageOpr' as SortKey, asc: false,
+  }, (raw, fallback) => {
+    const saved = (raw && typeof raw === 'object' ? raw : {}) as Partial<typeof fallback>;
+    return {
+      page: typeof saved.page === 'number' && Number.isSafeInteger(saved.page) && saved.page >= 0 ? saved.page : 0,
+      sort: isSort(saved.sort) ? saved.sort : fallback.sort,
+      asc: typeof saved.asc === 'boolean' ? saved.asc : fallback.asc,
+    };
+  });
   const [width, setWidth] = useState(0);
   const [focused, setFocused] = useState(false);
-  const compact = width < 520;
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ year: SupportedYear; attempt: number; rows: RankingRegion[] | null }>();
+  const compact = width < 570;
+  const widths = columnWidths(compact);
   useEffect(() => {
     let active = true;
     void getRankingRegions(year).then(rows => {
@@ -46,135 +61,125 @@ export default function RegionsPage() {
     return () => { active = false; };
   }, [attempt, year]);
   const current = result?.year === year && result.attempt === attempt ? result : undefined;
-  const results = useMemo(() => filterRankingRegions(current?.rows ?? [], query), [current, query]);
+  const results = useMemo(() => {
+    const direction = view.asc ? 1 : -1;
+    const sort = view.sort;
+    return [...filterRankingRegions(current?.rows ?? [], query)].sort((a, b) =>
+      direction * (sort === 'name' ? regionName(a).localeCompare(regionName(b)) : a[sort] - b[sort])
+      || a.rank - b.rank || areaKey(a).localeCompare(areaKey(b)));
+  }, [current, query, view.asc, view.sort]);
+
+  const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
+  const page = Math.min(view.page, totalPages - 1);
+  const visible = results.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+  const modify = (patch: Partial<typeof view>) => setView(previous => ({ ...previous, ...patch }));
+  const sortBy = (sort: SortKey) => modify({
+    sort, page: 0, asc: view.sort === sort ? !view.asc : sort === 'name' || sort === 'rank' || sort === 'averageWorldRank',
+  });
+  const header = (label: string, sort: SortKey, width?: number, sortName?: string) => (
+    <HeadCell label={label} sortName={sortName} flex={1} width={width} align={width == null ? 'left' : 'right'}
+      alignSortLabel={width != null} sortable active={view.sort === sort} dir={view.asc ? 'asc' : 'desc'}
+      onPress={() => sortBy(sort)} />
+  );
+  const controls = (
+    <View style={[tableStyles.filterInput, styles.search, {
+      backgroundColor: t.c.field, borderColor: focused ? t.c.borderStrong : t.c.border,
+    }]}>
+      <Feather name="search" color={t.c.textMuted} size={15} />
+      <TextInput accessibilityLabel="Find a region" placeholder="Filter regions…" placeholderTextColor={t.c.textMuted}
+        style={[tableStyles.filterInputText, { color: t.c.text }]} value={query} maxLength={120}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onChangeText={value => { setQuery(value); modify({ page: 0 }); }} />
+      {query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear region search"
+        onPress={() => { setQuery(''); modify({ page: 0 }); }} hitSlop={8}>
+        <Feather name="x" size={15} color={t.c.textMuted} />
+      </Pressable> : null}
+    </View>
+  );
 
   return (
-    <View style={styles.page} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
-      <PageHeader title="Regions" inlineTitleSize={compact ? 28 : undefined} right={
-        <DashboardSeasonSelect label="Regions season" value={String(year)} display={`${year} season`}
-          fitLabel compactInline onChange={value => {
-            const next = SUPPORTED_YEARS.find(candidate => String(candidate) === value);
-            if (!next) return;
-            setPageSize(PAGE_SIZE);
-            router.setParams({ year: String(next) });
-          }}>
-          {years.map(available => <Picker.Item key={available} value={String(available)} label={`${available} season`} />)}
-        </DashboardSeasonSelect>
-      } />
-
-      <View style={[tableStyles.filterInput, styles.search, {
-        backgroundColor: t.c.field,
-        borderColor: focused ? t.c.borderStrong : t.c.border,
-      }]}>
-        <Feather name="search" color={t.c.textMuted} size={15} />
-        <TextInput accessibilityLabel="Find a region" placeholder="Search regions or countries" placeholderTextColor={t.c.textMuted}
-          style={[tableStyles.filterInputText, { color: t.c.text }]} value={query} maxLength={120}
-          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-          onChangeText={value => { setPageSize(PAGE_SIZE); setQuery(value); }} />
-        {query ? <Pressable accessibilityRole="button" accessibilityLabel="Clear region search"
-          onPress={() => { setPageSize(PAGE_SIZE); setQuery(''); }} hitSlop={8}>
-          <Feather name="x" size={15} color={t.c.textMuted} />
-        </Pressable> : null}
-      </View>
-
+    <View onLayout={event => setWidth(event.nativeEvent.layout.width)}>
+      <PageHeader title="Region rankings" subtitle="By average season OPR" />
+      <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS}
+        onYearChange={next => router.setParams({ year: String(next) })} />
       {current?.rows === null ? (
         <ErrorState error="Couldn’t load regions" onRetry={() => setAttempt(value => value + 1)} />
       ) : (
-        <View style={styles.list}>
-          <View aria-hidden={true} style={[styles.columns, { borderBottomColor: t.c.border }]}>
-            <Text style={[t.font.caption, styles.name, { color: t.c.textMuted }]}>Region</Text>
-            {!compact && <Text style={[t.font.caption, styles.country, { color: t.c.textMuted }]}>Country</Text>}
-            <Text style={[t.font.caption, styles.count, { color: t.c.textMuted }]}>Ranked teams</Text>
-            <View style={styles.arrow} />
-          </View>
-          {!current ? (
-            <View accessibilityRole="progressbar" accessibilityLabel="Loading regions">
-              {Array.from({ length: 6 }, (_, index) => (
-                <View key={index} style={[styles.row, { borderBottomColor: t.c.hairline }]} aria-hidden={true}>
-                  <View style={styles.name}>
-                    <Skeleton width={index % 2 === 0 ? '54%' : '68%'} height={12} />
-                    {compact && <Skeleton width="35%" height={9} />}
-                  </View>
-                  {!compact && <View style={styles.country}><Skeleton width="56%" height={10} /></View>}
-                  <View style={[styles.count, styles.skeletonCount]}><Skeleton width={23} height={10} /></View>
-                  <View style={styles.arrow} />
-                </View>
-              ))}
-            </View>
-          ) : !results.length ? (
+        <TableShell controls={controls} style={compact && styles.compactShell}
+          footer={current ? <TablePager page={page} totalPages={totalPages}
+            onPage={next => modify({ page: next })}
+            label={results.length.toLocaleString() + (results.length === 1 ? ' region' : ' regions')} /> : undefined}>
+          <TableHead style={compact && styles.compactRow}>
+            {compact ? <HeadCell label="#" width={widths.rank} align="right" />
+              : header('Rank', 'rank', widths.rank, 'Region rank')}
+            {header('Region', 'name')}
+            {header('Teams', 'teamCount', widths.teams, 'Ranked teams')}
+            {header(compact ? 'OPR' : 'Avg OPR', 'averageOpr', widths.opr, 'Average season OPR')}
+            {!compact && header('Avg world rank', 'averageWorldRank', widths.world, 'Average worldwide team rank')}
+          </TableHead>
+          {!current ? <TableSkeleton label="Loading region rankings" columns={[
+            { flex: compact ? 0.5 : 0.6, align: 'right' }, { flex: 1.8, secondary: true },
+            { flex: 0.8, align: 'right' }, { flex: 0.9, align: 'right' },
+            ...(!compact ? [{ flex: 1.1, align: 'right' as const }] : []),
+          ]} /> : !results.length ? (
             <TableEmpty text={query.trim() ? 'No regions match your search' : 'No ranked regions are available this season'} />
-          ) : (
-            <>
-              {results.slice(0, pageSize).map(area => (
-                <RegionStandingRow key={areaKey(area)} area={area} year={year} metric={metric} compact={compact} />
-              ))}
-              <View style={styles.footer}>
-                <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>
-                  {results.length > pageSize ? `${pageSize} of ` : ''}{results.length} {results.length === 1 ? 'region' : 'regions'}
-                </Text>
-                {results.length > pageSize && <Pressable accessibilityRole="button"
-                  onPress={() => setPageSize(size => size + PAGE_SIZE)} style={styles.more}>
-                  <Text style={[t.font.small, { color: t.c.accentText, fontWeight: '600' }]}>Show more regions</Text>
-                </Pressable>}
-              </View>
-            </>
-          )}
-        </View>
+          ) : visible.map((area, i) => (
+            <RegionStandingRow key={areaKey(area)} area={area} year={year} metric={metric}
+              last={i === visible.length - 1} compact={compact} />
+          ))}
+        </TableShell>
       )}
     </View>
   );
 }
 
-function RegionStandingRow({ area, year, metric, compact }: {
+function RegionStandingRow({ area, year, metric, last, compact }: {
   area: RankingRegion;
   year: SupportedYear;
   metric: LocalMetric;
+  last: boolean;
   compact: boolean;
 }) {
   const t = useTheme();
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const w = columnWidths(compact);
+  const meanRank = Math.round(area.averageWorldRank).toLocaleString();
+  const name = regionName(area);
+  const count = area.teamCount.toLocaleString();
   return (
     <Link href={{ pathname: '/analytics/teams/tranks', params: {
       subdivision: area.subdivision, country: area.country, year: String(year), metric,
     } }} asChild>
-      <Pressable accessibilityRole="link" accessibilityLabel={`${regionName(area)}, ${area.country} standings`}
+      <Pressable accessibilityRole="link" accessibilityLabel={name + ', ' + area.country + ' standings'}
         onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
-        style={StyleSheet.flatten([styles.row, {
-          borderBottomColor: t.c.hairline,
-          backgroundColor: hovered || focused ? t.c.rowHover : 'transparent',
+        style={StyleSheet.flatten([styles.row, compact && styles.compactRow, {
+          borderBottomWidth: last ? 0 : 1,
+          borderBottomColor: t.c.border,
+          backgroundColor: hovered || focused ? t.c.border : 'transparent',
         }])}>
+        <Cell width={w.rank} align="right" numeric tone="muted">{area.rank}</Cell>
         <View style={styles.name}>
-          <Text style={[t.font.body, styles.region, { color: t.c.text }]}>{regionName(area)}</Text>
-          {compact && <Text style={[t.font.caption, { color: t.c.textMuted }]}>{countryName(area.country)}</Text>}
+          <Text style={[t.font.small, styles.nameText, { color: t.c.accentText }]}>{name}</Text>
+          <Text style={[t.font.caption, { color: t.c.textMuted }]}>{countryName(area.country, compact)}
+            {compact ? ' · World avg #' + meanRank : ''}
+          </Text>
         </View>
-        {!compact && <Text style={[t.font.small, styles.country, { color: t.c.textMuted }]}>{countryName(area.country)}</Text>}
-        <Text accessibilityLabel={`${area.teamCount} ranked teams`}
-          style={[t.font.small, styles.count, styles.numeric, { color: t.c.text }]}>
-          {area.teamCount.toLocaleString()}
-        </Text>
-        <Feather name="chevron-right" size={14} color={t.c.textFaint} style={styles.arrow} />
+        <Cell width={w.teams} align="right" numeric accessibilityLabel={count + ' ranked teams'}>{count}</Cell>
+        <Cell width={w.opr} align="right" numeric>{area.averageOpr.toFixed(1)}</Cell>
+        {!compact && <Cell width={w.world} align="right" numeric tone="muted">{meanRank}</Cell>}
       </Pressable>
     </Link>
   );
 }
 
-const rowLayout = { flexDirection: 'row' as const, alignItems: 'center' as const, columnGap: 10, paddingHorizontal: 4 };
 const styles = StyleSheet.create({
-  page: { width: '100%', maxWidth: 870, alignSelf: 'flex-start' },
-  search: { alignSelf: 'flex-start', width: '100%', maxWidth: 400, flex: 0, minHeight: 38, marginBottom: 18 },
-  list: { width: '100%' },
-  name: { flex: 1, minWidth: 0, gap: 2 },
-  region: { fontWeight: '600' },
-  country: { width: '28%', minWidth: 0 },
-  count: { width: 81, textAlign: 'right', flexShrink: 0 },
-  numeric: { fontVariant: ['tabular-nums'] },
-  arrow: { width: 14, flexShrink: 0 },
-  columns: { ...rowLayout, minHeight: 33, borderBottomWidth: 1 },
-  row: { ...rowLayout, minHeight: 46, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth,
+  search: { maxWidth: 400 },
+  compactShell: { padding: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: 12, paddingVertical: 6,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}) },
-  skeletonCount: { alignItems: 'flex-end' },
-  footer: { ...rowLayout, minHeight: 42, justifyContent: 'space-between', flexWrap: 'wrap' },
-  more: { paddingVertical: 10, minHeight: 40, justifyContent: 'center' },
+  compactRow: { paddingHorizontal: 0 },
+  name: { flex: 1, minWidth: 0, paddingHorizontal: 7 },
+  nameText: { fontWeight: '600' },
 });

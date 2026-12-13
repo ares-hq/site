@@ -49,9 +49,9 @@ export async function getRankingRegions(year: SupportedYear): Promise<RankingReg
   // Load only on the Regions page. The standard Rankings response can be
   // capped, which would silently hide areas whose teams are further down.
   const request = (async () => {
-    const rows = await collectLocalRankPages<{ teamNumber: number; location: string | null }>(async after => {
+    const rows = await collectLocalRankPages<{ teamNumber: number; location: string | null; overallOPR: number | null; overallRank: number | null }>(async after => {
       const { data, error } = await supabase.from(`season_${year}`)
-        .select('teamNumber,location')
+        .select('teamNumber,location,overallOPR,overallRank')
         .gt('overallRank', 0)
         .not('overallOPR', 'is', null)
         .ilike('location', '%,%,%')

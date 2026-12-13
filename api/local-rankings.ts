@@ -97,20 +97,37 @@ export async function collectLocalRankPages<T extends { teamNumber?: number }>(
   }
 }
 
-export type RankingRegion = RankingArea & { teamCount: number };
+export type RankingRegion = RankingArea & {
+  teamCount: number;
+  averageOpr: number;
+  averageWorldRank: number;
+  rank: number;
+};
 
-export function rankingRegions(rows: readonly Pick<RankableTeam, 'location'>[]): RankingRegion[] {
-  const grouped = new Map<string, RankingRegion>();
+export function rankingRegions(rows: readonly Pick<RankableTeam, 'location' | 'overallOPR' | 'overallRank'>[]): RankingRegion[] {
+  const grouped = new Map<string, RankingArea & { teamCount: number; oprSum: number; worldRankSum: number }>();
   for (const row of rows) {
     const area = areaFromLocation(row.location);
-    if (!area) continue;
+    const { overallOPR: opr, overallRank: rank } = row;
+    if (!area || typeof opr !== 'number' || !Number.isFinite(opr) ||
+        typeof rank !== 'number' || !Number.isFinite(rank) || rank <= 0) continue;
     const key = areaKey(area);
-    const current = grouped.get(key);
-    if (current) current.teamCount++;
-    else grouped.set(key, { ...area, teamCount: 1 });
+    const current = grouped.get(key) ?? { ...area, teamCount: 0, oprSum: 0, worldRankSum: 0 };
+    current.teamCount += 1;
+    current.oprSum += opr;
+    current.worldRankSum += rank;
+    grouped.set(key, current);
   }
-  return [...grouped.values()].sort((a, b) =>
-    a.country.localeCompare(b.country) || a.subdivision.localeCompare(b.subdivision));
+  const ordered = [...grouped.values()].map(({ subdivision, country, teamCount, oprSum, worldRankSum }) => ({
+    subdivision, country, teamCount,
+    averageOpr: oprSum / teamCount,
+    averageWorldRank: worldRankSum / teamCount,
+  })).sort((a, b) => b.averageOpr - a.averageOpr || areaKey(a).localeCompare(areaKey(b)));
+  let rank = 0;
+  return ordered.map((area, i) => {
+    if (i === 0 || area.averageOpr !== ordered[i - 1].averageOpr) rank = i + 1;
+    return { ...area, rank };
+  });
 }
 
 const usRegions: Record<string, string> = {
