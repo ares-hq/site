@@ -82,12 +82,12 @@ export class ApiClient {
   }
 
   /** Preserve transport failure separately from a valid empty FIRST roster. */
-  async fetchEventRosterPage(season: SupportedYear, eventCode: string, page?: number) {
+  async fetchEventRosterPage(season: SupportedYear, eventCode: string, page?: number, timeoutMs = 4500) {
     const params = new URLSearchParams({ eventCode });
     if (page !== undefined) params.set('page', String(page));
     const url = `https://api.ares-bot.com/functions/v1/first/${season}/teams?${params}`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4500);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(url, { headers: getHeaders(), signal: controller.signal });
       return response.ok ? await response.json() : null;

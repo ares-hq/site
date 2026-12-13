@@ -100,9 +100,9 @@ export async function getEventData(eventCode: string, season: SupportedYear): Pr
 }
 
 /** Fetch only FIRST's published roster while qualification scores are pending. */
-export async function getEventRoster(eventCode: string, season: SupportedYear): Promise<EventRegistration> {
+export async function getEventRoster(eventCode: string, season: SupportedYear, firstTimeoutMs = 4500): Promise<EventRegistration> {
   const api = new ApiClient();
-  return readEventRegistration(await api.fetchEventRosterPage(season, eventCode),
+  return readEventRegistration(await api.fetchEventRosterPage(season, eventCode, undefined, firstTimeoutMs),
     (page) => api.fetchEventRosterPage(season, eventCode, page));
 }
 

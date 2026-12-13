@@ -1,3 +1,4 @@
+import type { EventRegistration } from '@/api/event-registration-roster';
 import EventFieldOutlook from './EventFieldOutlook';
 import { getEventForecastRatings } from '@/api/event-forecast-service';
 import { EventScoreVariability } from './ScoreVariability';
@@ -11,7 +12,7 @@ import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { getAverageOPRs } from '@/api/dashboardInfo';
 import { indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } from '@/api/event-season-availability';
-import { getEventDashboardData, type EventDashboardData } from '@/api/event-service';
+import { getEventDashboardData, getEventRoster, type EventDashboardData } from '@/api/event-service';
 import { MatchInfo, SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/seasons';
 import { usePageTitleContext } from '@/app/_layout';
@@ -235,7 +236,23 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
     };
   }, [eventInfo]);
 
-  const registration = eventData?.kind === 'event' ? eventData.roster : null;
+  const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
+  const beforeResults = (phase === 'upcoming' || phase === 'scheduled now') && resultStatus !== 'posted';
+  const firstRoster = eventData?.kind === 'event' ? eventData.roster : null;
+  const [rosterRetry, setRosterRetry] = useState<{ key: string; roster: EventRegistration | null }>();
+  const rosterNeedsRetry = beforeResults && !!activeEventCode && firstRoster?.status === 'unavailable';
+  const rosterRetryCurrent = rosterRetry?.key === eventScope ? rosterRetry : undefined;
+  useEffect(() => {
+    if (!rosterNeedsRetry || !activeEventCode) return;
+    let active = true;
+    void getEventRoster(activeEventCode, seasonYear, 15_000).then(roster => {
+      if (active) setRosterRetry({ key: eventScope, roster });
+    }, () => {
+      if (active) setRosterRetry({ key: eventScope, roster: null });
+    });
+    return () => { active = false; };
+  }, [rosterNeedsRetry, activeEventCode, seasonYear, eventScope]);
+  const registration = rosterRetryCurrent?.roster ?? firstRoster;
   const oprRanks = useMemo(() => {
     // Rank the displayed values, not a fractional difference the reader
     // cannot see. Equal OPR values get the same competition rank.
@@ -297,8 +314,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       {catalogNote && <Picker.Item value="catalog-note" label={catalogNote} enabled={false} />}
     </DashboardSeasonSelect>
   ) : null;
-  const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
-  const forecastEnabled = (phase === 'upcoming' || (phase === 'scheduled now' && resultStatus === 'awaiting')) && resultStatus !== 'posted' && !!registration?.teams.length && !!activeEventCode;
+  const forecastEnabled = beforeResults && !!registration?.teams.length && !!activeEventCode;
   const [forecast, setForecast] = useState<{ key: string; ratings: Awaited<ReturnType<typeof getEventForecastRatings>> | null }>();
   useEffect(() => {
     if (!forecastEnabled || !registration || !activeEventCode) return;
@@ -412,14 +428,15 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           {resultStatus === 'awaiting' ? 'Detailed results will appear as they arrive.' : 'Scores are unavailable right now.'}
         </Text>
       )}
-      {eventData?.kind === 'event' && resultStatus !== 'posted' &&
-        <EventRegistrationRoster key={eventScope} roster={eventData.roster} season={seasonYear} action={scoutAction} />}
+      {registration && resultStatus !== 'posted' &&
+        <EventRegistrationRoster key={eventScope} roster={registration} season={seasonYear} action={scoutAction}
+          retrying={rosterNeedsRetry && !rosterRetryCurrent} />}
 
       {forecastEnabled && registration && <EventFieldOutlook roster={registration} year={seasonYear}
         ratings={forecastRatings ?? undefined} failed={forecastRatings === null} />}
 
       {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
-        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={eventData.roster} />}
+        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={registration ?? eventData.roster} />}
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 

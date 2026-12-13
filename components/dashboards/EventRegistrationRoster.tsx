@@ -11,10 +11,11 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-na
 
 const PAGE_SIZE = 30;
 
-export default function EventRegistrationRoster({ roster, season, action }: {
+export default function EventRegistrationRoster({ roster, season, action, retrying = false }: {
   roster: EventRegistration;
   season: SupportedYear;
   action?: React.ReactNode;
+  retrying?: boolean;
 }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
@@ -56,7 +57,7 @@ export default function EventRegistrationRoster({ roster, season, action }: {
             ))}
           </View>
         ) : (
-          <TableEmpty icon="users" text={status === 'empty'
+          <TableEmpty icon="users" text={retrying ? 'Checking the FIRST registration feed…' : status === 'empty'
             ? 'No registered teams have been published by FIRST for this event yet.'
             : status === 'partial' ? partialNote : 'The registration feed is unavailable right now.'} />
         )}
