@@ -17,7 +17,7 @@ export async function getLocalRankings(year: SupportedYear, requestedArea: Ranki
   const request = (async () => {
     const rows = await collectLocalRankPages<TeamInfo>(async (after) => {
       const { data, error } = await supabase.from(`season_${year}`)
-        .select('teamNumber,teamName,location,overallRank,overallOPR')
+        .select('teamNumber,teamName,location,overallRank,overallOPR,autoRank,autoOPR,teleRank,teleOPR,endgameRank,endgameOPR')
         .gt('overallRank', 0)
         .ilike('location', `%, ${areaLabel(area)}`)
         .gt('teamNumber', after)

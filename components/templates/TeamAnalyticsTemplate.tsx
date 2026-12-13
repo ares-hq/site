@@ -1,4 +1,4 @@
-import { areaKey, areaLabel, rankingArea } from '@/api/local-rankings';
+import { areaKey, areaLabel, localMetric, LOCAL_METRICS, rankingArea } from '@/api/local-rankings';
 import { getLocalRankings } from '@/api/local-rankings-service';
 import { useTheme } from '@/components/shared/theme';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
@@ -13,6 +13,7 @@ import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   StatusBar,
@@ -42,11 +43,12 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle, dataType, summary }) => {
   const t = useTheme();
   const router = useRouter();
-  const { subdivision, country, year, focusTeam } = useLocalSearchParams<{
-    subdivision?: string; country?: string; year?: string; focusTeam?: string;
+  const { subdivision, country, year, focusTeam, metric } = useLocalSearchParams<{
+    subdivision?: string; country?: string; year?: string; focusTeam?: string; metric?: string;
   }>();
   const area = React.useMemo(() => dataType === 'overall' ? rankingArea(subdivision, country) : null, [dataType, subdivision, country]);
   const areaId = area ? areaKey(area) : '';
+  const selectedMetric = localMetric(area ? metric : dataType);
   const startYear = area ? SUPPORTED_YEARS.find(value => String(value) === year) ?? DEFAULT_SEASON : DEFAULT_SEASON;
   const focusedId = typeof focusTeam === 'string' && /^[1-9]\d{0,7}$/.test(focusTeam) ? Number(focusTeam) : undefined;
   const { isDarkMode } = useDarkMode();
@@ -61,7 +63,11 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const [result, setResult] = useState<{ year: SupportedYear; areaId: string; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
   const [refreshYear, setRefreshYear] = useState<SupportedYear | null>(null);
   const current = result?.year === selectedYear && result.areaId === areaId ? result : null;
-  const teams = current?.teams ?? [];
+  const teams = React.useMemo(() => {
+    const rows = current?.teams ?? [];
+    return area ? rows.filter(row => row[selectedMetric.rank] != null) : rows;
+  }, [current, area, selectedMetric]);
+  const leadingTeam = area ? teams.find(row => row[selectedMetric.rank] === 1) : teams[0];
   const lastUpdated = current?.updated;
   const loading = !viewReady || !current;
   const refreshing = refreshYear === selectedYear;
@@ -162,9 +168,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
                 label: 'Top OPR',
                 value: loading
                   ? 'Loading…'
-                  : (teams[0]?.[
-                      dataType === 'auto' ? 'autoOPR' : dataType === 'teleop' ? 'teleOPR' : dataType === 'endgame' ? 'endgameOPR' : 'overallOPR'
-                    ] ?? null),
+                  : (leadingTeam?.[selectedMetric.opr] ?? null),
                 decimals: 1,
               },
               {
@@ -182,9 +186,26 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
           onYearChange={handleYearChange}
         />
 
+        {area && (
+          <View accessibilityLabel="Local ranking metric" role="group" style={styles.metricRow}>
+            {LOCAL_METRICS.map(option => {
+              const selected = selectedMetric.id === option.id;
+              return (
+                <Pressable key={option.id} accessibilityRole="button" aria-pressed={selected}
+                  onPress={() => router.setParams({ metric: option.id })}
+                  style={[styles.metricButton, { backgroundColor: selected ? t.c.border : 'transparent' }]}>
+                  <Text style={[t.font.small, { color: selected ? t.c.text : t.c.textMuted, fontWeight: selected ? '600' : '400' }]}>
+                    {option.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        )}
+
         <DataTable
           teams={teams}
-          data={dataType}
+          data={selectedMetric.id}
           selectedYear={selectedYear}
           loading={loading}
           areaId={areaId || undefined}
@@ -196,6 +217,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 };
 
 const styles = StyleSheet.create({
+  metricRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginBottom: 10 },
+  metricButton: { borderRadius: 8, paddingHorizontal: 10, minHeight: 34, justifyContent: 'center' },
   container: {
     flex: 1,
   },

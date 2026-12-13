@@ -55,7 +55,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   const isSmallScreen = width < 700;
 
   type Column = 'teamNumber' | 'teamName' | 'overallOPR' | 'overallRank' | 'location';
-  const [view, setView] = useTabViewState(areaId ? `team-table:local:${areaId}:${selectedYear}:${focusedTeam ?? ""}` : `team-table:${data}:${selectedYear}`, {
+  const [view, setView] = useTabViewState(areaId ? `team-table:local:${areaId}:${data}:${selectedYear}:${focusedTeam ?? ""}` : `team-table:${data}:${selectedYear}`, {
     query: '', sortAsc: true, page: focusedTeam ? -1 : 0, sortColumn: 'overallRank' as Column,
     columns: ALL_COLUMNS.map(({ value }) => value),
   }, (raw, defaults) => {
@@ -259,7 +259,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           { key: 'location', flex: 1.5, align: 'right' },
         ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
-        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : areaId ? 'No scored teams in this area for this season' : 'No teams to show'} />
+        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : areaId ? (data === 'overall' ? 'No scored teams in this area for this season' : 'No local ranks for this metric and season') : 'No teams to show'} />
       ) : (
         <View style={loading ? { opacity: 0.4 } : undefined} pointerEvents={loading ? 'none' : 'auto'}>
         {paginated.map((item, index) => (

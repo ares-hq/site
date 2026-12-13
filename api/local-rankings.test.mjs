@@ -41,3 +41,15 @@ test('continues through server-limited and short pages; errors do not return par
     return [row(1, 5)];
   }), /network/);
 });
+
+test('each scoring phase has its own rank and eligibility; unknown is not zero', () => {
+  const rows = [
+    { ...row(1, 50), autoOPR: 5, autoRank: 10, teleOPR: 31, teleRank: 3, endgameOPR: 0, endgameRank: 71 },
+    { ...row(2, 49), autoOPR: 10, autoRank: 5, teleOPR: 31, teleRank: 7, endgameOPR: null, endgameRank: 5 },
+    { ...row(3, 48), autoOPR: 20, autoRank: 0, teleOPR: -1, teleRank: 9, endgameOPR: 3, endgameRank: 18 },
+    { ...row(4, 100, 'LA, CA, USA'), autoOPR: 44, autoRank: 1, teleOPR: 44, teleRank: 1, endgameOPR: 44, endgameRank: 1 },
+  ];
+  assert.deepEqual(localRankRows(rows, area).map(x => [x.teamNumber, x.overallRank, x.autoRank, x.teleRank, x.endgameRank]), [
+    [1, 1, 2, 1, 2], [2, 2, 1, 1, undefined], [3, 3, undefined, 3, 1],
+  ]);
+});
