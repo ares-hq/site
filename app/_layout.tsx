@@ -246,7 +246,7 @@ function InnerLayout() {
           contentContainerStyle={[styles.scrollContent, { backgroundColor: theme.backgroundColor }]}
         >
           {Platform.OS === 'web' && (
-            <WebPullFeedback key={pathname} color={theme.iconFill} background={theme.sidebarBackground} border={theme.sidebarBorder} />
+            <WebPullFeedback key={pathname} color={theme.iconFill} />
           )}
           <View role="main" style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
             <View style={styles.pageInner}>

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { idlePullFeedback, installPullToRefresh } from './pullToRefresh';
 
-export default function WebPullFeedback({ color, background, border }: { color: string; background: string; border: string }) {
+export default function WebPullFeedback({ color }: { color: string }) {
   const [pull, setPull] = useState(idlePullFeedback);
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
@@ -26,16 +26,19 @@ export default function WebPullFeedback({ color, background, border }: { color: 
   }, []);
 
   const { phase, distance } = pull;
-  const visible = phase !== 'idle';
+  const active = phase !== 'idle';
   const dragging = phase === 'pull' || phase === 'ready';
-  const offset = (reduced ? 42 : distance) - 36;
+  const height = active ? (reduced ? 38 : distance) : 0;
+  const opacity = !active ? 0 : reduced ? 1 : Math.min(1, Math.max(0, (distance - 9) / 24));
+  // This stays in normal flow: the scrollable page moves down and reveals
+  // the status above its title, rather than drawing over the page.
   return (
     <div aria-hidden="true" data-testid="ares-pull-feedback" data-phase={phase}
-      style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, pointerEvents: 'none', display: 'flex',
-        justifyContent: 'center', opacity: visible ? 1 : 0, transform: `translate3d(0, ${offset}px, 0)`,
-        transition: reduced || dragging ? 'none' : 'transform 170ms ease-out, opacity 170ms ease-out' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 31, paddingInline: 10,
-        boxSizing: 'border-box', border: `1px solid ${border}`, borderRadius: 16, background, color,
+      style={{ height, flexShrink: 0, width: '100%', boxSizing: 'border-box', overflow: 'hidden',
+        display: 'flex', alignItems: 'flex-end', justifyContent: 'center', pointerEvents: 'none',
+        transition: reduced || dragging ? 'none' : 'height 170ms ease-out' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, height: 30, color,
+        opacity, transition: reduced || dragging ? 'none' : 'opacity 120ms ease-out',
         fontSize: 13, fontWeight: 600, lineHeight: '18px' }}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
           style={{ transform: reduced ? undefined : `rotate(${phase === 'ready' || phase === 'refreshing' ? 180 : distance * 3}deg)` }}>
