@@ -1,6 +1,7 @@
 import type { RankingArea } from './local-rankings';
 
-type Row = { teamNumber?: unknown; stateProv?: unknown; country?: unknown };
+type Row = { teamNumber?: unknown; nameShort?: unknown; stateProv?: unknown; country?: unknown };
+export type RegionDirectoryTeam = { number: number; name: string };
 type Page = { pageCurrent?: unknown; pageTotal?: unknown; teamCountTotal?: unknown; teams?: unknown };
 const normalized = (x: unknown) => typeof x === 'string' ? x.trim().toLowerCase() : '';
 const countryKey = (name: unknown) => {
@@ -11,9 +12,9 @@ const countryKey = (name: unknown) => {
 };
 
 /** FIRST filters by state code worldwide, not country or program membership. */
-export async function countRegionDirectory(
+export async function readRegionDirectory(
   area: RankingArea, load: (page: number) => Promise<unknown>,
-): Promise<number | null> {
+): Promise<RegionDirectoryTeam[] | null> {
   const first = await load(1) as Page;
   const pages = first?.pageTotal, total = first?.teamCountTotal;
   if (typeof pages !== 'number' || !Number.isSafeInteger(pages) || pages < 0 || pages > 8 ||
@@ -24,7 +25,7 @@ export async function countRegionDirectory(
     loaded.push(...batch as Page[]);
   }
   const seen = new Set<number>();
-  let count = 0;
+  const teams: RegionDirectoryTeam[] = [];
   for (let i = 0; i < loaded.length; i++) {
     const page = loaded[i];
     if (page?.pageCurrent !== i + 1 || page.pageTotal !== pages || page.teamCountTotal !== total || !Array.isArray(page.teams)) return null;
@@ -34,8 +35,11 @@ export async function countRegionDirectory(
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || id <= 0 || seen.has(id) ||
           normalized(row?.stateProv) !== normalized(area.subdivision)) return null;
       seen.add(id);
-      if (countryKey(row?.country) === countryKey(area.country)) count++;
+      if (countryKey(row?.country) === countryKey(area.country)) {
+        const name = typeof row?.nameShort === 'string' ? row.nameShort.trim() : '';
+        teams.push({ number: id, name: name || 'Team ' + id });
+      }
     }
   }
-  return seen.size === total ? count : null;
+  return seen.size === total ? teams.sort((a, b) => a.number - b.number) : null;
 }

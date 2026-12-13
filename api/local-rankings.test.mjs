@@ -63,7 +63,7 @@ test('the region directory groups full catalogs and accepts names or state codes
   ]);
   assert.equal(regions.length, 3);
   assert.deepEqual(filterRankingRegions(regions, 'Arizona United States'), [
-    { subdivision: 'AZ', country: 'USA', teamCount: 2, averageOpr: 10.5, averageWorldRank: 9, rank: 1 },
+    { subdivision: 'AZ', country: 'USA', teamCount: 2, averageOpr: 10.5, averageWorldRank: 9, rank: null },
   ]);
   assert.equal(regionName(filterRankingRegions(regions, 'ontario can')[0]), 'Ontario');
   assert.equal(regionName(filterRankingRegions(regions, 'quebec')[0]), 'Québec');
@@ -76,10 +76,13 @@ test('regional standings use all scored teams, keep true zeroes and assign tied 
     row(1, 20, 'A, AZ, USA', 25), row(2, 0, 'B, AZ, USA', 95),
     row(3, 10, 'A, CA, USA', 78), row(4, 8, 'A, TX, USA', 100),
     row(5, null, 'C, AZ, USA', 1), row(6, 99, 'D, AZ, USA', 0),
-    row(7, 100, 'Nowhere', 1),
+    row(7, 100, 'Nowhere', 1), row(8, 90, 'Brentwood, TN, USA', 3),
+    ...[11, 12, 13].map(id => row(id, 10, 'C, AZ, USA', 60)),
+    ...[21, 22, 23, 24].map(id => row(id, 10, 'C, CA, USA', 78)),
+    ...[31, 32, 33, 34].map(id => row(id, 8, 'C, TX, USA', 100)),
   ]);
   assert.deepEqual(regions.map(r => [r.subdivision, r.rank, r.teamCount, r.averageOpr, r.averageWorldRank]), [
-    ['AZ', 1, 2, 10, 60], ['CA', 1, 1, 10, 78], ['TX', 3, 1, 8, 100],
+    ['TN', null, 1, 90, 3], ['AZ', 1, 5, 10, 60], ['CA', 1, 5, 10, 78], ['TX', 3, 5, 8, 100],
   ]);
   assert.equal(filterRankingRegions(regions, 'Texas')[0].rank, 3);
 });

@@ -1,4 +1,6 @@
-import { getRegionDirectoryCount } from '@/api/region-directory-service';
+import RegionDirectoryList from '@/components/dashboards/RegionDirectoryList';
+import type { RegionDirectoryTeam } from '@/api/region-directory';
+import { getRegionDirectoryTeams } from '@/api/region-directory-service';
 import RegionOverview from '@/components/dashboards/RegionOverview';
 import { areaKey, areaLabel, localMetric, LOCAL_METRICS, rankingArea, type RankingArea } from '@/api/local-rankings';
 import { getLocalRankings } from '@/api/local-rankings-service';
@@ -64,7 +66,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const viewReady = !!area || worldViewReady;
   const request = useRef(0);
   const [result, setResult] = useState<{ year: SupportedYear; areaId: string; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
-  const [directory, setDirectory] = useState<{ key: string; count: number | null }>();
+  const [directory, setDirectory] = useState<{ key: string; teams: RegionDirectoryTeam[] | null }>();
   const [refreshYear, setRefreshYear] = useState<SupportedYear | null>(null);
   const current = result?.year === selectedYear && result.areaId === areaId ? result : null;
   const teams = React.useMemo(() => {
@@ -77,12 +79,18 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const refreshing = refreshYear === selectedYear;
   const error = current?.error;
   const directoryKey = selectedYear + ':' + areaId;
-  const directoryCount = directory?.key === directoryKey ? directory.count : null;
+  const directoryTeams = directory?.key === directoryKey ? directory.teams : null;
+  const directoryCount = directoryTeams?.length;
+  const directoryUnranked = React.useMemo(() => {
+    if (!directoryTeams || !current || current.error) return [];
+    const ranked = new Set(current.teams.map(team => team.teamNumber));
+    return directoryTeams.filter(team => !ranked.has(team.number));
+  }, [directoryTeams, current]);
   useEffect(() => {
     if (!area || !regionDashboard) return;
     let active = true;
-    void getRegionDirectoryCount(selectedYear, area).then(count => {
-      if (active) setDirectory({ key: directoryKey, count });
+    void getRegionDirectoryTeams(selectedYear, area).then(teams => {
+      if (active) setDirectory({ key: directoryKey, teams });
     });
     return () => { active = false; };
   }, [area, directoryKey, selectedYear, !!regionDashboard]);
@@ -199,7 +207,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
               regionDashboard ? {
                 icon: 'list',
                 label: 'FIRST directory',
-                value: directoryCount?.toLocaleString(),
+                value: directory?.key === directoryKey ? directoryCount?.toLocaleString() : 'Loading…',
               } : {
                 icon: 'clock',
                 label: 'Last Updated',
@@ -244,6 +252,9 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
           areaId={areaId || undefined}
           focusedTeam={area ? focusedId : undefined}
         />
+        {regionDashboard && directoryUnranked.length > 0 && (
+          <RegionDirectoryList key={directoryKey} teams={directoryUnranked} year={selectedYear} />
+        )}
       </ScrollView>
     </View>
   );

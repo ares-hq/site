@@ -97,11 +97,13 @@ export async function collectLocalRankPages<T extends { teamNumber?: number }>(
   }
 }
 
+export const MIN_TEAMS_FOR_REGION_RANK = 5;
+
 export type RankingRegion = RankingArea & {
   teamCount: number;
   averageOpr: number;
   averageWorldRank: number;
-  rank: number;
+  rank: number | null;
 };
 
 export function rankingRegions(rows: readonly Pick<RankableTeam, 'location' | 'overallOPR' | 'overallRank'>[]): RankingRegion[] {
@@ -123,9 +125,13 @@ export function rankingRegions(rows: readonly Pick<RankableTeam, 'location' | 'o
     averageOpr: oprSum / teamCount,
     averageWorldRank: worldRankSum / teamCount,
   })).sort((a, b) => b.averageOpr - a.averageOpr || areaKey(a).localeCompare(areaKey(b)));
-  let rank = 0;
-  return ordered.map((area, i) => {
-    if (i === 0 || area.averageOpr !== ordered[i - 1].averageOpr) rank = i + 1;
+  let rank = 0, eligible = 0;
+  let previousAverage: number | undefined;
+  return ordered.map(area => {
+    if (area.teamCount < MIN_TEAMS_FOR_REGION_RANK) return { ...area, rank: null };
+    eligible++;
+    if (previousAverage !== area.averageOpr) rank = eligible;
+    previousAverage = area.averageOpr;
     return { ...area, rank };
   });
 }
