@@ -1,3 +1,5 @@
+import RegionAdvancementPath from '@/components/dashboards/RegionAdvancementPath';
+import RegionPercentile from '@/components/dashboards/RegionPercentile';
 import RegionEvents from '@/components/dashboards/RegionEvents';
 import RegionDirectoryList from '@/components/dashboards/RegionDirectoryList';
 import type { RegionDirectoryTeam } from '@/api/region-directory';
@@ -247,6 +249,12 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
             <View style={styles.regionPanel}><RegionEvents key={directoryKey} area={regionDashboard} year={selectedYear} /></View>
           </View>
         )}
+
+        {regionDashboard && !loading && (
+          <RegionPercentile key={directoryKey} area={regionDashboard} year={selectedYear} rankedTeams={current?.teams.length ?? 0} />
+        )}
+
+        {regionDashboard && !loading && <RegionAdvancementPath area={regionDashboard} year={selectedYear} />}
 
         <DataTable
           teams={teams}

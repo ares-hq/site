@@ -2,6 +2,7 @@ import { areaKey, type RankingArea } from '@/api/local-rankings';
 import { getRegionEventSeason } from '@/api/region-events-service';
 import { selectRegionTournaments, type LocalEvent } from '@/api/region-events';
 import type { SupportedYear } from '@/api/utils/types';
+import RegionPlayoffPath from './RegionPlayoffPath';
 import { Skeleton } from '@/components/shared/Skeleton';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
@@ -31,6 +32,7 @@ export default function RegionEvents({ area, year }: { area: RankingArea; year: 
   const current = result?.key === key && result.attempt === attempt ? result : null;
   const options = current?.values?.[tab] ?? [];
   return (
+    <View style={{ rowGap: 12 }}>
     <View style={[styles.panel, { borderColor: t.c.border }]}>
       <View style={styles.heading}>
         <Text style={[t.font.bodyStrong, { color: t.c.text }]}>Local tournaments</Text>
@@ -69,6 +71,8 @@ export default function RegionEvents({ area, year }: { area: RankingArea; year: 
           )}
         </View>
       )}
+    </View>
+      {current?.values && <View style={[styles.panel, { borderColor: t.c.border }]}><RegionPlayoffPath year={year} recent={current.values.recent} /></View>}
     </View>
   );
 }
