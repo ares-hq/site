@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { installPullToRefresh } from './pullToRefresh.ts';
+import { installPullToRefresh, pullIndicatorDistance } from './pullToRefresh.ts';
 
 test('web pull refresh requires one deliberate, top-of-page touch and yields to browser ownership', () => {
-  const keys = ['window', 'document', 'Element', 'HTMLElement', 'getComputedStyle'];
+  const keys = ['window', 'document', 'Element', 'HTMLElement', 'getComputedStyle', 'navigator'];
   const prior = keys.map(key => Object.getOwnPropertyDescriptor(globalThis, key));
   class Surface extends EventTarget {
     scrollTop = 0;
@@ -32,12 +32,15 @@ test('web pull refresh requires one deliberate, top-of-page touch and yields to 
   let dialog = false;
   const document = { querySelector: () => dialog };
   const getComputedStyle = (target) => ({ overflowX: 'visible', overflowY: target.nested ? 'auto' : 'visible' });
-  for (const [index, value] of [window, document, Target, Target, getComputedStyle].entries()) {
+  const pulses = [];
+  const navigator = { vibrate: (duration) => pulses.push(duration) };
+  for (const [index, value] of [window, document, Target, Target, getComputedStyle, navigator].entries()) {
     Object.defineProperty(globalThis, keys[index], { value, configurable: true });
   }
   const phases = [];
+  const distances = [];
   let reloads = 0;
-  const detach = installPullToRefresh(surface, (p) => phases.push(p), () => reloads++);
+  const detach = installPullToRefresh(surface, ({ phase, distance }) => { phases.push(phase); distances.push(distance); }, () => reloads++);
   const touch = (x, y, identifier = 1) => ({ clientX: x, clientY: y, identifier });
   const send = (type, touches, changedTouches = [], cancelable = true) => {
     const e = new Event(type, { cancelable });
@@ -72,6 +75,8 @@ test('web pull refresh requires one deliberate, top-of-page touch and yields to 
     assert.equal(swipe(0, 210, false), false, 'browser owns the pull');
     assert.equal(swipe(0, 120), true, 'short pull gives feedback without refreshing');
     assert.ok(phases.includes('pull'));
+    assert.ok(distances.includes(21));
+    assert.deepEqual(pulses, [], 'short pulls do not vibrate');
     send('touchstart', [touch(0, 90)]);
     send('touchmove', [touch(0, 230), touch(0, 100, 2)]);
     send('touchend', [], [touch(0, 230)]);
@@ -82,7 +87,9 @@ test('web pull refresh requires one deliberate, top-of-page touch and yields to 
     send('touchend', [], [touch(0, 230)]);
     assert.equal(animation, undefined);
     assert.equal(swipe(0, 210), true);
-    assert.deepEqual(phases.slice(-3), ['ready', 'idle', 'refreshing']);
+    assert.deepEqual(phases.slice(-2), ['ready', 'refreshing']);
+    assert.deepEqual(pulses, [12], 'only the accepted release vibrates');
+    animation();
     animation();
     assert.equal(reloads, 1);
     assert.equal(swipe(0, 210), false, 'no duplicate refresh while navigation begins');
@@ -92,4 +99,12 @@ test('web pull refresh requires one deliberate, top-of-page touch and yields to 
     assert.equal(surface.style.overscrollBehaviorY, undefined);
     keys.forEach((key, i) => prior[i] ? Object.defineProperty(globalThis, key, prior[i]) : delete globalThis[key]);
   }
+});
+
+test('the pull indicator tracks the gesture with a bounded overshoot', () => {
+  assert.equal(pullIndicatorDistance(0), 0);
+  assert.ok(pullIndicatorDistance(60) > pullIndicatorDistance(30));
+  assert.equal(pullIndicatorDistance(80), 56);
+  assert.ok(pullIndicatorDistance(200) > 56);
+  assert.ok(pullIndicatorDistance(1000) <= 72);
 });

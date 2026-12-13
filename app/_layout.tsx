@@ -4,7 +4,7 @@ import HeaderBar from '@/components/header';
 import LeftSidebar from '@/components/leftSidebar';
 import { FloatingMatchWatchProvider } from '@/components/scouting/match-watch/FloatingMatchWatch';
 import { useSidebarPreference } from '@/components/left_sidebar/preferences';
-import { installPullToRefresh } from '@/components/shared/pullToRefresh';
+import WebPullFeedback from '@/components/shared/WebPullFeedback';
 import { searchSeasonForLocation } from '@/components/header/searchSeason';
 import { DarkModeProvider, useDarkMode } from '@/context/DarkModeContext';
 import { useFonts } from 'expo-font';
@@ -78,7 +78,6 @@ function InnerLayout() {
   const pathname = usePathname();
   const { year: routedYear } = useGlobalSearchParams();
   const [refreshing, setRefreshing] = useState(false);
-  const [pullPhase, setPullPhase] = useState<'idle' | 'pull' | 'ready' | 'refreshing'>('idle');
   const [scrolled, setScrolled] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { customSuffix } = usePageTitleContext();
@@ -209,15 +208,6 @@ function InnerLayout() {
   }, [drawerOpen]);
 
   const layoutReady = fontsLoaded && !isLoading && (!isDesktop || sidebarPreferenceReady);
-  useEffect(() => {
-    setPullPhase('idle');
-    if (Platform.OS !== 'web' || !layoutReady || pathname.includes('/auth') ||
-      !(navigator.maxTouchPoints > 0 || 'ontouchstart' in window)) return;
-    const scrollSurface = document.querySelector<HTMLElement>('[data-testid="ares-page-scroll"]');
-    if (!scrollSurface) return;
-    return installPullToRefresh(scrollSurface, setPullPhase);
-  }, [layoutReady, pathname]);
-
   if (!layoutReady) {
     return <View style={[styles.loadingContainer, { backgroundColor: theme.backgroundColor }]} />;
   }
@@ -255,22 +245,8 @@ function InnerLayout() {
           refreshControl={Platform.OS === 'web' ? undefined : <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={[styles.scrollContent, { backgroundColor: theme.backgroundColor }]}
         >
-          {pullPhase !== 'idle' && (
-            <View pointerEvents="none" aria-hidden={true} style={styles.pullFeedback}>
-              <Text
-                style={[
-                  styles.pullFeedbackLabel,
-                  {
-                    color: theme.iconFill,
-                    backgroundColor: theme.sidebarBackground,
-                    borderColor: theme.sidebarBorder,
-                  },
-                ]}
-              >
-                {pullPhase === 'refreshing' ? 'Refreshing…'
-                  : pullPhase === 'ready' ? 'Release to refresh' : 'Pull to refresh'}
-              </Text>
-            </View>
+          {Platform.OS === 'web' && (
+            <WebPullFeedback key={pathname} color={theme.iconFill} background={theme.sidebarBackground} border={theme.sidebarBorder} />
           )}
           <View role="main" style={[styles.pageContent, { backgroundColor: theme.pageBackground }]}>
             <View style={styles.pageInner}>
@@ -325,8 +301,6 @@ const styles = StyleSheet.create({
   pageContent: { flex: 1, padding: 15, alignItems: 'center' },
   pageInner: { flex: 1, width: '100%', maxWidth: 1320, alignSelf: 'center' },
   scrollContent: { flexGrow: 1, justifyContent: 'space-between' },
-  pullFeedback: { position: 'absolute', top: 6, left: 0, right: 0, alignItems: 'center', zIndex: 1 },
-  pullFeedbackLabel: { fontSize: 13, fontWeight: '600', borderWidth: 1, borderRadius: 14, paddingVertical: 6, paddingHorizontal: 12 },
   sidebar: { width: 209, overflow: 'hidden' },
   drawerOverlay: { flex: 1, flexDirection: 'row' },
   backdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0, 0, 0, 0.38)' },

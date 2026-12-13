@@ -2,7 +2,21 @@
  * Mobile web pull-to-refresh. Claim only a downward, one-finger gesture
  * that began at the top of the main scroll surface, never ordinary scrolling.
  */
-type Phase = 'idle' | 'pull' | 'ready' | 'refreshing';
+export type PullPhase = 'idle' | 'pull' | 'ready' | 'refreshing';
+export type PullFeedback = { phase: PullPhase; distance: number };
+
+export const idlePullFeedback: PullFeedback = { phase: 'idle', distance: 0 };
+
+// Rubber-band after the arming threshold so a long pull stays near the header.
+export function pullIndicatorDistance(pixels: number) {
+  return Math.round(pixels <= 80 ? Math.max(0, pixels) * 0.7 : 56 + 16 * (1 - Math.exp(-(pixels - 80) / 75)));
+}
+
+function vibrateOnRefresh() {
+  try {
+    if (typeof navigator.vibrate === 'function') navigator.vibrate(12);
+  } catch { /* Hardware and browser policies may decline vibration. */ }
+}
 const THRESHOLD = 80;
 const INTERACTIVE = [
   'a', 'button', 'input', 'select', 'textarea', 'summary', 'label', 'canvas', 'iframe', 'video',
@@ -16,17 +30,19 @@ export function refreshWebPage() {
 
 export function installPullToRefresh(
   surface: HTMLElement,
-  update: (phase: Phase) => void,
+  update: (feedback: PullFeedback) => void,
   reload: () => void = refreshWebPage,
 ) {
   let start: { x: number; y: number; id: number } | null = null;
-  let phase: Phase = 'idle';
+  let phase: PullPhase = 'idle';
+  let distance = 0;
   let pending = false;
   let frame = 0;
-  const set = (next: Phase) => {
-    if (phase === next) return;
+  const set = (next: PullPhase, nextDistance = 0) => {
+    if (phase === next && distance === nextDistance) return;
     phase = next;
-    update(next);
+    distance = nextDistance;
+    update({ phase, distance });
   };
   const reset = () => { start = null; if (!pending) set('idle'); };
   const isAtTop = () => surface.scrollTop <= 1 && window.scrollY <= 1 && (window.visualViewport?.scale ?? 1) <= 1.01;
@@ -59,17 +75,20 @@ export function installPullToRefresh(
     // don't compete or issue a second refresh.
     if (!e.cancelable) return reset();
     e.preventDefault();
-    set(y >= THRESHOLD ? 'ready' : y >= 16 ? 'pull' : 'idle');
+    if (y < 16) return set('idle');
+    set(y >= THRESHOLD ? 'ready' : 'pull', pullIndicatorDistance(y));
   };
   const end = (e: TouchEvent) => {
     const t = e.changedTouches[0];
     const shouldReload = start !== null && phase === 'ready' && e.touches.length === 0 &&
       t?.identifier === start.id && t.clientY - start.y >= THRESHOLD && isAtTop() && !blocked(e.target);
-    reset();
-    if (!shouldReload || pending) return;
+    if (!shouldReload || pending) return reset();
+    start = null;
     pending = true;
-    set('refreshing');
-    frame = window.requestAnimationFrame(reload);
+    set('refreshing', 56);
+    vibrateOnRefresh();
+    // Give the indicator a paint before navigating, without adding a timer.
+    frame = window.requestAnimationFrame(() => { frame = window.requestAnimationFrame(reload); });
   };
 
   const restored = (event: PageTransitionEvent) => { if (event.persisted) { pending = false; reset(); } };
