@@ -1,4 +1,4 @@
-import { areaKey, filterRankingRegions, localMetric, regionName, type LocalMetric, type RankingRegion } from '@/api/local-rankings';
+import { areaKey, filterRankingRegions, localMetric, readRegionRankFilter, routeRegion, regionName, type LocalMetric, type RankingRegion } from '@/api/local-rankings';
 import { getRankingRegions } from '@/api/local-rankings-service';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import type { SupportedYear } from '@/api/utils/types';
@@ -25,7 +25,7 @@ function countryName(country: string, short = false) {
 }
 
 function columnWidths(compact: boolean) {
-  return compact ? { rank: 52, teams: 58, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
+  return compact ? { rank: 58, teams: 58, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
 }
 
 export default function RegionsPage() {
@@ -37,10 +37,11 @@ export default function RegionsPage() {
   const [query, setQuery] = useTabViewState('region-directory-query', '', (raw, fallback) =>
     typeof raw === 'string' ? raw.slice(0, 120) : fallback);
   const [view, setView] = useTabViewState('region-rankings-view:' + year, {
-    page: 0, sort: 'averageOpr' as SortKey, asc: false,
+    rankQuery: '', page: 0, sort: 'averageOpr' as SortKey, asc: false,
   }, (raw, fallback) => {
     const saved = (raw && typeof raw === 'object' ? raw : {}) as Partial<typeof fallback>;
     return {
+      rankQuery: typeof saved.rankQuery === 'string' ? saved.rankQuery.slice(0, 18) : '',
       page: typeof saved.page === 'number' && Number.isSafeInteger(saved.page) && saved.page >= 0 ? saved.page : 0,
       sort: isSort(saved.sort) ? saved.sort : fallback.sort,
       asc: typeof saved.asc === 'boolean' ? saved.asc : fallback.asc,
@@ -48,6 +49,7 @@ export default function RegionsPage() {
   });
   const [width, setWidth] = useState(0);
   const [focused, setFocused] = useState(false);
+  const [rankFocused, setRankFocused] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ year: SupportedYear; attempt: number; rows: RankingRegion[] | null }>();
   const compact = width < 570;
@@ -69,13 +71,16 @@ export default function RegionsPage() {
     const points = regions.reduce((total, area) => total + area.averageOpr * area.teamCount, 0);
     return { regions: regions.length, teams, averageOpr: teams > 0 ? points / teams : null };
   }, [current]);
+  const rankRange = useMemo(() => readRegionRankFilter(view.rankQuery), [view.rankQuery]);
+  const rankInvalid = !!view.rankQuery.trim() && !rankRange && !rankFocused;
   const results = useMemo(() => {
     const direction = view.asc ? 1 : -1;
     const sort = view.sort;
-    return [...filterRankingRegions(current?.rows ?? [], query)].sort((a, b) =>
+    return filterRankingRegions(current?.rows ?? [], query)
+      .filter(region => !rankRange || (region.rank >= rankRange.min && region.rank <= rankRange.max)).sort((a, b) =>
       direction * (sort === 'name' ? regionName(a).localeCompare(regionName(b)) : a[sort] - b[sort])
       || a.rank - b.rank || areaKey(a).localeCompare(areaKey(b)));
-  }, [current, query, view.asc, view.sort]);
+  }, [current, query, rankRange, view.asc, view.sort]);
 
   const totalPages = Math.max(1, Math.ceil(results.length / PAGE_SIZE));
   const page = Math.min(view.page, totalPages - 1);
@@ -90,6 +95,7 @@ export default function RegionsPage() {
       onPress={() => sortBy(sort)} />
   );
   const controls = (
+    <>
     <View style={[tableStyles.filterInput, styles.search, {
       backgroundColor: t.c.field, borderColor: focused ? t.c.borderStrong : t.c.border,
     }]}>
@@ -103,6 +109,22 @@ export default function RegionsPage() {
         <Feather name="x" size={15} color={t.c.textMuted} />
       </Pressable> : null}
     </View>
+    <View style={[tableStyles.filterInput, styles.rankFilter, {
+      backgroundColor: t.c.field, borderColor: rankFocused ? t.c.borderStrong : t.c.border,
+    }]}>
+      <TextInput accessibilityLabel="Filter region ranks" placeholder="Rank or range" placeholderTextColor={t.c.textMuted}
+        style={[tableStyles.filterInputText, { color: t.c.text }]} value={view.rankQuery} maxLength={18}
+        onFocus={() => setRankFocused(true)} onBlur={() => setRankFocused(false)}
+        onChangeText={rankQuery => modify({ rankQuery, page: 0 })} />
+      {view.rankQuery ? <Pressable accessibilityRole="button" accessibilityLabel="Clear rank filter" hitSlop={6}
+        onPress={() => modify({ rankQuery: '', page: 0 })}>
+        <Feather name="x" size={13} color={t.c.textMuted} />
+      </Pressable> : null}
+    </View>
+    {rankInvalid && <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted, width: '100%' }]}>
+      Enter a rank or range, like 12 or 1–25.
+    </Text>}
+    </>
   );
 
   return (
@@ -123,8 +145,7 @@ export default function RegionsPage() {
             onPage={next => modify({ page: next })}
             label={results.length.toLocaleString() + (results.length === 1 ? ' region' : ' regions')} /> : undefined}>
           <TableHead style={compact && styles.compactRow}>
-            {compact ? <HeadCell label="Rank" width={widths.rank} align="right" />
-              : header('Rank', 'rank', widths.rank, 'Region rank')}
+            {header('Rank', 'rank', widths.rank, 'Region rank')}
             {header('Region', 'name')}
             {header('Teams', 'teamCount', widths.teams, 'Ranked teams')}
             {header(compact ? 'OPR' : 'Avg OPR', 'averageOpr', widths.opr, 'Average season OPR')}
@@ -135,7 +156,7 @@ export default function RegionsPage() {
             { flex: 0.8, align: 'right' }, { flex: 0.9, align: 'right' },
             ...(!compact ? [{ flex: 1.1, align: 'right' as const }] : []),
           ]} /> : !results.length ? (
-            <TableEmpty text={query.trim() ? 'No regions match your search' : 'No ranked regions are available this season'} />
+            <TableEmpty text={query.trim() || rankRange ? 'No regions match your filters' : 'No ranked regions are available this season'} />
           ) : visible.map((area, i) => (
             <RegionStandingRow key={areaKey(area)} area={area} year={year} metric={metric}
               last={i === visible.length - 1} compact={compact} />
@@ -161,8 +182,8 @@ function RegionStandingRow({ area, year, metric, last, compact }: {
   const name = regionName(area);
   const count = area.teamCount.toLocaleString();
   return (
-    <Link href={{ pathname: '/analytics/teams/tranks', params: {
-      subdivision: area.subdivision, country: area.country, year: String(year), metric,
+    <Link href={{ pathname: '/analytics/regions/[region]', params: {
+      region: routeRegion(area), year: String(year), metric,
     } }} asChild>
       <Pressable accessibilityRole="link" accessibilityLabel={name + ', ' + area.country + ' standings'}
         onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
@@ -189,6 +210,7 @@ function RegionStandingRow({ area, year, metric, last, compact }: {
 
 const styles = StyleSheet.create({
   search: { maxWidth: 400 },
+  rankFilter: { flexGrow: 0, flexShrink: 0, flexBasis: 116, width: 116, paddingHorizontal: 9, gap: 4 },
   compactShell: { padding: 8 },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: 12, paddingVertical: 6,
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as any) : {}) },

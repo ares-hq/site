@@ -150,7 +150,8 @@ function InnerLayout() {
     allevents: 'All Events', championships: 'Championship', regions: 'Regions',
   };
   
-  const currentPage = routeLabels[pathname?.split('/').pop() || ''] || '';
+  const isRegionDashboard = pathname?.startsWith('/analytics/regions/');
+  const currentPage = isRegionDashboard ? 'Regions' : routeLabels[pathname?.split('/').pop() || ''] || '';
 
   useEffect(() => {
     const pathSegments = pathname?.split('/').filter(Boolean) || [];
@@ -160,7 +161,9 @@ function InnerLayout() {
     const isRankingsPage = ['tranks', 'mranks', 'tauto', 'ttele', 'tendgame'].includes(lastSegment);
     
     let fullTitle = pageTitle;
-    if (isDashboard) {
+    if (isRegionDashboard) {
+      fullTitle = customSuffix || 'Regions';
+    } else if (isDashboard) {
       fullTitle = customSuffix ? `${customSuffix}` : 'Team';
     } else if (isRankingsPage && customSuffix) {
       fullTitle += ` - ${customSuffix}`;
@@ -169,7 +172,7 @@ function InnerLayout() {
     if (typeof document !== 'undefined') {
       document.title = `${fullTitle} | ARES`;
     }
-  }, [pathname, customSuffix]);
+  }, [pathname, customSuffix, isRegionDashboard]);
 
   const onRefresh = async () => {
     setRefreshing(true);

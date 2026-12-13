@@ -1,4 +1,6 @@
-import { areaKey, areaLabel, localMetric, LOCAL_METRICS, rankingArea } from '@/api/local-rankings';
+import { getRegionDirectoryCount } from '@/api/region-directory-service';
+import RegionOverview from '@/components/dashboards/RegionOverview';
+import { areaKey, areaLabel, localMetric, LOCAL_METRICS, rankingArea, type RankingArea } from '@/api/local-rankings';
 import { getLocalRankings } from '@/api/local-rankings-service';
 import { useTheme } from '@/components/shared/theme';
 import { Link, useLocalSearchParams, useRouter } from 'expo-router';
@@ -27,6 +29,7 @@ interface TeamAnalyticsTemplateProps {
   pageTitle: string;
   dataType: 'overall' | 'auto' | 'teleop' | 'endgame';
   summary?: string;
+  regionDashboard?: RankingArea;
 }
 
 const GAME_NAMES: Record<SupportedYear, string> = {
@@ -40,13 +43,13 @@ const GAME_NAMES: Record<SupportedYear, string> = {
   2026: 'BioBuzz',
 };
 
-const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle, dataType, summary }) => {
+const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle, dataType, summary, regionDashboard }) => {
   const t = useTheme();
   const router = useRouter();
   const { subdivision, country, year, focusTeam, metric } = useLocalSearchParams<{
     subdivision?: string; country?: string; year?: string; focusTeam?: string; metric?: string;
   }>();
-  const area = React.useMemo(() => dataType === 'overall' ? rankingArea(subdivision, country) : null, [dataType, subdivision, country]);
+  const area = React.useMemo(() => regionDashboard ?? (dataType === 'overall' ? rankingArea(subdivision, country) : null), [regionDashboard?.subdivision, regionDashboard?.country, dataType, subdivision, country]);
   const areaId = area ? areaKey(area) : '';
   const selectedMetric = localMetric(area ? metric : dataType);
   const startYear = area ? SUPPORTED_YEARS.find(value => String(value) === year) ?? DEFAULT_SEASON : DEFAULT_SEASON;
@@ -61,6 +64,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const viewReady = !!area || worldViewReady;
   const request = useRef(0);
   const [result, setResult] = useState<{ year: SupportedYear; areaId: string; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
+  const [directory, setDirectory] = useState<{ key: string; count: number | null }>();
   const [refreshYear, setRefreshYear] = useState<SupportedYear | null>(null);
   const current = result?.year === selectedYear && result.areaId === areaId ? result : null;
   const teams = React.useMemo(() => {
@@ -72,6 +76,16 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   const loading = !viewReady || !current;
   const refreshing = refreshYear === selectedYear;
   const error = current?.error;
+  const directoryKey = selectedYear + ':' + areaId;
+  const directoryCount = directory?.key === directoryKey ? directory.count : null;
+  useEffect(() => {
+    if (!area || !regionDashboard) return;
+    let active = true;
+    void getRegionDirectoryCount(selectedYear, area).then(count => {
+      if (active) setDirectory({ key: directoryKey, count });
+    });
+    return () => { active = false; };
+  }, [area, directoryKey, selectedYear, !!regionDashboard]);
 
   const availableYears = SUPPORTED_YEARS;
 
@@ -110,9 +124,9 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   // Update browser tab title with season and ranking type
   useEffect(() => {
     setPageTitleInfo({
-      customSuffix: `(${getSeasonName(selectedYear)})`,
+      customSuffix: regionDashboard ? `${pageTitle} (${getSeasonName(selectedYear)})` : `(${getSeasonName(selectedYear)})`,
     });
-  }, [selectedYear, setPageTitleInfo]);
+  }, [selectedYear, setPageTitleInfo, pageTitle, !!regionDashboard]);
 
 
   const worldLink = area ? (
@@ -158,20 +172,21 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
       >
         <View style={styles.header}>
           <Text style={[styles.title, { color: isDarkMode ? '#F9FAFB' : '#111827' }]}>
-            {area ? `${areaLabel(area)} rankings` : pageTitle}
+            {regionDashboard ? pageTitle : area ? `${areaLabel(area)} rankings` : pageTitle}
           </Text>
           <Text style={[styles.subtitle, { color: isDarkMode ? '#9CA3AF' : '#6B7280' }]}>
-            {getSeasonName(selectedYear)}
+            {regionDashboard ? regionDashboard.country + ' · ' : ''}{getSeasonName(selectedYear)}
           </Text>
           {(area || summary) && (
             <Text style={[styles.summary, { color: isDarkMode ? '#8A94A3' : '#8A94A3' }]}>
-              {area ? 'Scored teams based here, ranked by season OPR.' : summary}
+              {regionDashboard ? 'Ranked teams have a season OPR. The FIRST directory includes teams without scores and is not a tournament roster.'
+                : area ? 'Scored teams based here, ranked by season OPR.' : summary}
             </Text>
           )}
           {navigation}
           <MetaRow
             items={[
-              { icon: 'users', label: 'Teams Loaded', value: loading ? 'Loading…' : teams.length },
+              { icon: 'users', label: regionDashboard ? 'Ranked teams' : 'Teams Loaded', value: loading ? 'Loading…' : teams.length },
               { icon: 'calendar', label: 'Season', value: getSeasonName(selectedYear) },
               {
                 icon: 'award',
@@ -181,7 +196,11 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
                   : (leadingTeam?.[selectedMetric.opr] ?? null),
                 decimals: 1,
               },
-              {
+              regionDashboard ? {
+                icon: 'list',
+                label: 'FIRST directory',
+                value: directoryCount?.toLocaleString(),
+              } : {
                 icon: 'clock',
                 label: 'Last Updated',
                 value: lastUpdated ? lastUpdated.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }) : 'Loading…',
@@ -211,6 +230,10 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
               );
             })}
           </View>
+        )}
+
+        {regionDashboard && !loading && teams.length > 0 && (
+          <RegionOverview teams={teams} phase={selectedMetric.id} />
         )}
 
         <DataTable

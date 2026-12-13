@@ -115,3 +115,15 @@ test('counted region pages reject missing counts, short pages, duplicate IDs and
   }
   assert.deepEqual(await collectCountedRegionPages(async () => ({ rows: [], count: 0 })), []);
 });
+
+test('region rank filters accept exact, inclusive range and top N without changing region ranks', async () => {
+  const { readRegionRankFilter, areaFromRegionRoute, routeRegion } = await import('./local-rankings.ts');
+  assert.deepEqual(readRegionRankFilter('149'), { min: 149, max: 149 });
+  assert.deepEqual(readRegionRankFilter('12–24'), { min: 12, max: 24 });
+  assert.deepEqual(readRegionRankFilter('Top 20'), { min: 1, max: 20 });
+  for (const query of ['', '0', '1-', '6-2', '1-2-3', '-1', 'NaN']) assert.equal(readRegionRankFilter(query), null, query);
+  const area = { subdivision: 'Québec', country: 'Canada' };
+  assert.deepEqual(areaFromRegionRoute(routeRegion(area)), area);
+  assert.equal(areaFromRegionRoute('A%~USA'), null);
+  assert.equal(areaFromRegionRoute('missing-country'), null);
+});

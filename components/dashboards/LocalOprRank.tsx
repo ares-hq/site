@@ -1,4 +1,4 @@
-import { areaFromLocation, areaKey, areaLabel, LOCAL_METRICS } from '@/api/local-rankings';
+import { areaFromLocation, areaKey, areaLabel, LOCAL_METRICS, routeRegion } from '@/api/local-rankings';
 import { getLocalRankings } from '@/api/local-rankings-service';
 import type { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
@@ -30,7 +30,7 @@ export default function LocalOprRank({ team, year }: { team: TeamInfo; year: Sup
   const local = current?.rows?.find(row => row.teamNumber === id);
   const label = areaLabel(area);
   const href = (metric: typeof LOCAL_METRICS[number]['id']) => ({
-    pathname: '/analytics/teams/tranks' as const, params: { ...area, year: String(year), focusTeam: String(id), metric },
+    pathname: '/analytics/regions/[region]' as const, params: { region: routeRegion(area), year: String(year), focusTeam: String(id), metric },
   });
   return (
     <View style={[styles.section, { borderColor: t.c.hairline }]}>
