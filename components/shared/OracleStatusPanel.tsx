@@ -8,8 +8,7 @@ import React, { useEffect, useState } from 'react';
 import { Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 const JOB_LABEL = { idle: 'Idle', running: 'Running', waiting: 'Waiting', failed: 'Last run failed', unknown: 'Unavailable' };
-const PROGRESS_FIELDS = 'progress_phase,events_attempted,events_total,events_solved,events_skipped';
-const FIELDS = 'job,state,observed_at,next_run_at,started_at,finished_at,last_result,expected_seconds,release_tag,release_commit,installed_at';
+const FIELDS = 'job,state,observed_at,next_run_at,started_at,finished_at,last_result,expected_seconds,release_tag,release_commit,installed_at,progress_phase,events_attempted,events_total,events_solved,events_skipped';
 type Snapshot = Partial<Record<JobKey, OracleJob>>;
 
 export function OracleStatusPanel({ now }: { now: number }) {
@@ -20,7 +19,6 @@ export function OracleStatusPanel({ now }: { now: number }) {
     let current = true;
     let request: AbortController | null = null;
     let timeout: ReturnType<typeof setTimeout> | undefined;
-    let retryProgressAt = 0;
     const hidden = () => Platform.OS === 'web' && typeof document !== 'undefined' && document.hidden;
     const poll = async () => {
       if (!current || request || hidden()) return;
@@ -28,15 +26,7 @@ export function OracleStatusPanel({ now }: { now: number }) {
       request = controller;
       timeout = setTimeout(() => controller.abort(), 8000);
       try {
-        const read = (fields: string) => supabase.from('oracle_pipeline_status')
-          .select(fields).in('job', ['recent', 'full']).limit(2).abortSignal(controller.signal);
-        const includeProgress = Date.now() >= retryProgressAt;
-        let result = await read(includeProgress ? `${FIELDS},${PROGRESS_FIELDS}` : FIELDS);
-        if (includeProgress && (result.error?.code === '42703' || result.error?.code === 'PGRST204')) {
-          // The status feed can deploy before the optional counters migration.
-          retryProgressAt = Date.now() + 60_000;
-          result = await read(FIELDS);
-        }
+        const result = await supabase.from('pipeline_status').select(FIELDS).abortSignal(controller.signal);
         if (current && !result.error) setSnapshot(parseOracleJobs(result.data));
       } catch {
         // Keep the last observation; the display explicitly marks it stale.

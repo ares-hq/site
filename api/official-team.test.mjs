@@ -10,7 +10,7 @@ test('exact lookup accepts a direct team number and rejects arbitrary terms', ()
 test('FIRST response must contain the exact team and may be empty', () => {
   const fixture = { teams: [{ teamNumber: 36582, nameShort: ' Eagles Robotics La Salle ', city: 'México' }] };
   assert.deepEqual(parseOfficialTeam(fixture, 36582), { teamNumber: 36582, teamName: 'Eagles Robotics La Salle', location: 'México' });
-  assert.equal(parseOfficialTeam(fixture, 19666), null);
+  assert.equal(parseOfficialTeam(fixture, 14584), null);
   assert.throws(() => parseOfficialTeam({ error: 'unavailable' }, 36582));
 });
 

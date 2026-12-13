@@ -10,7 +10,7 @@ const fakeStorage = () => {
 test('normalizes codes and keeps each event and season separate', () => {
   const store = fakeStorage();
   const board = shortlistKey(2026, ' shq2 ');
-  const picks = [{ teamNumber: 19666, note: 'Reliable auto' }];
+  const picks = [{ teamNumber: 14584, note: 'Reliable auto' }];
   assert.equal(saveShortlist(store, board, picks), true);
   assert.deepEqual(readShortlist(store, shortlistKey(2026, 'SHQ2')), picks);
   assert.deepEqual(readShortlist(store, shortlistKey(2025, 'SHQ2')), []);
@@ -23,8 +23,8 @@ test('tolerates corrupt or inaccessible storage and bounds untrusted notes', () 
   store.setItem(board, 'invalid');
   assert.deepEqual(readShortlist(store, board), []);
   store.setItem(board, JSON.stringify([
-    { teamNumber: 19666, note: 'x'.repeat(300) }, { teamNumber: 19666 }, { teamNumber: false }, null,
+    { teamNumber: 14584, note: 'x'.repeat(300) }, { teamNumber: 14584 }, { teamNumber: false }, null,
   ]));
-  assert.deepEqual(readShortlist(store, board), [{ teamNumber: 19666, note: 'x'.repeat(SHORTLIST_NOTE_LIMIT) }]);
+  assert.deepEqual(readShortlist(store, board), [{ teamNumber: 14584, note: 'x'.repeat(SHORTLIST_NOTE_LIMIT) }]);
   assert.equal(saveShortlist({ setItem: () => { throw Error('blocked'); } }, board, []), false);
 });

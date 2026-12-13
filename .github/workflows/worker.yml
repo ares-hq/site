@@ -1,0 +1,31 @@
+name: Deploy production API worker
+
+on:
+  push:
+    branches: [main]
+    paths: ['workers/**', 'functions/**', 'api/publicSupabase.js', '.github/workflows/worker.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test workers/production-api.test.mjs scripts/service-status.test.mjs scripts/practice-schedule.test.mjs scripts/preview-feedback.test.mjs
+      - uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config workers/wrangler.jsonc
