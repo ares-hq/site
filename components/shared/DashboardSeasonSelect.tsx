@@ -23,7 +23,7 @@ export default function DashboardSeasonSelect({ label, display, value, enabled =
   // On narrower phones, give short labels room without taking it from the team name for longer game titles.
   const slimSpacing = width >= 390 ? styles.roomySlimFace : display.length <= 18 ? styles.shortSlimFace : null;
   const tint = { backgroundColor: t.c.bgSubtle, borderColor: focused ? t.c.borderStrong : 'transparent' };
-  const caret = <Caret width={compactInline ? 10 : 12} height={compactInline ? 10 : 12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} />;
+  const caret = <View style={!enabled && styles.hiddenCaret}><Caret width={compactInline ? 10 : 12} height={compactInline ? 10 : 12} fill={t.c.text} stroke={t.c.text} strokeWidth={7} /></View>;
   return (
     <View style={[styles.badge, compactInline && styles.compactBadge, slimWeb ? styles.slimBadge : tint]}>
       <View style={[styles.wrap, slimWeb && styles.compactHitTarget]}>
@@ -58,6 +58,7 @@ const styles = StyleSheet.create({
   fitFace: { maxWidth: '100%' },
   fitLabel: { flexShrink: 1, minWidth: 0 },
   caret: { flexShrink: 0 },
+  hiddenCaret: { opacity: 0 },
   compactBadge: { paddingHorizontal: 0, flexShrink: 0, alignSelf: 'flex-start' },
   slimBadge: { borderWidth: 0 },
   compactHitTarget: { minHeight: 44, justifyContent: 'center' },

@@ -28,7 +28,7 @@ import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import { Link, router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
   2019: 'Skystone',
@@ -47,10 +47,10 @@ type SeasonAverage = Awaited<ReturnType<typeof getAverageOPRs>>;
 type RankRow = {
   teamNumber: number;
   teamName: string;
-  opr: number;
-  auto: number;
-  tele: number;
-  endgame: number;
+  opr: number | null;
+  auto: number | null;
+  tele: number | null;
+  endgame: number | null;
   played: number;
   wins: number;
   losses: number;
@@ -65,10 +65,10 @@ function alliancesOf(m: MatchInfo) {
 
 export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonYear?: SupportedYear }) => {
   const t = useTheme();
-  const { width: winW } = useWindowDimensions();
-  const compactRank = winW <= 520;
-  const wideCols = winW > 760; // room for per-phase OPR columns
-  const showAvg = winW > 560;
+  const [contentWidth, setContentWidth] = useState(0);
+  const compactRank = contentWidth <= 520;
+  const wideCols = contentWidth > 760;
+  const showAvg = contentWidth > 560;
   const params = useLocalSearchParams();
   const { setPageTitleInfo } = usePageTitleContext();
   const eventCode = Array.isArray(params.eventCode) ? params.eventCode[0] : params.eventCode;
@@ -107,6 +107,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const seasonAvg = average?.year === seasonYear ? average.value : null;
   const [sortKey, setSortKey] = useTabViewState<SortKey>(`event-rankings:${seasonYear + ':' + eventCode}`, 'opr',
     (value) => value === 'avg' || value === 'wins' || value === 'auto' || value === 'tele' || value === 'endgame' ? value : 'opr');
+  const phaseSort = sortKey === 'auto' || sortKey === 'tele' || sortKey === 'endgame';
+  // Preserve the reader's preference, but don't quietly sort by a hidden
+  // column while the sidebar or browser zoom makes this panel narrower.
+  const shownSort = (phaseSort && !wideCols) || (sortKey === 'avg' && !showAvg) ? 'opr' : sortKey;
   const [watchOpen, setWatchOpen] = useState(false);
   useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
 
@@ -178,26 +182,32 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       const vals = Array.from(map.values()).filter((v) => Number.isFinite(v));
       return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(2) : 0;
     };
+    // A posted score still can't support a team estimate without both
+    // alliance pairings. Keep those matches in the record, not the OPR fit.
+    const oprQual = qual.filter((match) => {
+      const ids = alliancesOf(match).flatMap((alliance) => [alliance.team_1?.teamNumber, alliance.team_2?.teamNumber]);
+      return ids.every((id) => typeof id === 'number' && Number.isSafeInteger(id) && id > 0)
+        && new Set(ids).size === 4;
+    });
     const phaseMatches = (phase: 'auto' | 'tele' | 'endgame') =>
-      qual.map((m) => ({
+      oprQual.map((m) => ({
         ...m,
         redAlliance: { ...m.redAlliance, totalPoints: ((m.redAlliance as any)[phase] ?? 0) + (m.blueAlliance.penalty ?? 0) },
         blueAlliance: { ...m.blueAlliance, totalPoints: ((m.blueAlliance as any)[phase] ?? 0) + (m.redAlliance.penalty ?? 0) },
       })) as MatchInfo[];
 
-    const oprMap = calculateAllOPRs(qual);
-    const empty = new Map<number, number>();
-    const oprAuto = qual.length ? calculateAllOPRs(phaseMatches('auto')) : empty;
-    const oprTele = qual.length ? calculateAllOPRs(phaseMatches('tele')) : empty;
-    const oprEnd = qual.length ? calculateAllOPRs(phaseMatches('endgame')) : empty;
+    const oprMap = calculateAllOPRs(oprQual);
+    const oprAuto = calculateAllOPRs(phaseMatches('auto'));
+    const oprTele = calculateAllOPRs(phaseMatches('tele'));
+    const oprEnd = calculateAllOPRs(phaseMatches('endgame'));
 
     const rows: RankRow[] = Array.from(tally.entries()).map(([teamNumber, v]) => ({
       teamNumber,
       teamName: v.name,
-      opr: oprMap.get(teamNumber) ?? 0,
-      auto: oprAuto.get(teamNumber) ?? 0,
-      tele: oprTele.get(teamNumber) ?? 0,
-      endgame: oprEnd.get(teamNumber) ?? 0,
+      opr: oprMap.get(teamNumber) ?? null,
+      auto: oprAuto.get(teamNumber) ?? null,
+      tele: oprTele.get(teamNumber) ?? null,
+      endgame: oprEnd.get(teamNumber) ?? null,
       played: v.played,
       wins: v.wins,
       losses: v.played - v.wins,
@@ -223,13 +233,31 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   }, [eventInfo]);
 
   const registration = eventData?.kind === 'event' ? eventData.roster : null;
+  const oprRanks = useMemo(() => {
+    // Rank the displayed values, not a fractional difference the reader
+    // cannot see. Equal OPR values get the same competition rank.
+    const ranked = metrics.rows.flatMap((row) => row.opr == null ? [] : [
+      { teamNumber: row.teamNumber, score: Number(row.opr.toFixed(1)) },
+    ])
+      .sort((a, b) => b.score - a.score || a.teamNumber - b.teamNumber);
+    const byTeam = new Map<number, number>();
+    let rank = 0;
+    ranked.forEach((row, i) => {
+      if (i === 0 || row.score !== ranked[i - 1].score) rank = i + 1;
+      byTeam.set(row.teamNumber, rank);
+    });
+    return byTeam;
+  }, [metrics.rows]);
+
   const sortedRows = useMemo(() => {
     const rows = [...metrics.rows];
-    rows.sort((a, b) => (sortKey === 'wins' ? b.wins - a.wins || b.opr - a.opr : b[sortKey] - a[sortKey]));
+    const compared = (a: number | null, b: number | null) =>
+      a == null ? (b == null ? 0 : 1) : b == null ? -1 : b - a;
+    rows.sort((a, b) => compared(a[shownSort], b[shownSort]) || compared(a.opr, b.opr) || a.teamNumber - b.teamNumber);
     return withUnrankedRegistrations(rows, registration?.teams ?? [], (row) => row.teamNumber, (team) => ({
-      teamNumber: team.number, teamName: team.name, played: 0, opr: 0, auto: 0, tele: 0, endgame: 0, wins: 0, losses: 0, avg: 0,
+      teamNumber: team.number, teamName: team.name, played: 0, opr: null, auto: null, tele: null, endgame: null, wins: 0, losses: 0, avg: 0,
     }));
-  }, [metrics.rows, registration, sortKey]);
+  }, [metrics.rows, registration, shownSort]);
   const onlyRegistered = sortedRows.length - metrics.rows.length;
 
   const indexed = catalog && seasonEventCode ? indexedEventSeasons(catalog, seasonEventCode, AVAILABLE_SEASONS) : null;
@@ -324,7 +352,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
 
 
   return (
-    <View style={{ flex: 1 }}>
+    <View key="event-content" style={{ flex: 1 }} onLayout={(event) => {
+      const width = Math.round(event.nativeEvent.layout.width);
+      setContentWidth(width);
+    }}>
       {watchModal}
       <PageHeader
         title={eventInfo.name || eventCode}
@@ -396,46 +427,47 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           }
         >
           <TableHead>
-            {!compactRank && <HeadCell label="#" width={40} align="right" />}
+            {!compactRank && <HeadCell label="OPR rank" width={64} align="right" />}
             <HeadCell label="Team" flex={1.7} />
-            <HeadCell label="OPR" width={compactRank ? 54 : 58} align="right" sortable active={sortKey === 'opr'} onPress={() => setSortKey('opr')} />
+            <HeadCell label="OPR" width={compactRank ? 54 : 58} align="right" sortable active={shownSort === 'opr'} onPress={() => setSortKey('opr')} />
             {!compactRank && (wideCols ? (
               <>
-                <HeadCell label="Auto" width={54} align="right" sortable active={sortKey === 'auto'} onPress={() => setSortKey('auto')} />
-                <HeadCell label="Tele" width={54} align="right" sortable active={sortKey === 'tele'} onPress={() => setSortKey('tele')} />
-                <HeadCell label="End" width={54} align="right" sortable active={sortKey === 'endgame'} onPress={() => setSortKey('endgame')} />
+                <HeadCell label="Auto" width={54} align="right" sortable active={shownSort === 'auto'} onPress={() => setSortKey('auto')} />
+                <HeadCell label="Tele" width={54} align="right" sortable active={shownSort === 'tele'} onPress={() => setSortKey('tele')} />
+                <HeadCell label="End" width={54} align="right" sortable active={shownSort === 'endgame'} onPress={() => setSortKey('endgame')} />
               </>
             ) : (
               <HeadCell label="A / T / E" width={110} align="right" />
             ))}
-            <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={sortKey === 'wins'} onPress={() => setSortKey('wins')} />
+            <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={shownSort === 'wins'} onPress={() => setSortKey('wins')} />
             {showAvg && (
-              <HeadCell label="Avg" width={52} align="right" sortable active={sortKey === 'avg'} onPress={() => setSortKey('avg')} />
+              <HeadCell label="Avg" width={52} align="right" sortable active={shownSort === 'avg'} onPress={() => setSortKey('avg')} />
             )}
           </TableHead>
 
           {sortedRows.length === 0 ? (
-            <TableEmpty icon="inbox" text="Rankings will appear after qualification scores are posted."  />
+            <TableEmpty icon="inbox" text="Team performance appears after qualification scores are posted."  />
           ) : (
-            sortedRows.map((r, i) => (
-              <TableRow
+            sortedRows.map((r, i) => {
+              const oprRank = oprRanks.get(r.teamNumber);
+              return <TableRow
                 key={r.teamNumber}
                 first={i === 0}
                 last={i === sortedRows.length - 1}
                 onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
               >
-                {!compactRank && <Cell width={40} align="right" numeric tone="faint">{r.played ? i + 1 : '—'}</Cell>}
+                {!compactRank && <Cell width={64} align="right" numeric tone="muted">{oprRank ?? '—'}</Cell>}
                 <CellView flex={1.7}>
                   {compactRank ? (
                     <View style={styles.compactRankTeam}>
                       <View style={styles.compactRankHeading}>
-                        <Text style={[t.font.caption, { color: t.c.textMuted }]}>{r.played ? (i + 1) + '.' : '—'}</Text>
                         <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
+                        {oprRank != null && <Text style={[t.font.caption, { color: t.c.textMuted }]}>OPR #{oprRank}</Text>}
                       </View>
                       <Text style={[styles.rankTeamName, { color: t.c.text }]} numberOfLines={2}>{r.teamName}</Text>
                       <View style={styles.compactPhaseRow}>
                         {([['Auto', r.auto], ['Tele', r.tele], ['End', r.endgame]] as const).map(([phaseLabel, value]) => (
-                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {r.played ? value.toFixed(0) : '—'}</Text>
+                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {value?.toFixed(0) ?? '—'}</Text>
                         ))}
                       </View>
                     </View>
@@ -446,22 +478,22 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                     </>
                   )}
                 </CellView>
-                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.played ? r.opr.toFixed(1) : '—'}</Cell>
+                <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.opr?.toFixed(1) ?? '—'}</Cell>
                 {!compactRank && (wideCols ? (
                   <>
-                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.auto.toFixed(1) : '—'}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.tele.toFixed(1) : '—'}</Cell>
-                    <Cell width={54} align="right" numeric tone="muted">{r.played ? r.endgame.toFixed(1) : '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.auto?.toFixed(1) ?? '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.tele?.toFixed(1) ?? '—'}</Cell>
+                    <Cell width={54} align="right" numeric tone="muted">{r.endgame?.toFixed(1) ?? '—'}</Cell>
                   </>
                 ) : (
                   <Cell width={110} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
-                    {r.played ? [r.auto, r.tele, r.endgame].map(n => n.toFixed(0)).join(' / ') : '—'}
+                    {r.opr == null ? '—' : [r.auto, r.tele, r.endgame].map(n => n?.toFixed(0) ?? '—').join(' / ')}
                   </Cell>
                 ))}
                 <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.played ? r.wins + '-' + r.losses : '—'}</Cell>
                 {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.played ? r.avg.toFixed(1) : '—'}</Cell>}
-              </TableRow>
-            ))
+              </TableRow>;
+            })
           )}
         </TableShell>
       </CollapsibleSection>}
@@ -611,7 +643,7 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
   compactRanks: { padding: 8 },
   compactRankTeam: { flex: 1, minWidth: 0, paddingVertical: 7, gap: 2 },
-  compactRankHeading: { flexDirection: 'row', alignItems: 'baseline', gap: 5 },
+  compactRankHeading: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 5 },
   compactPhaseRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
   compactPhase: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },

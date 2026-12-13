@@ -1,6 +1,7 @@
 import { getAllTeams } from '@/api/dashboardInfo';
 import {
   AlliancePerformance,
+  allianceOutcome,
   getSeasonMatchLeaders,
   getSeasonMatchStats,
   getTeamSeasonPerformances,
@@ -29,7 +30,7 @@ import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 
 const GAME_NAMES: Record<SupportedYear, string> = {
@@ -45,6 +46,7 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 
 const PER_PAGE = 50;
 const PHONE_RANK_WIDTH = 38;
+const PHONE_RESULT_WIDTH = 49;
 const PHONE_SCORE_WIDTH = 58;
 const PHONE_DATE_WIDTH = 58;
 
@@ -89,6 +91,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
   const { year, typeFilter, page, query, sortKey, sortAsc } = view;
   const changeView = (patch: Partial<typeof view>) => setView((previous) => ({ ...previous, ...patch }));
   const [typeMenuOpen, setTypeMenuOpen] = useState(false);
+  const typeFilterTrigger = useRef<View>(null);
   const [leaderResult, setLeaderResult] = useState<{ scope: string; key: string; rows: AlliancePerformance[] } | null>(null);
   const [statsResult, setStatsResult] = useState<{ scope: string; value: SeasonMatchStats } | null>(null);
 
@@ -239,6 +242,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         <Feather name="search" size={13} color={focused ? t.c.accent : t.c.textMuted} />
         <TextInput
           style={[tableStyles.filterInputText, { color: t.c.text }]}
+          accessibilityLabel="Search match rankings by team"
           placeholder="Search teams…"
           placeholderTextColor={t.c.textMuted}
           value={query}
@@ -247,7 +251,8 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           onBlur={() => setFocused(false)}
         />
         {query.length > 0 && (
-          <Pressable onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear match ranking search"
+            onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
             <Feather name="x" size={12} color={t.c.textMuted} />
           </Pressable>
         )}
@@ -255,6 +260,10 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
 
       <View style={{ position: 'relative', zIndex: 50 }}>
         <Pressable
+          ref={typeFilterTrigger}
+          accessibilityRole="button"
+          accessibilityLabel={`Match type: ${TYPE_OPTIONS.find((o) => o.value === typeFilter)?.label ?? 'All types'}`}
+          aria-expanded={typeMenuOpen}
           onPress={() => setTypeMenuOpen((v) => !v)}
           style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}
         >
@@ -265,13 +274,18 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           <Feather name="chevron-down" size={13} color={t.c.textMuted} />
         </Pressable>
         {typeMenuOpen && (
-          <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+          <View role="group" accessibilityLabel="Match types"
+            style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
             {TYPE_OPTIONS.map((o) => (
               <Pressable
                 key={o.value}
+                accessibilityRole="button"
+                accessibilityLabel={o.label}
+                aria-pressed={typeFilter === o.value}
                 onPress={() => {
                   changeView({ typeFilter: o.value, page: 0 });
                   setTypeMenuOpen(false);
+                  if (Platform.OS === 'web') requestAnimationFrame(() => typeFilterTrigger.current?.focus());
                 }}
                 style={styles.menuItem}
               >
@@ -330,7 +344,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
         }
       >
         <TableHead style={narrowPhone ? styles.narrowInset : undefined}>
-          <HeadCell label={searching ? 'W/L' : '#'} flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} />
+          <HeadCell label={searching ? 'Result' : '#'} flex={0.5} width={phone ? (searching ? PHONE_RESULT_WIDTH : PHONE_RANK_WIDTH) : undefined} />
           <HeadCell
             label="Score"
             flex={0.8}
@@ -343,13 +357,13 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           {phone ? (
             <>
               <HeadCell label="Alliance" />
-              <HeadCell label="Date" width={PHONE_DATE_WIDTH} align="right" sortable active={sortKey === 'date'}
+              <HeadCell label="Date" width={PHONE_DATE_WIDTH} align="right" sortable alignSortLabel active={sortKey === 'date'}
                 dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
             </>
           ) : <>
             <HeadCell label="Alliance" flex={2.6} />
             <HeadCell label="Type" flex={1} align="right" />
-            <HeadCell label="Date" flex={1.15} align="right" sortable active={sortKey === 'date'}
+            <HeadCell label="Date" flex={1.15} align="right" sortable alignSortLabel active={sortKey === 'date'}
               dir={sortAsc ? 'asc' : 'desc'} onPress={() => sortBy('date')} />
           </>}
         </TableHead>
@@ -376,6 +390,7 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
           <View style={busy ? { opacity: 0.4 } : undefined} pointerEvents={busy ? 'none' : 'auto'}>
           {pageRows.map((p, i) => {
             const rank = page * PER_PAGE + i;
+            const outcome = allianceOutcome(p);
             const t1 = p.team1;
             const t2 = p.team2;
             const typeLabel = p.matchType === 'QUALIFICATION' ? 'Qual' : p.matchType === 'PLAYOFF' ? 'Play' : 'Prac';
@@ -392,8 +407,10 @@ export default function MatchAnalyticsTemplate({ pageTitle, filter, blurb }: Pro
                 style={narrowPhone ? styles.narrowInset : undefined}
                 onPress={p.eventCode ? () => openEvent(p.eventCode, p.matchCode) : undefined}
               >
-                <Cell flex={0.5} width={phone ? PHONE_RANK_WIDTH : undefined} numeric tone="faint" style={phone ? styles.phoneRank : undefined}>
-                  {searching ? (p.win ? 'W' : 'L') : rank + 1}
+                <Cell flex={0.5} width={phone ? (searching ? PHONE_RESULT_WIDTH : PHONE_RANK_WIDTH) : undefined}
+                  numeric tone="faint" style={phone ? styles.phoneRank : undefined}
+                  accessibilityLabel={searching ? outcome.label : undefined}>
+                  {searching ? outcome.badge : rank + 1}
                 </Cell>
                 <Cell flex={0.8} width={phone ? PHONE_SCORE_WIDTH : undefined} numeric style={{ fontWeight: '700', fontSize: 14 }}>{p.score}</Cell>
                 {phone ? (

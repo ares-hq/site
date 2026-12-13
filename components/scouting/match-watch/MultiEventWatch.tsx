@@ -2,7 +2,7 @@ import { useTheme } from '@/components/shared/theme';
 import { Card } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Linking, Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { addEventStream, createStreamAudio, isDirectVideoId, MAX_EVENT_STREAMS, replaceEventStream, type StreamChoice } from './multiEventWatchModel';
 import { loadMultiEventYouTube, type MultiPlayer } from './multiEventYouTube';
 
@@ -21,7 +21,7 @@ export default function MultiEventWatch({ candidates, year, initialChoice, unava
   onRetry(): void;
 }) {
   const t = useTheme();
-  const { width } = useWindowDimensions();
+  const [gridWidth, setGridWidth] = useState(0);
   const [choices, setChoices] = useState<StreamChoice[]>(() => initialChoice ? addEventStream([], initialChoice) : []);
   const addedInitial = useRef(Boolean(initialChoice));
   const chooser = useRef<View>(null);
@@ -35,6 +35,8 @@ export default function MultiEventWatch({ candidates, year, initialChoice, unava
     setChoices((current) => addEventStream(current, initialChoice));
   }, [initialChoice]);
   const full = choices.length >= MAX_EVENT_STREAMS;
+  const twoColumns = gridWidth >= 680 && choices.length > 1;
+  const tileWidth = twoColumns ? Math.floor((gridWidth - GRID_GAP) / 2) : undefined;
   const choosing = editing !== null || choices.length === 0;
   const replacing = editing?.kind === 'replace' ? choices.find((item) => item.code === editing.code) : undefined;
   const suggestions = useMemo(() => {
@@ -70,7 +72,7 @@ export default function MultiEventWatch({ candidates, year, initialChoice, unava
   }, [audio]);
 
   return (
-    <View style={styles.workspace}>
+    <View style={styles.workspace} onLayout={({ nativeEvent }) => setGridWidth(Math.floor(nativeEvent.layout.width))}>
       <View ref={chooser}>
         <Card style={styles.chooser}>
         <View style={styles.bar}>
@@ -92,7 +94,7 @@ export default function MultiEventWatch({ candidates, year, initialChoice, unava
           </Text>
         )}
         {choices.length === 0 && !unavailableEvent && (
-          <Text style={[t.font.small, { color: t.c.textMuted }]}>Choose up to four broadcasts. Each starts muted only after you press Play.</Text>
+          <Text style={[t.font.small, { color: t.c.textMuted }]}>Choose up to four broadcasts, then select Watch muted on each stream you want to start.</Text>
         )}
         {choosing && !loading && !failed && (
           <>
@@ -125,9 +127,9 @@ export default function MultiEventWatch({ candidates, year, initialChoice, unava
         </Card>
       </View>
       {choices.length > 0 && (
-        <View style={[styles.grid, width >= 950 && styles.wideGrid]}>
+        <View style={[styles.grid, twoColumns && styles.wideGrid]}>
           {choices.map((choice) => (
-            <View key={choice.code} style={[styles.tileColumn, width >= 950 && styles.wideTile]}>
+            <View key={choice.code} style={[styles.tileColumn, choices.length === 1 && styles.singleTile, tileWidth !== undefined && { width: tileWidth }]}>
               <StreamTile choice={choice} audio={audio} audible={audible === choice.code}
                 onAudio={() => setAudible(audio.select(choice.code))}
                 onInactive={() => setAudible((current) => current === choice.code ? null : current)}
@@ -204,6 +206,9 @@ function StreamTile({ choice, audio, audible, onAudio, onInactive, onReplace, on
           unregister = audio.register(code, ready);
           current.current = ready;
           setStatus('ready');
+          // This effect only exists after an explicit Watch muted click. Register
+          // mutes the player first; do not start if the tab went into the background.
+          if (document.visibilityState === 'visible') ready.playVideo();
         },
         onStateChange: ({ data }) => {
           if (disposed || broken || !current.current) return;
@@ -238,11 +243,11 @@ function StreamTile({ choice, audio, audible, onAudio, onInactive, onReplace, on
       {load > 0 && status !== 'error' && <div ref={host} style={playerStyle} />}
       {status === 'loading' && <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Loading YouTube player…</Text>}
       {status === 'error' && <Text accessibilityRole="alert" style={[t.font.small, { color: t.c.textMuted }]}>This broadcast couldn’t play here. Watch it on YouTube or retry.</Text>}
-      {status === 'blocked' && <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Playback was blocked by the browser. Press Play again or open YouTube.</Text>}
+      {status === 'blocked' && <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Playback was blocked by the browser. Press Play or open YouTube.</Text>}
       <View style={styles.controls}>
         {(status === 'idle' || status === 'error') && <TileButton
-          label={status === 'error' ? 'Retry player' : 'Load player'}
-          accessibilityLabel={`Load player for ${name}`}
+          label={status === 'error' ? 'Retry player' : 'Watch muted'}
+          accessibilityLabel={status === 'error' ? `Retry player for ${name}` : `Watch ${name} muted`}
           onPress={() => { setStatus('loading'); setLoad((previous) => previous + 1); }} />}
         {controllable && (
           <>
@@ -280,16 +285,17 @@ function TileButton({ label, accessibilityLabel, selected, onPress }: {
 }
 
 const playerStyle: React.CSSProperties = { position: 'relative', width: '100%', minHeight: 200, aspectRatio: '16 / 9' };
+const GRID_GAP = 10;
 const styles = StyleSheet.create({
   workspace: { gap: 12 },
   chooser: { gap: 8 },
   bar: { flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'space-between' },
   input: { minHeight: 44, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10 },
   suggestion: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6 },
-  grid: { gap: 10 },
+  grid: { gap: GRID_GAP },
   wideGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   tileColumn: { minWidth: 0, width: '100%' },
-  wideTile: { width: '49%' },
+  singleTile: { maxWidth: 680 },
   tile: { gap: 8, flex: 1 },
   name: { flex: 1, minWidth: 0, gap: 2 },
   controls: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },

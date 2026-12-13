@@ -3,15 +3,15 @@ import { Feather } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
 import { ErrorState } from '@/components/shared/ErrorState';
 import { TableSkeleton } from '@/components/shared/Skeleton';
-import { MetaRow } from '@/components/shared/MetaRow';
+import { MetaRow, type MetaItemDef } from '@/components/shared/MetaRow';
 import { webTransition } from '@/components/shared/motion';
-import { Cell, CellView, HeadCell, TableEmpty, TableHead, TablePager, TableRow, TableShell, tableStyles } from '@/components/shared/Table';
+import { Cell, CellView, HeadCell, TableEmpty, TableHead, TablePager, TableShell, tableStyles } from '@/components/shared/Table';
 import { useTabViewState } from '@/components/shared/useTabViewState';
 import { restoreEventView } from './event-view-state';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
-import { useRouter } from 'expo-router';
+import { Link } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Platform,
@@ -118,13 +118,36 @@ function EventFilterPicker({ label, placeholder, value, options, enabled, compac
     );
 }
 
+function EventListMetrics({ items }: { items: MetaItemDef[] }) {
+    const t = useTheme();
+    // Stable columns keep the first metric on the same edge as the page
+    // heading, even when longer labels or loading messages wrap.
+    return (
+        <View style={styles.eventMetrics}>
+            {items.map(({ icon, label, value }) => (
+                <View key={label} style={styles.eventMetric}>
+                    <View aria-hidden importantForAccessibility="no" style={styles.eventMetricIcon}>
+                        <Feather name={icon} size={16} color={t.c.accent} />
+                    </View>
+                    <View style={styles.eventMetricText}>
+                        <Text style={[styles.eventMetricLabel, { color: t.c.textMuted }]}>{label}</Text>
+                        <Text style={[styles.eventMetricValue, { color: t.c.text }]}>
+                            {typeof value === 'number' ? value.toLocaleString() : value ?? '—'}
+                        </Text>
+                    </View>
+                </View>
+            ))}
+        </View>
+    );
+}
+
 const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFilters?: boolean }> = ({ pageTitle, summary, locationFilters = false }) => {
     const { isDarkMode } = useDarkMode();
     const t = useTheme();
     const { setPageTitleInfo } = usePageTitleContext();
-    const router = useRouter();
     const { width } = useWindowDimensions();
     const compact = width <= 520;
+    const EventMetrics = width < 768 ? EventListMetrics : MetaRow;
 
     // State
     const [view, setView, viewReady] = useTabViewState(`event-list:${pageTitle}`, initialEventView,
@@ -278,7 +301,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                     {!!summary && (
                         <Text style={{ fontSize: 13, lineHeight: 19, marginTop: 6, maxWidth: 620, color: '#8A94A3' }}>{summary}</Text>
                     )}
-                    <MetaRow
+                    <EventMetrics
                         items={[
                             { icon: 'calendar', label: 'Events shown', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.length },
                             { icon: 'radio', label: 'Ongoing', value: showLoading ? 'Loading…' : error ? '—' : filteredEvents.filter((e) => e.status === 'ongoing').length },
@@ -324,10 +347,10 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                                         tableStyles.filterInput,
                                         compact && styles.compactSearch,
                                         webTransition('border-color'),
-                                        { backgroundColor: t.c.field, borderColor: searchFocused ? t.c.accent : t.c.border },
+                                        { backgroundColor: t.c.field, borderColor: searchFocused ? t.c.borderStrong : t.c.border },
                                     ]}
                                 >
-                                    <Feather name="search" size={13} color={searchFocused ? t.c.accent : t.c.textMuted} />
+                                    <Feather name="search" size={13} color={t.c.textMuted} />
                                     <TextInput
                                         style={[tableStyles.filterInputText, { color: t.c.text }]}
                                         placeholder="Search name, code, location…"
@@ -452,27 +475,35 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                             {paginatedEvents.map((event, idx) => {
                                 const status = event.status;
                                 return (
-                                    <TableRow
+                                    <Link
                                         key={event.eventCode || idx}
-                                        first={idx === 0}
-                                        last={idx === paginatedEvents.length - 1}
-                                        onPress={() => router.push(`/analytics/events/${event.eventCode}?year=${selectedYear}` as any)}
+                                        href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: event.eventCode, year: String(selectedYear) } }}
+                                        asChild
                                     >
-                                        <CellView flex={2.6} style={{ minWidth: 0 }}>
-                                            <View style={[styles.eventCell, compact && styles.compactEventCell]}>
-                                                <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
-                                                <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>{compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}</Text>
-                                            </View>
-                                        </CellView>
-                                        <CellView flex={1} width={compact ? 81 : undefined}>
-                                            <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
-                                                {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
-                                                <Text style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
-                                            </View>
-                                        </CellView>
-                                        {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
-                                        <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
-                                    </TableRow>
+                                        <Pressable accessibilityRole="link"
+                                            accessibilityLabel={[event.name, event.eventCode, status, shortDate(event), event.location].filter(Boolean).join(', ')}
+                                            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
+                                                styles.eventLinkRow,
+                                                webTransition('background-color'),
+                                                { backgroundColor: hovered ? t.c.border : 'transparent' },
+                                                idx !== paginatedEvents.length - 1 && { borderBottomWidth: 1, borderBottomColor: t.c.border },
+                                            ]}>
+                                            <CellView flex={2.6} style={{ minWidth: 0 }}>
+                                                <View style={[styles.eventCell, compact && styles.compactEventCell]}>
+                                                    <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
+                                                    <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>{compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}</Text>
+                                                </View>
+                                            </CellView>
+                                            <CellView flex={1} width={compact ? 81 : undefined}>
+                                                <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
+                                                    {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
+                                                    <Text style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
+                                                </View>
+                                            </CellView>
+                                            {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
+                                            <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+                                        </Pressable>
+                                    </Link>
                                 );
                             })}
                             </View>
@@ -485,6 +516,13 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
 };
 
 const styles = StyleSheet.create({
+    eventMetrics: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 9, marginTop: 12, marginBottom: 2 },
+    eventMetric: { width: '33.33%', minWidth: 0, flexDirection: 'row', alignItems: 'center', columnGap: 6, paddingRight: 6 },
+    eventMetricIcon: { flexShrink: 0 },
+    eventMetricText: { flex: 1, minWidth: 0 },
+    eventMetricLabel: { fontSize: 11, marginBottom: 1 },
+    eventMetricValue: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
+    eventLinkRow: { flexDirection: 'row', alignItems: 'center', minHeight: 46, paddingHorizontal: 12 },
     dateShortcuts: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginBottom: 8 },
     dateShortcut: { minHeight: 36, paddingHorizontal: 10, justifyContent: 'center', borderRadius: 8, borderWidth: 1 },
     container: { flex: 1 },

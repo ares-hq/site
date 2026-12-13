@@ -86,8 +86,8 @@ function Sparkline({rows,metric,width,years,viewedSeason}:{rows:HistoryRow[];met
   </View>;
 }
 
-export function TeamHistoryChart({seasons,played,loading=false,viewedSeason}:{
-  seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean; viewedSeason:number;
+export function TeamHistoryChart({seasons,played,loading=false,incomplete=false,viewedSeason}:{
+  seasons?:TeamHistorySeasons; played?:TeamHistoryPlayed; loading?:boolean; incomplete?:boolean; viewedSeason:number;
 }) {
   const t=useTheme();
   const [phase,setPhase]=useState<TeamHistoryPhase>('overall');
@@ -109,7 +109,7 @@ export function TeamHistoryChart({seasons,played,loading=false,viewedSeason}:{
       </View>
       {rows.length === 0 ? (
         <Text accessibilityLiveRegion="polite" style={[t.font.small,{color:t.c.textMuted}]}>
-          {loading ? 'Loading season history…' : 'No season stats available for this team.'}
+          {loading ? 'Loading season history…' : incomplete ? 'Some season stats couldn’t be checked.' : 'No season stats available for this team.'}
         </Text>
       ) : <>
         <TrendTabs options={PHASES} active={phase} onChange={setPhase} label="History scoring phase" />

@@ -200,8 +200,8 @@ function MatchRowLayout({ stack, compact, id, score, trailing, red, blue, highli
 }
 
 /** Keep the same row when the posted result arrives before the detailed feed. */
-export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam, onTeam, eventCode, seasonYear }: {
-  match: PublishedMatch; stage: Stage; timezone: string | null; last?: boolean;
+export function ScheduledMatchRow({ match, stage, timezone, last, compact, highlightTeam, onTeam, eventCode, seasonYear }: {
+  match: PublishedMatch; stage: Stage; timezone: string | null; last?: boolean; compact?: boolean;
   eventCode: string; seasonYear: SupportedYear;
   highlightTeam?: number; onTeam?: (n: number) => void;
 }) {
@@ -255,19 +255,19 @@ export function ScheduledMatchRow({ match, stage, timezone, last, highlightTeam,
     return () => clearTimeout(timer);
   }, [open, attempt, report, key]);
 
-  const layout = <MatchRowLayout stack={width < 640} id={<MatchId code={code} stage={stage} />} score={score}
+  const layout = <MatchRowLayout compact={compact} stack={compact || width < 640} id={<MatchId code={code} stage={stage} />} score={score}
     trailing={expandable ? <Feather name="chevron-down" size={16} color={open ? t.c.accent : t.c.textFaint}
       style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }} /> : <View style={styles.chevronSpace} />}
     red={match.red} blue={match.blue} highlightTeam={highlightTeam} onTeam={onTeam} />;
   return <View style={!(last && !open) ? { borderBottomWidth: 1, borderBottomColor: t.c.border } : undefined}>
     {expandable ? (
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      <Pressable accessibilityRole="button" aria-expanded={open}
         onPress={() => setOpen(!open)}
-        style={({ hovered }: any) => [styles.row, webTransition('background-color'),
-          (open || hovered) && { backgroundColor: t.c.border }]}>
+        style={({ hovered }: any) => [styles.row, compact && styles.compactRow, webTransition('background-color'),
+          (open || hovered) && { backgroundColor: t.c.rowHover }]}>
         {layout}
       </Pressable>
-    ) : <View style={styles.row}>{layout}</View>}
+    ) : <View style={[styles.row, compact && styles.compactRow]}>{layout}</View>}
     {open && expandable && (
       <View style={[styles.breakdown, { backgroundColor: t.c.bg, borderTopColor: t.c.hairline }]}>
         {practice ? (

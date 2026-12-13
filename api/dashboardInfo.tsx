@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { getEventData } from './event-service';
 import { ApiClient } from './utils/api-client';
+import { collectTeamSeasonHistory } from './team-season-history';
 import { AllianceInfo, EventInfo, SupportedYear, TeamInfo } from './utils/types';
 import { SUPPORTED_YEARS } from './utils/seasons';
 
@@ -335,22 +336,8 @@ export function clearCacheForYear(year: SupportedYear): void {
 }
 
 // ------------------- MULTI-YEAR UTILITIES -------------------
-export async function getTeamHistoricalData(teamNumber: number, years: SupportedYear[] = SUPPORTED_YEARS): Promise<Map<SupportedYear, TeamInfo | null>> {
-  const historicalData = new Map<SupportedYear, TeamInfo | null>();
-  
-  await Promise.all(
-    years.map(async (year) => {
-      try {
-        const teamInfo = await getTeamInfo(teamNumber, year);
-        historicalData.set(year, teamInfo);
-      } catch (error) {
-        console.warn(`No data found for team ${teamNumber} in year ${year}`);
-        historicalData.set(year, null);
-      }
-    })
-  );
-  
-  return historicalData;
+export function getTeamHistoricalData(teamNumber: number, years: readonly SupportedYear[] = SUPPORTED_YEARS) {
+  return collectTeamSeasonHistory(years, (year) => getTeamInfo(teamNumber, year));
 }
 
 export async function getEventistoricalData(eventCode: string, years: SupportedYear[] = SUPPORTED_YEARS): Promise<Map<SupportedYear, EventInfo | null>> {

@@ -23,6 +23,8 @@ type Filter = 'all' | Stage;
 export default function EventMatchCard({ eventData, seasonYear, highlightTeam, focusMatch, published }: Props) {
   const t = useTheme();
   const router = useRouter();
+  const [cardWidth, setCardWidth] = useState(0);
+  const compact = cardWidth < 640;
   const [filter, setFilter] = useState<Filter>('all');
   const [hl, setHl] = useState<number | undefined>(highlightTeam);
 
@@ -82,19 +84,20 @@ export default function EventMatchCard({ eventData, seasonYear, highlightTeam, f
         <Chip id="PLAYOFF" label="Playoff" />
       </View>
 
-      <View style={[styles.card, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+      <View style={[styles.card, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}
+        onLayout={(event) => setCardWidth(Math.round(event.nativeEvent.layout.width))}>
         {shown.length === 0 ? (
           <Text style={{ color: t.c.textMuted, fontSize: 13, padding: 18, textAlign: 'center' }}>{published?.empty ?? 'No matches to show.'}</Text>
         ) : (
           shown.map(({ key, detailed, published: row, stage }, i) => detailed ? (
             <MatchResultRow key={key} match={detailed} seasonYear={seasonYear}
               eventCode={eventData.eventCode} showFieldDetails={false}
-              highlightTeam={hl} first={i === 0} last={i === shown.length - 1}
+              highlightTeam={hl} compact={compact} first={i === 0} last={i === shown.length - 1}
               defaultOpen={!!focusMatch && key === focusMatch} onTeam={onTeamPress} />
           ) : row ? (
             <ScheduledMatchRow key={key} match={row} stage={stage} timezone={published?.timezone ?? null}
               eventCode={eventData.eventCode} seasonYear={seasonYear}
-              highlightTeam={hl} onTeam={onTeamPress} last={i === shown.length - 1} />
+              highlightTeam={hl} compact={compact} onTeam={onTeamPress} last={i === shown.length - 1} />
           ) : null)
         )}
       </View>

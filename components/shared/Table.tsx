@@ -41,34 +41,41 @@ export function TableHead({ children, style }: { children: React.ReactNode; styl
 
 export function HeadCell({
   label,
+  sortName = label,
   flex = 1,
   width,
   align = 'left',
   sortable = false,
+  alignSortLabel = false,
   active = false,
   dir = 'desc',
   onPress,
 }: {
   label: string;
+  sortName?: string;
   flex?: number;
   width?: number;
   align?: Align;
   sortable?: boolean;
+  /** Put the sort arrow before a right-aligned label, so data and label edges coincide. */
+  alignSortLabel?: boolean;
   active?: boolean;
   dir?: 'asc' | 'desc';
   onPress?: () => void;
 }) {
   const t = useTheme();
   const Wrap: any = sortable ? Pressable : View;
+  const rightLabel = sortable && align === 'right' && alignSortLabel;
   return (
     <Wrap
       onPress={onPress}
       accessibilityRole={sortable ? 'button' : undefined}
-      accessibilityLabel={sortable ? active ? `${label}, sorted ${dir === 'asc' ? 'ascending' : 'descending'}` : `Sort by ${label}` : undefined}
+      accessibilityLabel={sortable ? active ? `${sortName}, sorted ${dir === 'asc' ? 'ascending' : 'descending'}` : `Sort by ${sortName}` : undefined}
       style={[
         styles.headCell,
         width != null ? { width } : { flex },
-        { justifyContent: align === 'right' ? 'flex-end' : 'flex-start' },
+        rightLabel ? { flexDirection: 'row-reverse', justifyContent: 'flex-start' }
+          : { justifyContent: align === 'right' ? 'flex-end' : 'flex-start' },
         sortable && Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
       ]}
     >
@@ -126,6 +133,7 @@ export function Cell({
   align = 'left',
   numeric = false,
   tone = 'default',
+  accessibilityLabel,
   style,
 }: {
   children: React.ReactNode;
@@ -134,6 +142,7 @@ export function Cell({
   align?: Align;
   numeric?: boolean;
   tone?: 'default' | 'muted' | 'faint' | 'accent';
+  accessibilityLabel?: string;
   style?: StyleProp<TextStyle>;
 }) {
   const t = useTheme();
@@ -141,6 +150,7 @@ export function Cell({
     tone === 'muted' ? t.c.textMuted : tone === 'faint' ? t.c.textFaint : tone === 'accent' ? t.c.accentText : t.c.text;
   return (
     <Text
+      accessibilityLabel={accessibilityLabel}
       numberOfLines={1}
       style={[
         styles.cell,
@@ -310,6 +320,7 @@ export function TeamPill({
 
 export const tableStyles = StyleSheet.create({
   filterInput: {
+    minWidth: 0,
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
@@ -321,6 +332,7 @@ export const tableStyles = StyleSheet.create({
     minHeight: 34,
   },
   filterInputText: {
+    minWidth: 0,
     flex: 1,
     fontSize: 13,
     padding: 0,

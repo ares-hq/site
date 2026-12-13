@@ -120,7 +120,6 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   const paginated = filtered.slice(shownPage * ITEMS_PER_PAGE, (shownPage + 1) * ITEMS_PER_PAGE);
 
   const handleSort = (column: Column) => {
-    if (isSmallScreen && (column === 'teamName' || column === 'teamNumber')) return;
     changeView({ sortColumn: column, sortAsc: sortColumn === column ? !sortAsc : true, page: 0 });
   };
 
@@ -150,6 +149,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
         <Feather name="search" size={13} color={focused ? t.c.accent : t.c.textMuted} />
         <TextInput
           style={[tableStyles.filterInputText, { color: t.c.text }]}
+          accessibilityLabel="Filter team rankings"
           placeholder="Filter teams…"
           placeholderTextColor={t.c.textMuted}
           value={query}
@@ -163,7 +163,8 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           }}
         />
         {query.length > 0 && (
-          <Pressable onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Clear team ranking filter"
+            onPress={() => changeView({ query: '', page: 0 })} hitSlop={8}>
             <Feather name="x" size={12} color={t.c.textMuted} />
           </Pressable>
         )}
@@ -171,6 +172,9 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
 
       <View style={{ position: 'relative', zIndex: 50 }}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Columns"
+          aria-expanded={columnMenuOpen}
           onPress={() => setColumnMenuOpen((v) => !v)}
           style={[tableStyles.actionBtn, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}
         >
@@ -179,21 +183,24 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
         </Pressable>
 
         {columnMenuOpen && (
-          <View style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
+          <View role="group" accessibilityLabel="Ranking columns"
+            style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
             {ALL_COLUMNS.filter((col) => !(isSmallScreen && col.value === 'location')).map(({ label, value }) => {
               const isVisible = visibleColumns.includes(value);
+              const next = isVisible ? columns.filter((v) => v !== value) : [...columns, value];
+              const hasIdentity = next.includes('teamName') || next.includes('teamNumber');
+              const hasStat = next.includes('opr') || next.includes('rank');
+              const disabled = !hasIdentity || !hasStat;
               return (
                 <Pressable
                   key={value}
-                  onPress={() => {
-                    const next = isVisible
-                      ? visibleColumns.filter((v) => v !== value)
-                      : [...visibleColumns, value];
-                    const hasNameOrNumber = next.includes('teamName') || next.includes('teamNumber');
-                    const hasStat = ['opr', 'rank', 'location'].some((c) => next.includes(c));
-                    if (hasNameOrNumber && hasStat) changeView({ columns: isSmallScreen && columns.includes('location') ? [...next, 'location'] : next });
-                  }}
-                  style={[styles.menuItem, webTransition('background-color')]}
+                  accessibilityRole="checkbox"
+                  accessibilityLabel={label}
+                  accessibilityState={{ disabled }}
+                  aria-checked={isVisible}
+                  disabled={disabled}
+                  onPress={() => changeView({ columns: next })}
+                  style={[styles.menuItem, webTransition('background-color'), disabled && styles.requiredColumn]}
                 >
                   <Text style={[styles.menuItemText, { color: t.c.text, fontWeight: isVisible ? '600' : '400' }]}>
                     {label}
@@ -222,19 +229,19 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
     >
       <TableHead>
         {visibleColumns.includes('teamNumber') && (
-          <HeadCell label="Team #" flex={1} sortable active={sortColumn === 'teamNumber'} dir={colDir} onPress={() => handleSort('teamNumber')} />
+          <HeadCell label={isSmallScreen ? '#' : 'Team #'} sortName="Team number" flex={1} sortable active={sortColumn === 'teamNumber'} dir={colDir} onPress={() => handleSort('teamNumber')} />
         )}
         {visibleColumns.includes('teamName') && (
-          <HeadCell label="Team Name" flex={2} sortable active={sortColumn === 'teamName'} dir={colDir} onPress={() => handleSort('teamName')} />
+          <HeadCell label={isSmallScreen ? 'Team' : 'Team Name'} flex={2} sortable active={sortColumn === 'teamName'} dir={colDir} onPress={() => handleSort('teamName')} />
         )}
         {visibleColumns.includes('opr') && (
-          <HeadCell label="OPR" flex={1} align="right" sortable active={sortColumn === 'overallOPR'} dir={colDir} onPress={() => handleSort('overallOPR')} />
+          <HeadCell label="OPR" flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallOPR'} dir={colDir} onPress={() => handleSort('overallOPR')} />
         )}
         {visibleColumns.includes('rank') && (
-          <HeadCell label="Rank" flex={1} align="right" sortable active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
+          <HeadCell label="Rank" flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
         )}
         {visibleColumns.includes('location') && (
-          <HeadCell label="Location" flex={1.5} align="right" sortable active={sortColumn === 'location'} dir={colDir} onPress={() => handleSort('location')} />
+          <HeadCell label="Location" flex={1.5} align="right" sortable alignSortLabel active={sortColumn === 'location'} dir={colDir} onPress={() => handleSort('location')} />
         )}
       </TableHead>
 
@@ -293,4 +300,5 @@ const styles = StyleSheet.create({
     paddingVertical: 9,
   },
   menuItemText: { fontSize: 13 },
+  requiredColumn: { opacity: 0.65 },
 });

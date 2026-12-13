@@ -408,6 +408,7 @@ export default function ScoutSheetTemplate() {
   const rankWidth = compact ? 24 : 38;
   const oprWidth = compact ? 44 : 54;
   const fitWidth = compact ? 35 : 44;
+  const scoreActionsWidth = compact ? 84 : 80;
 
   const [year, setYear] = useState<SupportedYear>(inbound.kind === 'valid' ? inbound.year : DEFAULT_SEASON);
   const [eventCode, setEventCode] = useState('');
@@ -438,7 +439,7 @@ export default function ScoutSheetTemplate() {
   const lastAttempt = useRef(0);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [shortlist, setShortlist] = useState<{ key: string; entries: ShortlistEntry[] }>({ key: '', entries: NO_PICKS });
-  const [editingPick, setEditingPick] = useState<number | null>(null);
+  const [editingPick, setEditingPick] = useState<{ team: number; surface: 'shortlist' | 'roster' | 'rankings' } | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [sessionOnly, setSessionOnly] = useState(false);
   const requestRef = useRef(0);
@@ -542,7 +543,7 @@ export default function ScoutSheetTemplate() {
   const toggleShortlist = (teamNumber: number) => {
     if (savedNumbers.has(teamNumber)) {
       changeShortlist(savedPicks.filter((p) => p.teamNumber !== teamNumber));
-      if (editingPick === teamNumber) setEditingPick(null);
+      if (editingPick?.team === teamNumber) setEditingPick(null);
     } else if (savedPicks.length < SHORTLIST_LIMIT) {
       changeShortlist([...savedPicks, { teamNumber, note: '' }]);
     }
@@ -1037,6 +1038,27 @@ export default function ScoutSheetTemplate() {
     }
   };
 
+  const isEditing = (team: number, surface: 'shortlist' | 'roster' | 'rankings') =>
+    editingPick?.team === team && editingPick.surface === surface;
+
+  const toggleNote = (team: number, surface: 'shortlist' | 'roster' | 'rankings') => {
+    setEditingPick((current) => current?.team === team && current.surface === surface ? null : { team, surface });
+  };
+
+  const noteInput = (teamNumber: number, note: string) => (
+    <TextInput
+      accessibilityLabel={`Scouting note for team ${teamNumber}`}
+      maxLength={SHORTLIST_NOTE_LIMIT}
+      multiline
+      placeholder="E.g. consistent auto, ask about park"
+      placeholderTextColor={t.c.textFaint}
+      value={note}
+      onChangeText={(nextNote) => changeShortlist(savedPicks.map((pick) =>
+        pick.teamNumber === teamNumber ? { ...pick, note: nextNote } : pick))}
+      style={[styles.shortlistInput, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.field }]}
+    />
+  );
+
   const shortlistPanel = boardScope ? (
     <View style={styles.shortlistPanel}>
       <SectionHeader title="Alliance shortlist" count={savedPicks.length || undefined} />
@@ -1070,8 +1092,9 @@ export default function ScoutSheetTemplate() {
                 {index + 1}. {teamNumber} · {teamName(teamNumber) ?? `Team ${teamNumber}`}
               </Text>
               <Pressable accessibilityRole="button" accessibilityLabel={`Edit note for team ${teamNumber}`}
-                accessibilityState={{ expanded: editingPick === teamNumber }}
-                onPress={() => setEditingPick(editingPick === teamNumber ? null : teamNumber)}
+                accessibilityState={{ expanded: isEditing(teamNumber, 'shortlist') }}
+                aria-expanded={isEditing(teamNumber, 'shortlist')}
+                onPress={() => toggleNote(teamNumber, 'shortlist')}
                 style={styles.shortlistAction}>
                 <Feather name="edit-2" color={t.c.accentText} size={14} />
                 <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Note</Text>
@@ -1106,18 +1129,8 @@ export default function ScoutSheetTemplate() {
                 </Text>
               </Pressable>
             </View>
-            {editingPick === teamNumber ? (
-              <TextInput
-                accessibilityLabel={`Scouting note for team ${teamNumber}`}
-                maxLength={SHORTLIST_NOTE_LIMIT}
-                multiline
-                placeholder="E.g. consistent auto, ask about park"
-                placeholderTextColor={t.c.textFaint}
-                value={note}
-                onChangeText={(nextNote) => changeShortlist(savedPicks.map((p) =>
-                  p.teamNumber === teamNumber ? { ...p, note: nextNote } : p))}
-                style={[styles.shortlistInput, { color: t.c.text, borderColor: t.c.border, backgroundColor: t.c.field }]}
-              />
+            {isEditing(teamNumber, 'shortlist') ? (
+              noteInput(teamNumber, note)
             ) : note.trim() ? (
               <Text style={[styles.shortlistNote, { color: t.c.textMuted }]}>{note}</Text>
             ) : null}
@@ -1145,33 +1158,64 @@ export default function ScoutSheetTemplate() {
         <TableShell>
           <TableHead>
             <HeadCell label="Team" flex={1} />
-            <HeadCell label="OPR" width={oprWidth} align="right" />
-            <HeadCell label="Fit" width={fitWidth} align="right" />
+            {compact ? <HeadCell label="" width={60} /> : (
+              <>
+                <HeadCell label="OPR" width={oprWidth} align="right" />
+                <HeadCell label="Fit" width={fitWidth} align="right" />
+              </>
+            )}
             <HeadCell label="" width={44} />
           </TableHead>
           {filteredRoster.length === 0 ? <TableEmpty icon="search" text="No registered teams match." />
             : filteredRoster.map((team, index) => {
               const saved = savedNumbers.has(team.number);
               const disabled = !boardKey || shortlist.key !== boardKey || (!saved && savedPicks.length >= SHORTLIST_LIMIT);
+              const editHere = compact && saved && isEditing(team.number, 'roster');
+              const last = index === filteredRoster.length - 1;
               return (
-                <TableRow key={team.number} first={index === 0} last={index === filteredRoster.length - 1} style={styles.rosterRow}>
-                  <CellView flex={1}>
-                    <View style={styles.rosterIdentity}>
-                      <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{team.number}</Text>
-                      <Text style={[t.font.caption, { color: t.c.textMuted }]} numberOfLines={2}>{team.name}</Text>
+                <React.Fragment key={team.number}>
+                  <TableRow first={index === 0} last={last || editHere} style={styles.rosterRow}>
+                    <CellView flex={1}>
+                      <View style={styles.rosterIdentity}>
+                        <Text style={[t.font.bodyStrong, { color: t.c.text }]}>{team.number}</Text>
+                        <Text style={[t.font.caption, { color: t.c.textMuted }]} numberOfLines={2}>{team.name}</Text>
+                      </View>
+                    </CellView>
+                    {compact ? (
+                      <CellView width={60} style={styles.rosterActionCell}>
+                        {saved && (
+                          <Pressable accessibilityRole="button"
+                            accessibilityLabel={`Edit note for registered team ${team.number}`}
+                            accessibilityState={{ expanded: editHere }}
+                            aria-expanded={editHere}
+                            onPress={() => toggleNote(team.number, 'roster')}
+                            style={styles.rosterNoteAction}>
+                            <Feather name="edit-2" size={13} color={t.c.accentText} aria-hidden />
+                            <Text style={[styles.shortlistActionText, { color: t.c.accentText }]}>Note</Text>
+                          </Pressable>
+                        )}
+                      </CellView>
+                    ) : (
+                      <>
+                        <Cell align="right" width={oprWidth} tone="muted">—</Cell>
+                        <Cell align="right" width={fitWidth} tone="muted">—</Cell>
+                      </>
+                    )}
+                    <CellView width={44} style={styles.rosterActionCell}>
+                      <Pressable accessibilityRole="button"
+                        accessibilityLabel={`${saved ? 'Remove' : 'Save'} team ${team.number} ${saved ? 'from' : 'to'} shortlist`}
+                        accessibilityState={{ disabled }} disabled={disabled} onPress={() => toggleShortlist(team.number)}
+                        style={styles.rosterSave}>
+                        <Feather name={saved ? 'check' : 'bookmark'} size={16} color={disabled ? t.c.textFaint : t.c.accentText} />
+                      </Pressable>
+                    </CellView>
+                  </TableRow>
+                  {editHere && (
+                    <View style={[styles.rosterNoteEditor, !last && { borderBottomWidth: 1, borderColor: t.c.border }]}>
+                      {noteInput(team.number, savedPicks.find((pick) => pick.teamNumber === team.number)?.note ?? '')}
                     </View>
-                  </CellView>
-                  <Cell align="right" width={oprWidth} tone="muted">—</Cell>
-                  <Cell align="right" width={fitWidth} tone="muted">—</Cell>
-                  <CellView width={44} style={styles.rosterActionCell}>
-                    <Pressable accessibilityRole="button"
-                      accessibilityLabel={`${saved ? 'Remove' : 'Save'} team ${team.number} ${saved ? 'from' : 'to'} shortlist`}
-                      accessibilityState={{ disabled }} disabled={disabled} onPress={() => toggleShortlist(team.number)}
-                      style={styles.rosterSave}>
-                      <Feather name={saved ? 'check' : 'bookmark'} size={16} color={disabled ? t.c.textFaint : t.c.accentText} />
-                    </Pressable>
-                  </CellView>
-                </TableRow>
+                  )}
+                </React.Fragment>
               );
             })}
         </TableShell>
@@ -1689,79 +1733,100 @@ export default function ScoutSheetTemplate() {
                     dir={sortAsc ? 'asc' : 'desc'}
                     onPress={() => toggleSort('fit')}
                   />
-                  <HeadCell label="" width={80} align="right" />
+                  <HeadCell label="" width={scoreActionsWidth} align="right" />
                 </TableHead>
 
                 {ranked.length === 0 ? (
                   <TableEmpty icon="check-circle" text="No teams match the current board." />
                 ) : (
-                  ranked.map(({ row, fit, reason }, i) => (
-                    <TableRow
-                      key={row.teamNumber}
-                      first={i === 0}
-                      last={i === ranked.length - 1}
-                      onPress={() => addToSim(row.teamNumber)}
-                    >
-                      <Cell width={rankWidth} align="right" numeric tone="faint">
-                        {i + 1}
-                      </Cell>
-                      <CellView flex={1}>
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Text style={[styles.teamNum, { color: t.c.accentText }]}>{row.teamNumber}</Text>
-                            <Text style={[styles.teamName, { color: t.c.textMuted }]} numberOfLines={1}>
-                              {row.teamName}
-                            </Text>
-                          </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                            <FormDots form={row.form} />
-                            {!!reason && (
-                              <Text style={[styles.reason, { color: t.c.success }]} numberOfLines={1}>
-                                {reason}
-                              </Text>
-                            )}
-                            <Text style={[t.font.micro, { color: t.c.textMuted }]} numberOfLines={1}>
-                              {fitEvidence(row.played)} · {row.played} {row.played === 1 ? 'match' : 'matches'} · {row.partners ?? 0} partners
-                            </Text>
+                  ranked.map(({ row, fit, reason }, i) => {
+                    const saved = savedNumbers.has(row.teamNumber);
+                    const editHere = compact && saved && isEditing(row.teamNumber, 'rankings');
+                    const last = i === ranked.length - 1;
+                    return (
+                      <React.Fragment key={row.teamNumber}>
+                        <TableRow
+                          first={i === 0}
+                          last={last || editHere}
+                          onPress={() => addToSim(row.teamNumber)}
+                        >
+                          <Cell width={rankWidth} align="right" numeric tone="faint">
+                            {i + 1}
+                          </Cell>
+                          <CellView flex={1}>
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <Text style={[styles.teamNum, { color: t.c.accentText }]}>{row.teamNumber}</Text>
+                                <Text style={[styles.teamName, { color: t.c.textMuted }]} numberOfLines={1}>
+                                  {row.teamName}
+                                </Text>
+                              </View>
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                                <FormDots form={row.form} />
+                                {!!reason && (
+                                  <Text style={[styles.reason, { color: t.c.success }]} numberOfLines={1}>
+                                    {reason}
+                                  </Text>
+                                )}
+                                <Text style={[t.font.micro, { color: t.c.textMuted }]} numberOfLines={1}>
+                                  {fitEvidence(row.played)} · {row.played} {row.played === 1 ? 'match' : 'matches'} · {row.partners ?? 0} partners
+                                </Text>
 
+                              </View>
+                            </View>
+                          </CellView>
+                          <Cell width={oprWidth} align="right" numeric>
+                            {row.opr.toFixed(1)}
+                          </Cell>
+                          {showATE && (
+                            <Cell width={100} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
+                              {row.auto.toFixed(0)} / {row.tele.toFixed(0)} / {row.endgame.toFixed(0)}
+                            </Cell>
+                          )}
+                          <Cell width={fitWidth} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
+                            {fit}
+                          </Cell>
+                          <CellView width={scoreActionsWidth} align="right" style={compact && styles.rosterActionCell}>
+                            <View style={styles.rowActions}>
+                              {compact && (saved ? (
+                                <Pressable accessibilityRole="button"
+                                  accessibilityLabel={`Edit note for scored team ${row.teamNumber}`}
+                                  accessibilityState={{ expanded: editHere }}
+                                  aria-expanded={editHere}
+                                  onPress={(event) => { event.stopPropagation(); toggleNote(row.teamNumber, 'rankings'); }}
+                                  style={[styles.teamAction, styles.compactTeamAction, webTransition()]}>
+                                  <Feather name="edit-2" size={14} color={t.c.accentText} aria-hidden />
+                                </Pressable>
+                              ) : <View style={styles.compactTeamAction} />)}
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`${savedNumbers.has(row.teamNumber) ? 'Remove' : 'Save'} team ${row.teamNumber} ${savedNumbers.has(row.teamNumber) ? 'from' : 'to'} shortlist`}
+                                accessibilityState={{ selected: savedNumbers.has(row.teamNumber) }}
+                                disabled={!boardKey || shortlist.key !== boardKey || (savedPicks.length >= SHORTLIST_LIMIT && !savedNumbers.has(row.teamNumber))}
+                                onPress={(e) => { e.stopPropagation(); toggleShortlist(row.teamNumber); }}
+                                style={[styles.teamAction, compact && styles.compactTeamAction, webTransition(), savedNumbers.has(row.teamNumber) && { backgroundColor: t.c.border }]}
+                              >
+                                <Feather name="bookmark" size={16} color={savedNumbers.has(row.teamNumber) ? t.c.accentText : t.c.textMuted} />
+                              </Pressable>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Hide team ${row.teamNumber}`}
+                                onPress={(e) => { e.stopPropagation(); togglePicked(row.teamNumber); }}
+                                style={[styles.teamAction, compact && styles.compactTeamAction, webTransition()]}
+                              >
+                                <Feather name="eye-off" size={16} color={t.c.textMuted} />
+                              </Pressable>
+                            </View>
+                          </CellView>
+                        </TableRow>
+                        {editHere && (
+                          <View style={[styles.rosterNoteEditor, !last && { borderBottomWidth: 1, borderColor: t.c.border }]}>
+                            {noteInput(row.teamNumber, savedPicks.find((pick) => pick.teamNumber === row.teamNumber)?.note ?? '')}
                           </View>
-                        </View>
-                      </CellView>
-                      <Cell width={oprWidth} align="right" numeric>
-                        {row.opr.toFixed(1)}
-                      </Cell>
-                      {showATE && (
-                        <Cell width={100} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
-                          {row.auto.toFixed(0)} / {row.tele.toFixed(0)} / {row.endgame.toFixed(0)}
-                        </Cell>
-                      )}
-                      <Cell width={fitWidth} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
-                        {fit}
-                      </Cell>
-                      <CellView width={80} align="right">
-                        <View style={styles.rowActions}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${savedNumbers.has(row.teamNumber) ? 'Remove' : 'Save'} team ${row.teamNumber} ${savedNumbers.has(row.teamNumber) ? 'from' : 'to'} shortlist`}
-                            accessibilityState={{ selected: savedNumbers.has(row.teamNumber) }}
-                            disabled={!boardKey || shortlist.key !== boardKey || (savedPicks.length >= SHORTLIST_LIMIT && !savedNumbers.has(row.teamNumber))}
-                            onPress={(e) => { e.stopPropagation(); toggleShortlist(row.teamNumber); }}
-                            style={[styles.teamAction, webTransition(), savedNumbers.has(row.teamNumber) && { backgroundColor: t.c.border }]}
-                          >
-                            <Feather name="bookmark" size={16} color={savedNumbers.has(row.teamNumber) ? t.c.accentText : t.c.textMuted} />
-                          </Pressable>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Hide team ${row.teamNumber}`}
-                            onPress={(e) => { e.stopPropagation(); togglePicked(row.teamNumber); }}
-                            style={[styles.teamAction, webTransition()]}
-                          >
-                            <Feather name="eye-off" size={16} color={t.c.textMuted} />
-                          </Pressable>
-                        </View>
-                      </CellView>
-                    </TableRow>
-                  ))
+                        )}
+                      </React.Fragment>
+                    );
+                  })
                 )}
               </TableShell>
 
@@ -1979,6 +2044,8 @@ const styles = StyleSheet.create({
   rosterIdentity: { flex: 1, minWidth: 0, paddingVertical: 4 },
   rosterActionCell: { paddingHorizontal: 0 },
   rosterSave: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  rosterNoteAction: { minHeight: 44, width: 60, gap: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  rosterNoteEditor: { paddingHorizontal: 12 },
   shortlistBox: { borderWidth: 1, borderRadius: 12, overflow: 'hidden' },
   shortlistHint: { paddingHorizontal: 12, paddingVertical: 10, fontSize: 12, lineHeight: 17 },
   shortlistEntry: { borderTopWidth: 1, paddingHorizontal: 12 },
@@ -1991,6 +2058,7 @@ const styles = StyleSheet.create({
   shortlistNote: { marginBottom: 10, fontSize: 12, lineHeight: 17 },
   rowActions: { flexDirection: 'row' },
   teamAction: { height: 40, width: 39, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  compactTeamAction: { width: 28, height: 44 },
   split: { marginTop: 8 },
   splitRow: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
   mainCol: { flex: 1, minWidth: 0 },

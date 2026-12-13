@@ -26,7 +26,7 @@ export default function LeftSide({ toggleSidebar, sidebarVisible, pageTitle, sho
 
   return (
     <View style={[styles.container, !showRoute && styles.compact]}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Toggle sidebar" accessibilityState={{ expanded: sidebarVisible }}
+      <Pressable accessibilityRole="button" accessibilityLabel="Toggle sidebar" aria-expanded={sidebarVisible}
         onPress={toggleSidebar} onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
         style={[styles.menu, hovered && { backgroundColor: c.rowHover }]}>
         <Sidebar width={18} height={18} fill={c.textMuted} />

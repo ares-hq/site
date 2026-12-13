@@ -60,6 +60,21 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
   }, [visible, code]);
 
   if (!visible || !code) return null;
+  const compactToolbar = short && width >= 620;
+  const watchLinks = !replay && (
+    <View role="group" accessibilityLabel="Watch options"
+    style={[styles.watchLinks, compactToolbar ? styles.inlineWatchLinks : { borderBottomColor: t.c.hairline }]}>
+    <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
+      onPress={onClose} style={[styles.watchLink, { color: t.c.accentText }]}>Full Match Watch</Link>
+    {isWeb && (
+      <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code, view: 'multi' } }}
+        onPress={onClose} style={[styles.watchLink, { color: t.c.accentText }]}>
+        <Feather name="grid" size={13} color={t.c.accentText} aria-hidden /> Multiview
+      </Link>
+    )}
+    </View>
+
+  );
   return (
     <Modal transparent visible animationType="none" onRequestClose={onClose} accessibilityLabel={title}>
       <View style={[styles.overlay, short && styles.shortOverlay]}>
@@ -71,12 +86,14 @@ export default function EventMatchWatchModal({ visible, replay = false, eventCod
               <Text accessibilityRole="header" style={[styles.title, { color: t.c.text }]}>{title}</Text>
               <Text style={[styles.sub, { color: t.c.textMuted }]}>{eventName || code} · {year}</Text>
             </View>
+            {compactToolbar && watchLinks}
             <ModalButton label="Close" icon="x" iconOnly onPress={onClose} />
           </View>
+          {!compactToolbar && watchLinks}
           <View style={[styles.body, short && styles.shortBody]}>
             <EventUpdate key={watchKey(year, code)} code={code} year={year}
               wide={wide} replay={replay} onClose={onClose} compact={short}
-              videoHeight={Math.max(200, Math.floor(wide ? Math.min(panelHeight * 0.65, panelHeight - 208) : panelHeight * 0.38))} />
+              videoHeight={Math.max(200, Math.floor(wide ? Math.min(panelHeight * 0.65, panelHeight - (replay || compactToolbar ? 208 : 252)) : panelHeight * 0.38))} />
           </View>
         </View>
       </View>
@@ -154,18 +171,6 @@ function EventUpdate({ code, year, wide, replay, videoHeight, onClose, compact }
         {replay
           ? <ReplayScores year={year} event={result.event} clips={clips} onScores={rememberScores} />
           : <EventScores year={year} event={result.event} clips={clips} onScores={rememberScores} />}
-        {!replay && <View style={styles.watchLinks}>
-          <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code } }}
-            onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
-            Open full Match Watch
-          </Link>
-          {isWeb && (
-            <Link href={{ pathname: '/scouting/MatchWatch', params: { year: String(year), eventCode: code, view: 'multi' } }}
-              accessibilityLabel="Multiview" onPress={onClose} style={[styles.link, { color: t.c.accentText }]}>
-              <Feather name="grid" size={13} color={t.c.accentText} /> Multiview
-            </Link>
-          )}
-        </View>}
       </ScrollView>
     </View>
   );
@@ -264,27 +269,41 @@ function ScoreRows({ rows, timezone, clips, replay = false }: {
           const video = officialMatchVideo(match.videoURL, clips.broadcastId);
           const selected = match.id === clips.selectedId;
           const timestamp = video?.startSeconds == null ? null : videoTimeLabel(video.startSeconds);
+          const redTeams = match.red.teams.join(' · ');
+          const blueTeams = match.blue.teams.join(' · ');
           const cells = <>
-            <View style={styles.matchCell}>
-              <Text style={[styles.label, { color: video && !replay ? t.c.accentText : t.c.text, textDecorationLine: video && !replay ? 'underline' : 'none' }]}>{match.label}</Text>
-              {replay && video && <View style={styles.replayTime}>
-                <Feather name="play" size={10} color={t.c.accentText} />
-                <Text style={[styles.posted, { color: t.c.accentText, textDecorationLine: 'underline' }]}>{timestamp ?? 'Play clip'}</Text>
-              </View>}
+            <View style={styles.result}>
+              <View style={styles.matchCell}>
+                <Text style={[styles.label, { color: video && !replay ? t.c.accentText : t.c.text, textDecorationLine: video && !replay ? 'underline' : 'none' }]}>{match.label}</Text>
+                {replay && video && <View style={styles.replayTime}>
+                  <Feather name="play" size={10} color={t.c.accentText} />
+                  <Text style={[styles.posted, { color: t.c.accentText, textDecorationLine: 'underline' }]}>{timestamp ?? 'Play clip'}</Text>
+                </View>}
+              </View>
+              <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, timezone, true).replace(/ event time$/, '')}</Text>
+              <Text accessibilityLabel={`Red ${match.red.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.red.score}</Text>
+              <Text accessibilityLabel={`Blue ${match.blue.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.blue.score}</Text>
             </View>
-            <Text style={[styles.postedCell, styles.posted, { color: t.c.textMuted }]}>{officialPostLabel(match, timezone, true).replace(/ event time$/, '')}</Text>
-            <Text accessibilityLabel={`Red ${match.red.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.red.score}</Text>
-            <Text accessibilityLabel={`Blue ${match.blue.score}`} style={[styles.scoreCell, styles.label, { color: t.c.text }]}>{match.blue.score}</Text>
+            {(!!redTeams || !!blueTeams) && (
+              <View style={styles.alliances}>
+                {!!redTeams && <Text style={[styles.allianceTeams, { color: t.c.textMuted }]}>Red {redTeams}</Text>}
+                {!!blueTeams && <Text style={[styles.allianceTeams, { color: t.c.textMuted }]}>Blue {blueTeams}</Text>}
+              </View>
+            )}
           </>;
           const border = { borderTopColor: t.c.border };
+          const teamsLabel = [
+            redTeams && `red teams ${match.red.teams.join(', ')}`,
+            blueTeams && `blue teams ${match.blue.teams.join(', ')}`,
+          ].filter(Boolean).join('; ');
           return video ? (
             <Pressable key={match.id} accessibilityRole="button" accessibilityState={{ selected }}
-              accessibilityLabel={`Watch ${match.label}${replay && timestamp ? ` at ${timestamp}` : ''}, red ${match.red.score}, blue ${match.blue.score}`}
+              accessibilityLabel={`Watch ${match.label}${replay && timestamp ? ` at ${timestamp}` : ''}, red ${match.red.score}, blue ${match.blue.score}${teamsLabel ? `; ${teamsLabel}` : ''}`}
               onPress={() => clips.selectClip({ ...video, id: match.id, label: match.label })}
-              style={({ pressed }) => [styles.result, styles.resultRow, styles.replayRow, border, { backgroundColor: selected || pressed ? t.c.surfaceHover : 'transparent' }]}>
+              style={({ pressed }) => [styles.resultRow, styles.replayRow, border, { backgroundColor: selected || pressed ? t.c.surfaceHover : 'transparent' }]}>
               {cells}
             </Pressable>
-          ) : <View key={match.id} style={[styles.result, styles.resultRow, border]}>{cells}</View>;
+          ) : <View key={match.id} style={[styles.resultRow, border]}>{cells}</View>;
         })}
     </View>
   );
@@ -338,11 +357,15 @@ const styles = StyleSheet.create({
   replayRow: { minHeight: 44 },
   replayTime: { alignItems: 'center', flexDirection: 'row', gap: 3, marginTop: 3 },
   resultRow: { borderTopWidth: StyleSheet.hairlineWidth, paddingVertical: 5 },
+  alliances: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 12, rowGap: 2 },
+  allianceTeams: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] },
   heading: { fontSize: 10, fontWeight: '700' },
   matchCell: { flex: 0.95, minWidth: 0 },
   postedCell: { flex: 1.25, minWidth: 0 },
   posted: { fontSize: 11, lineHeight: 14, fontVariant: ['tabular-nums'] },
   scoreCell: { width: 33, textAlign: 'right', fontVariant: ['tabular-nums'] },
-  watchLinks: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 14 },
+  watchLinks: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 14, paddingHorizontal: 14, borderBottomWidth: StyleSheet.hairlineWidth },
+  inlineWatchLinks: { paddingHorizontal: 0, borderBottomWidth: 0, flexShrink: 0 },
+  watchLink: { fontSize: 13, fontWeight: '700', paddingVertical: 12, minHeight: 44 },
   link: { alignSelf: 'flex-start', fontSize: 13, fontWeight: '700', paddingVertical: 7 },
 });

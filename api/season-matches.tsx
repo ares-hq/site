@@ -19,9 +19,20 @@ export interface AlliancePerformance {
   score: number;
   tele: number;
   penalty: number;
-  win: boolean;
+  win: boolean | null;
   team1?: { teamNumber: number; teamName: string };
   team2?: { teamNumber: number; teamName: string };
+}
+
+/**
+ * This DB table stores independent, color-hashed alliance rows. In the ingest
+ * schema a tie and a loss both write win=false; there is no shared match ID to
+ * safely find the opponent. Do not infer a loss from false (or pair by date).
+ */
+export function allianceOutcome(row: Pick<AlliancePerformance, 'win'>): { badge: string; label: string } {
+  return row.win === true
+    ? { badge: 'W', label: 'Win' }
+    : { badge: '—', label: 'Result unavailable' };
 }
 
 export interface SeasonMatchStats {
@@ -78,7 +89,7 @@ function mapRow(r: any): AlliancePerformance {
     score: r.totalPoints ?? 0,
     tele: r.tele ?? 0,
     penalty: r.penalty ?? 0,
-    win: !!r.win,
+    win: typeof r.win === 'boolean' ? r.win : null,
     team1: extractTeam(r.team_1),
     team2: extractTeam(r.team_2),
   };

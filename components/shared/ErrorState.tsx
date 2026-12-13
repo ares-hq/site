@@ -36,6 +36,8 @@ export const ErrorState: React.FC<ErrorStateProps> = ({ error, onRetry }) => {
         {error || 'An unknown error occurred'}
       </Text>
       <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel="Try again"
         style={[
           styles.retryButton,
           { backgroundColor: isDarkMode ? '#374151' : '#F3F4F6' }
@@ -52,7 +54,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({ error, onRetry }) => {
           styles.retryText,
           { color: isDarkMode ? '#F9FAFB' : '#111827' }
         ]}>
-          Try Again
+          Try again
         </Text>
       </TouchableOpacity>
     </View>
@@ -80,6 +82,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   retryButton: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 16,
