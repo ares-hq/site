@@ -121,10 +121,20 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
     </Link>
   ) : null;
 
+  const navigation = dataType === 'overall' ? (
+    <View style={styles.rankingNavigation}>
+      <Link href={{ pathname: '/analytics/regions', params: { year: String(selectedYear), metric: selectedMetric.id } }}
+        style={[t.font.small, { color: t.c.accentText, paddingVertical: 8 }]}>
+        Browse regions
+      </Link>
+      {worldLink}
+    </View>
+  ) : worldLink;
+
   if (error) {
     return (
       <View style={[styles.container]}>
-        {worldLink}
+        {navigation}
         <ErrorState error={error} onRetry={onRefresh} />
       </View>
     );
@@ -158,7 +168,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
               {area ? 'Scored teams based here, ranked by season OPR.' : summary}
             </Text>
           )}
-          {worldLink}
+          {navigation}
           <MetaRow
             items={[
               { icon: 'users', label: 'Teams Loaded', value: loading ? 'Loading…' : teams.length },
@@ -217,6 +227,7 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 };
 
 const styles = StyleSheet.create({
+  rankingNavigation: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
   metricRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginBottom: 10 },
   metricButton: { borderRadius: 8, paddingHorizontal: 10, minHeight: 34, justifyContent: 'center' },
   container: {

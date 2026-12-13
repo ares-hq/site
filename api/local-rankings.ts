@@ -96,3 +96,57 @@ export async function collectLocalRankPages<T extends { teamNumber?: number }>(
     }
   }
 }
+
+export type RankingRegion = RankingArea & { teamCount: number };
+
+export function rankingRegions(rows: readonly Pick<RankableTeam, 'location'>[]): RankingRegion[] {
+  const grouped = new Map<string, RankingRegion>();
+  for (const row of rows) {
+    const area = areaFromLocation(row.location);
+    if (!area) continue;
+    const key = areaKey(area);
+    const current = grouped.get(key);
+    if (current) current.teamCount++;
+    else grouped.set(key, { ...area, teamCount: 1 });
+  }
+  return [...grouped.values()].sort((a, b) =>
+    a.country.localeCompare(b.country) || a.subdivision.localeCompare(b.subdivision));
+}
+
+const usRegions: Record<string, string> = {
+  AL:'Alabama', AK:'Alaska', AZ:'Arizona', AR:'Arkansas', CA:'California',
+  CO:'Colorado', CT:'Connecticut', DE:'Delaware', DC:'District of Columbia',
+  FL:'Florida', GA:'Georgia', HI:'Hawaii', ID:'Idaho', IL:'Illinois', IN:'Indiana',
+  IA:'Iowa', KS:'Kansas', KY:'Kentucky', LA:'Louisiana', ME:'Maine', MD:'Maryland',
+  MA:'Massachusetts', MI:'Michigan', MN:'Minnesota', MS:'Mississippi', MO:'Missouri',
+  MT:'Montana', NE:'Nebraska', NV:'Nevada', NH:'New Hampshire', NJ:'New Jersey',
+  NM:'New Mexico', NY:'New York', NC:'North Carolina', ND:'North Dakota', OH:'Ohio',
+  OK:'Oklahoma', OR:'Oregon', PA:'Pennsylvania', RI:'Rhode Island', SC:'South Carolina',
+  SD:'South Dakota', TN:'Tennessee', TX:'Texas', UT:'Utah', VT:'Vermont',
+  VA:'Virginia', WA:'Washington', WV:'West Virginia', WI:'Wisconsin', WY:'Wyoming',
+};
+const caRegions: Record<string, string> = {
+  AB:'Alberta', BC:'British Columbia', MB:'Manitoba', NB:'New Brunswick',
+  NL:'Newfoundland and Labrador', NS:'Nova Scotia', NT:'Northwest Territories',
+  NU:'Nunavut', ON:'Ontario', PE:'Prince Edward Island', QC:'Québec',
+  SK:'Saskatchewan', YT:'Yukon',
+};
+
+export function regionName(area: RankingArea) {
+  const code = area.subdivision.toUpperCase();
+  const nation = area.country.toLowerCase();
+  const names = /^(?:us|usa|united states(?: of america)?)$/.test(nation) ? usRegions
+    : /^(?:ca|can|canada)$/.test(nation) ? caRegions : null;
+  return names?.[code] ?? area.subdivision;
+}
+
+export function filterRankingRegions(regions: readonly RankingRegion[], query: string) {
+  const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const tokens = normalize(query).split(' ').filter(Boolean);
+  if (!tokens.length) return regions;
+  return regions.filter(area => {
+    const countryAlias = /^(?:us|usa|united states(?: of america)?)$/i.test(area.country) ? 'USA United States' : '';
+    const searchable = normalize(`${areaLabel(area)} ${regionName(area)} ${countryAlias}`);
+    return tokens.every(token => searchable.includes(token));
+  });
+}

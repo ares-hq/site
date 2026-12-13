@@ -12,7 +12,7 @@ type LeftSideProps = {
 };
 
 const dashboards = ['Canopy', 'Age', 'Dive', 'Energize', 'In Show', 'Rise', 'Game Changers', 'Forward'];
-const analytics = ['Teams', 'Auto', 'TeleOp', 'Endgame', 'Matches', 'Qualifiers', 'Finals', 'Premier', 'All Events', 'Championship'];
+const analytics = ['Teams', 'Auto', 'TeleOp', 'Endgame', 'Matches', 'Qualifiers', 'Finals', 'Premier', 'All Events', 'Championship', 'Regions'];
 
 export default function LeftSide({ toggleSidebar, sidebarVisible, pageTitle, showRoute }: LeftSideProps) {
   const { c } = useTheme();

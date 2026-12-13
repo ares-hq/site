@@ -1,5 +1,5 @@
 import { supabase } from './dashboardInfo';
-import { areaKey, areaLabel, collectLocalRankPages, localRankRows, rankingArea, type RankingArea } from './local-rankings';
+import { areaKey, areaLabel, collectLocalRankPages, localRankRows, rankingArea, rankingRegions, type RankingArea, type RankingRegion } from './local-rankings';
 import type { SupportedYear, TeamInfo } from './utils/types';
 
 const cache = new Map<string, { rows: TeamInfo[]; expires: number }>();
@@ -35,4 +35,37 @@ export async function getLocalRankings(year: SupportedYear, requestedArea: Ranki
   pending.set(key, request);
   try { return await request; }
   finally { pending.delete(key); }
+}
+
+const regionCatalog = new Map<SupportedYear, { rows: RankingRegion[]; expires: number }>();
+const pendingCatalog = new Map<SupportedYear, Promise<RankingRegion[]>>();
+
+export async function getRankingRegions(year: SupportedYear): Promise<RankingRegion[]> {
+  const cached = regionCatalog.get(year);
+  if (cached && cached.expires > Date.now()) return cached.rows;
+  const existing = pendingCatalog.get(year);
+  if (existing) return existing;
+
+  // Load only on the Regions page. The standard Rankings response can be
+  // capped, which would silently hide areas whose teams are further down.
+  const request = (async () => {
+    const rows = await collectLocalRankPages<{ teamNumber: number; location: string | null }>(async after => {
+      const { data, error } = await supabase.from(`season_${year}`)
+        .select('teamNumber,location')
+        .gt('overallRank', 0)
+        .not('overallOPR', 'is', null)
+        .ilike('location', '%,%,%')
+        .gt('teamNumber', after)
+        .order('teamNumber', { ascending: true })
+        .limit(1000);
+      if (error) throw error;
+      return data ?? [];
+    });
+    const regions = rankingRegions(rows);
+    regionCatalog.set(year, { rows: regions, expires: Date.now() + TTL_MS });
+    return regions;
+  })();
+  pendingCatalog.set(year, request);
+  try { return await request; }
+  finally { pendingCatalog.delete(year); }
 }

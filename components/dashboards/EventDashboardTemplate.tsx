@@ -1,3 +1,4 @@
+import { EventScoreVariability } from './ScoreVariability';
 import { EventPublishedSchedule } from '@/components/scouting/EventPublishedSchedule';
 import { withUnrankedRegistrations } from '@/api/registration-rankings';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
@@ -538,6 +539,12 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       {eventData?.kind === 'event' && (
         <CollapsibleSection title="Scoring model illustration" storageKey="event-scoring-model">
           <EventScoringModel data={eventData.scoringModel} />
+        </CollapsibleSection>
+      )}
+
+      {eventData?.kind === 'event' && metrics.qualCount > 0 && (
+        <CollapsibleSection title="Score consistency" storageKey="event-score-consistency" defaultCollapsed>
+          <EventScoreVariability data={eventData.scoringModel} />
         </CollapsibleSection>
       )}
 

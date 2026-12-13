@@ -1,3 +1,5 @@
+import type { EventScoringData } from '../event-scoring-model';
+
 export interface TeamInfo {
   teamName?: string;
   teamNumber?: number;
@@ -73,6 +75,7 @@ export interface EventInfo {
   achievements: string;
   type?: string; // Event type (Premier, Championship, etc.)
   schedule?: EventSchedule;
+  scoringModel?: EventScoringData;
 }
 
 export interface MatchTypeAverages {

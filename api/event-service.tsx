@@ -176,6 +176,7 @@ export async function getFirstAPI(events: string[], team: number, season: Suppor
       place: formatOrdinal(rankR.rankings?.[0]?.rank),
       achievements: awardR.awards?.map((a: any) => a.name).join(' • ') || 'None',
       matches: teamMatches,
+      scoringModel: readEventScoringModel(matchR?.matches, qualR?.matchScores, season),
       eventCode: code,
       teamCount: extractTeamNumbers(allMatches).size,
       location: metadata?.venue

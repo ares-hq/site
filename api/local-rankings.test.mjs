@@ -53,3 +53,19 @@ test('each scoring phase has its own rank and eligibility; unknown is not zero',
     [1, 1, 2, 1, 2], [2, 2, 1, 1, undefined], [3, 3, undefined, 3, 1],
   ]);
 });
+
+test('the region directory groups full catalogs and accepts names or state codes', async () => {
+  const { rankingRegions, filterRankingRegions, regionName } = await import('./local-rankings.ts');
+  const regions = rankingRegions([
+    row(100, 10, 'Tucson, AZ, USA'), row(200, 11, 'Phoenix, az, usa'),
+    row(9000, 9, 'Waterloo, ON, Canada'), row(9010, 9, 'Montréal, QC, Canada'),
+    row(850, 9, 'Somewhere, Unknown, USA'),
+  ]);
+  assert.equal(regions.length, 3);
+  assert.deepEqual(filterRankingRegions(regions, 'Arizona United States'), [
+    { subdivision: 'AZ', country: 'USA', teamCount: 2 },
+  ]);
+  assert.equal(regionName(filterRankingRegions(regions, 'ontario can')[0]), 'Ontario');
+  assert.equal(regionName(filterRankingRegions(regions, 'quebec')[0]), 'Québec');
+  assert.deepEqual(filterRankingRegions(regions, 'California'), []);
+});

@@ -83,6 +83,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
       { id: 'ttele', title: 'TeleOp Rankings', keywords: 'teleop driver analytics', icon: 'radio', run: () => go('/analytics/teams/ttele') },
       { id: 'tendgame', title: 'Endgame Rankings', keywords: 'endgame analytics', icon: 'flag', run: () => go('/analytics/teams/tendgame') },
       { id: 'mranks', title: 'Match Rankings', keywords: 'matches analytics', icon: 'grid', run: () => go('/analytics/matches/mranks') },
+      { id: 'regions', title: 'Regions', keywords: 'state province local standings', icon: 'map-pin', run: () => go('/analytics/regions') },
       { id: 'allevents', title: 'All Events', keywords: 'events schedule', icon: 'calendar', run: () => go('/analytics/events/allevents') },
       { id: 'champs', title: 'Championships', keywords: 'events worlds', icon: 'award', run: () => go('/analytics/events/championships') },
       { id: 'discord', title: 'Discord Bot', keywords: 'platforms integration', icon: 'message-circle', run: () => go('/platforms/discord') },

@@ -1,3 +1,4 @@
+import { TeamScoreVariability } from './ScoreVariability';
 import LocalOprRank from './LocalOprRank';
 import TeamHistoryChart from '@/components/graphs/TeamHistoryChart';
 import TeamPublicProfile from './TeamPublicProfile';
@@ -371,6 +372,12 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
         ) : null}
         <TeamHistoryChart key={teamInfo.teamNumber} viewedSeason={seasonYear} seasons={playedHistory} played={{ [seasonYear]: true }} loading={historyLoading} incomplete={historyIncomplete} />
       </CollapsibleSection>
+
+      {displayedTeamNumber != null && eventData.length > 0 && (
+        <CollapsibleSection title="Score consistency" storageKey="team-score-consistency" defaultCollapsed>
+          <TeamScoreVariability events={eventData} team={displayedTeamNumber} season={seasonYear} />
+        </CollapsibleSection>
+      )}
 
       <CollapsibleSection title="Performance Overview" storageKey="team-overview">
         {teamInfo && (

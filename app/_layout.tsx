@@ -147,7 +147,7 @@ function InnerLayout() {
     tranks: 'Teams', tauto: 'Auto', ttele: 'TeleOp', tendgame: 'Endgame',
     mranks: 'Matches', qual: 'Qualifiers', finals: 'Finals', premier: 'Premier',
     tac: 'Terms & Conditions', privacy: 'Privacy Policy', systemstatus: 'Systems Status',
-    allevents: 'All Events', championships: 'Championship',
+    allevents: 'All Events', championships: 'Championship', regions: 'Regions',
   };
   
   const currentPage = routeLabels[pathname?.split('/').pop() || ''] || '';

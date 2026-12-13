@@ -12,6 +12,7 @@ import Binoculars from '../../assets/icons/binoculars.svg';
 import Robot from '../../assets/icons/robot.svg';
 import App from '../../assets/icons/app-store-logo.svg';
 import CaretRight from '../../assets/icons/caret-right.svg';
+import MapPin from '../../assets/icons/map-pin.svg';
 
 export type SidebarNavigate = (destination: string) => void;
 const originalIcons = {
@@ -19,6 +20,7 @@ const originalIcons = {
   users: IdentificationBadge,
   'game-controller': Controller,
   calendar: Calendar,
+  'map-pin': MapPin,
   clipboard: Binoculars,
   'message-circle': Robot,
   smartphone: App,

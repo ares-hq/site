@@ -3,7 +3,7 @@ import { isPostedEventResult } from './event-results-state';
 
 type Row = Record<string, unknown>;
 type Color = 'red' | 'blue';
-type Observation = { match: number; color: Color; teams: [number, number]; observed: number };
+export type Observation = { match: number; color: Color; teams: [number, number]; observed: number; netScore?: number; startsAt?: string; postedAt?: string };
 export type EventScoringData = { status: 'ready'; observations: Observation[] } | { status: 'awaiting' | 'incompatible' };
 
 const object = (value: unknown): Row | null =>
@@ -82,7 +82,9 @@ export function readEventScoringModel(matches: unknown, scores: unknown, season:
       const b = stationTeams.get(prefix.toUpperCase() + '2')!;
       const observed = final - penalty - excluded;
       if (observed < auto) return incompatible;
-      observations.push({ match: number, color, teams: [a, b], observed });
+      observations.push({ match: number, color, teams: [a, b], observed, netScore: final - penalty,
+        startsAt: timestamp(match.actualStartTime) ? match.actualStartTime as string : undefined,
+        postedAt: timestamp(match.postResultTime) ? match.postResultTime as string : undefined });
     }
   }
   return { status: 'ready', observations };

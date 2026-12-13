@@ -23,6 +23,7 @@ export default function Analytics({ onNavigate }: { onNavigate?: SidebarNavigate
     <AnalyticsGroup segment="teams" label="Teams" icon="users" onNavigate={onNavigate} />
     <AnalyticsGroup segment="matches" label="Matches" icon="game-controller" onNavigate={onNavigate} />
     <AnalyticsGroup segment="events" label="Events" icon="calendar" onNavigate={onNavigate} />
+    <SidebarRow label="Regions" icon="map-pin" href="/analytics/regions" onNavigate={onNavigate} />
   </SidebarSection>;
 }
 
