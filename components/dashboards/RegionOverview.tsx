@@ -56,7 +56,7 @@ export default function RegionOverview({ teams, phase }: { teams: TeamInfo[]; ph
 }
 
 const styles = StyleSheet.create({
-  panel: { padding: 14, borderRadius: 12, borderWidth: 1, rowGap: 10, marginBottom: 12 },
+  panel: { padding: 14, borderRadius: 12, borderWidth: 1, rowGap: 10 },
   metrics: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, rowGap: 8 },
   stat: { minWidth: 72, gap: 2, flexGrow: 1 },
   distribution: { gap: 5, maxWidth: 560 },

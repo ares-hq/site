@@ -1,3 +1,4 @@
+import RegionEvents from '@/components/dashboards/RegionEvents';
 import RegionDirectoryList from '@/components/dashboards/RegionDirectoryList';
 import type { RegionDirectoryTeam } from '@/api/region-directory';
 import { getRegionDirectoryTeams } from '@/api/region-directory-service';
@@ -240,8 +241,11 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
           </View>
         )}
 
-        {regionDashboard && !loading && teams.length > 0 && (
-          <RegionOverview teams={teams} phase={selectedMetric.id} />
+        {regionDashboard && !loading && (
+          <View style={styles.regionGrid}>
+            {teams.length > 0 && <View style={styles.regionPanel}><RegionOverview teams={teams} phase={selectedMetric.id} /></View>}
+            <View style={styles.regionPanel}><RegionEvents key={directoryKey} area={regionDashboard} year={selectedYear} /></View>
+          </View>
         )}
 
         <DataTable
@@ -261,6 +265,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
 };
 
 const styles = StyleSheet.create({
+  regionGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12, marginBottom: 12 },
+  regionPanel: { flexBasis: 330, flexGrow: 1, flexShrink: 1, minWidth: 0 },
   rankingNavigation: { flexDirection: 'row', alignItems: 'center', gap: 14, flexWrap: 'wrap' },
   metricRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 4, marginBottom: 10 },
   metricButton: { borderRadius: 8, paddingHorizontal: 10, minHeight: 34, justifyContent: 'center' },
