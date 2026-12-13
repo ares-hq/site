@@ -36,6 +36,8 @@ type DataTableProps = {
   data: 'overall' | 'auto' | 'teleop' | 'endgame';
   selectedYear?: SupportedYear;
   loading?: boolean;
+  areaId?: string;
+  focusedTeam?: number;
 };
 
 const ALL_COLUMNS = [
@@ -46,15 +48,15 @@ const ALL_COLUMNS = [
   { label: 'Location', value: 'location' },
 ];
 
-export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, loading = false }: DataTableProps) {
+export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, loading = false, areaId, focusedTeam }: DataTableProps) {
   const t = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
   const isSmallScreen = width < 700;
 
   type Column = 'teamNumber' | 'teamName' | 'overallOPR' | 'overallRank' | 'location';
-  const [view, setView] = useTabViewState(`team-table:${data}:${selectedYear}`, {
-    query: '', sortAsc: true, page: 0, sortColumn: 'overallRank' as Column,
+  const [view, setView] = useTabViewState(areaId ? `team-table:local:${areaId}:${selectedYear}:${focusedTeam ?? ""}` : `team-table:${data}:${selectedYear}`, {
+    query: '', sortAsc: true, page: focusedTeam ? -1 : 0, sortColumn: 'overallRank' as Column,
     columns: ALL_COLUMNS.map(({ value }) => value),
   }, (raw, defaults) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return defaults;
@@ -78,11 +80,11 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
 
   const exactNumber = exactTeamNumber(query);
   const [exact, setExact] = useState<{ year: SupportedYear; number: number; row: TeamInfo | null; unavailable: boolean }>();
-  const known = useMemo(() => withUnrankedRegistrations(teams, verifiedEventRegistrations(selectedYear),
-    (team) => team.teamNumber, registrationTeamRow), [teams, selectedYear]);
+  const known = useMemo(() => areaId ? teams : withUnrankedRegistrations(teams, verifiedEventRegistrations(selectedYear),
+    (team) => team.teamNumber, registrationTeamRow), [teams, selectedYear, areaId]);
   const exactKnown = exactNumber != null && known.some((team) => team.teamNumber === exactNumber);
   useEffect(() => {
-    if (loading || exactKnown || exactNumber == null) return;
+    if (areaId || loading || exactKnown || exactNumber == null) return;
     let active = true;
     const delay = setTimeout(() => {
       void Promise.allSettled([getRegisteredEvents(selectedYear, exactNumber), getOfficialTeam(selectedYear, exactNumber)])
@@ -96,9 +98,9 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
         });
     }, 240);
     return () => { active = false; clearTimeout(delay); };
-  }, [exactKnown, exactNumber, loading, selectedYear]);
-  const exactResult = exact?.year === selectedYear && exact.number === exactNumber ? exact : null;
-  const checkingExact = !loading && exactNumber != null && !exactKnown && !exactResult;
+  }, [areaId, exactKnown, exactNumber, loading, selectedYear]);
+  const exactResult = !areaId && exact?.year === selectedYear && exact.number === exactNumber ? exact : null;
+  const checkingExact = !areaId && !loading && exactNumber != null && !exactKnown && !exactResult;
 
   const filtered = useMemo(() => {
     if (query.trim()) return exactResult?.row ? [exactResult.row, ...filterTeams(known, query)] : filterTeams(known, query);
@@ -116,7 +118,10 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   }, [query, sortAsc, sortColumn, data, known, exactResult]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / ITEMS_PER_PAGE));
-  const shownPage = Math.min(page, totalPages - 1);
+  const firstPage = focusedTeam && page < 0
+    ? Math.floor(Math.max(0, filtered.findIndex(team => team.teamNumber === focusedTeam)) / ITEMS_PER_PAGE)
+    : 0;
+  const shownPage = Math.min(page < 0 ? firstPage : page, totalPages - 1);
   const paginated = filtered.slice(shownPage * ITEMS_PER_PAGE, (shownPage + 1) * ITEMS_PER_PAGE);
 
   const handleSort = (column: Column) => {
@@ -238,7 +243,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           <HeadCell label="OPR" flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallOPR'} dir={colDir} onPress={() => handleSort('overallOPR')} />
         )}
         {visibleColumns.includes('rank') && (
-          <HeadCell label="Rank" flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
+          <HeadCell label={areaId && !isSmallScreen ? 'Local rank' : 'Rank'} flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
         )}
         {visibleColumns.includes('location') && (
           <HeadCell label="Location" flex={1.5} align="right" sortable alignSortLabel active={sortColumn === 'location'} dir={colDir} onPress={() => handleSort('location')} />
@@ -254,7 +259,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
           { key: 'location', flex: 1.5, align: 'right' },
         ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
-        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : 'No teams to show'} />
+        <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : areaId ? 'No scored teams in this area for this season' : 'No teams to show'} />
       ) : (
         <View style={loading ? { opacity: 0.4 } : undefined} pointerEvents={loading ? 'none' : 'auto'}>
         {paginated.map((item, index) => (
@@ -262,6 +267,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
             key={item.teamNumber?.toString() ?? `row-${index}`}
             first={index === 0}
             last={index === paginated.length - 1}
+            active={focusedTeam != null && item.teamNumber === focusedTeam}
             onPress={() => openTeam(item.teamNumber)}
           >
             {visibleColumns.includes('teamNumber') && <Cell flex={1} numeric tone="accent">{item.teamNumber}</Cell>}

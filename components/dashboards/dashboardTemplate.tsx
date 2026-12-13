@@ -1,3 +1,4 @@
+import LocalOprRank from './LocalOprRank';
 import TeamHistoryChart from '@/components/graphs/TeamHistoryChart';
 import TeamPublicProfile from './TeamPublicProfile';
 import { attachHourlyAverages, getAverageByMatchType, getAveragePlace, getAwards } from '@/api/algorithms/averageMatchScores';
@@ -362,7 +363,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
       />
       {seasonStatus}
 
-      <OprBreakdownCard teamInfo={teamInfo} averageOPR={averageOPR} />
+      <OprBreakdownCard teamInfo={teamInfo} averageOPR={averageOPR} year={seasonYear} />
 
       <CollapsibleSection title="Trend" storageKey="team-trend">
         {containerWidth > 0 && matches.length > 0 ? (
@@ -633,7 +634,7 @@ function metric(value: number | null | undefined): number | null {
 }
 
 /** "Season OPR" card — big overall number + a tight per-phase breakdown row underneath. */
-function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averageOPR: AvgOPR }) {
+function OprBreakdownCard({ teamInfo, averageOPR, year }: { teamInfo: TeamInfo; averageOPR: AvgOPR; year: SupportedYear }) {
   const t = useTheme();
 
   const overall = metric(teamInfo.overallOPR);
@@ -686,6 +687,7 @@ function OprBreakdownCard({ teamInfo, averageOPR }: { teamInfo: TeamInfo; averag
           );
         })}
       </View>
+      <LocalOprRank team={teamInfo} year={year} />
     </View>
   );
 }

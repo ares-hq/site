@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { areaFromLocation, collectLocalRankPages, localRankRows, rankingArea } from './local-rankings.ts';
+
+const area = { subdivision: 'AZ', country: 'USA' };
+const row = (teamNumber, overallOPR, location = 'Tucson, AZ, USA', overallRank = 9) => ({ teamNumber, overallOPR, location, overallRank });
+
+test('uses the home subdivision and country, not venue or an incomplete city/country string', () => {
+  assert.deepEqual(areaFromLocation('Tucson, AZ, USA'), area);
+  assert.deepEqual(areaFromLocation('Some neighborhood, Montréal, Québec, Canada'), { subdivision: 'Québec', country: 'Canada' });
+  for (const location of [null, 'Tucson, USA', 'Tucson, , USA', 'Tucson, Unknown, USA', 'Tucson, AZ, N/A']) {
+    assert.equal(areaFromLocation(location), null);
+  }
+  for (const bad of ['A%', '_', 'AZ, USA', 'AZ*', ['AZ'], 'AZ\\']) assert.equal(rankingArea(bad, 'USA'), null);
+});
+
+test('ranks scored neighbors by season OPR with shared ranks; preserves scored zero and excludes unknowns', () => {
+  const rows = [
+    row(1, 12), row(2, 22), row(3, 22, 'PHOENIX, az, usa'), row(4, 0), row(5, -1),
+    row(6, 100, 'Paris, AZ, France'), row(7, 100, 'Fremont, CA, USA'), row(8, 80, undefined, 0),
+    row(9, null), row(10, undefined), row(11, 4, 'Phoenix, Other AZ, USA'),
+  ];
+  assert.deepEqual(localRankRows(rows, area).map(x => [x.teamNumber, x.overallRank, x.overallOPR]), [
+    [2, 1, 22], [3, 1, 22], [1, 3, 12], [4, 4, 0], [5, 5, -1],
+  ]);
+  assert.equal(rows[0].overallRank, 9);
+});
+
+test('continues through server-limited and short pages; errors do not return partial ranks', async () => {
+  const ids = [1, 3, 250, 1001, 1002];
+  const reads = [];
+  const rows = await collectLocalRankPages(async after => {
+    reads.push(after);
+    return ids.filter(id => id > after).slice(0, 2).map(id => row(id, id));
+  });
+  assert.deepEqual(rows.map(x => x.teamNumber), ids);
+  assert.deepEqual(reads, [0, 3, 1001, 1002]);
+  await assert.rejects(collectLocalRankPages(async () => [row(1, 5)]));
+  await assert.rejects(collectLocalRankPages(async after => {
+    if (after) throw new Error('network');
+    return [row(1, 5)];
+  }), /network/);
+});

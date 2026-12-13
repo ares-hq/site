@@ -1,3 +1,7 @@
+import { areaKey, areaLabel, rankingArea } from '@/api/local-rankings';
+import { getLocalRankings } from '@/api/local-rankings-service';
+import { useTheme } from '@/components/shared/theme';
+import { Link, useLocalSearchParams, useRouter } from 'expo-router';
 import { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { useTabViewState } from '@/components/shared/useTabViewState';
@@ -14,7 +18,6 @@ import {
   StatusBar,
   StyleSheet,
   Text,
-  useWindowDimensions,
   View
 } from 'react-native';
 import { getAllTeams } from '@/api/dashboardInfo';
@@ -37,17 +40,27 @@ const GAME_NAMES: Record<SupportedYear, string> = {
 };
 
 const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle, dataType, summary }) => {
-  const { width } = useWindowDimensions();
+  const t = useTheme();
+  const router = useRouter();
+  const { subdivision, country, year, focusTeam } = useLocalSearchParams<{
+    subdivision?: string; country?: string; year?: string; focusTeam?: string;
+  }>();
+  const area = React.useMemo(() => dataType === 'overall' ? rankingArea(subdivision, country) : null, [dataType, subdivision, country]);
+  const areaId = area ? areaKey(area) : '';
+  const startYear = area ? SUPPORTED_YEARS.find(value => String(value) === year) ?? DEFAULT_SEASON : DEFAULT_SEASON;
+  const focusedId = typeof focusTeam === 'string' && /^[1-9]\d{0,7}$/.test(focusTeam) ? Number(focusTeam) : undefined;
   const { isDarkMode } = useDarkMode();
   const { setPageTitleInfo } = usePageTitleContext();
 
   // State variables
-  const [selectedYear, setSelectedYear, viewReady] = useTabViewState<SupportedYear>(`team-year:${dataType}`, DEFAULT_SEASON,
+  const [worldYear, setWorldYear, worldViewReady] = useTabViewState<SupportedYear>(`team-year:${dataType}`, DEFAULT_SEASON,
     (raw, fallback) => SUPPORTED_YEARS.find((year) => year === raw) ?? fallback);
+  const selectedYear = area ? startYear : worldYear;
+  const viewReady = !!area || worldViewReady;
   const request = useRef(0);
-  const [result, setResult] = useState<{ year: SupportedYear; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
+  const [result, setResult] = useState<{ year: SupportedYear; areaId: string; teams: TeamInfo[]; updated: Date | null; error: string | null } | null>(null);
   const [refreshYear, setRefreshYear] = useState<SupportedYear | null>(null);
-  const current = result?.year === selectedYear ? result : null;
+  const current = result?.year === selectedYear && result.areaId === areaId ? result : null;
   const teams = current?.teams ?? [];
   const lastUpdated = current?.updated;
   const loading = !viewReady || !current;
@@ -64,18 +77,19 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
     const token = ++request.current;
     setRefreshYear(isRefresh ? year : null);
     try {
-      const teams = await getAllTeams(year, 0, { throwOnError: true });
-      if (token === request.current) setResult({ year, teams: teams ?? [], updated: new Date(), error: null });
+      const teams = area ? await getLocalRankings(year, area, isRefresh) : await getAllTeams(year, 0, { throwOnError: true });
+      if (token === request.current) setResult({ year, areaId, teams: teams ?? [], updated: new Date(), error: null });
     } catch {
-      if (token === request.current) setResult({ year, teams: [], updated: null, error: 'Failed to fetch teams data' });
+      if (token === request.current) setResult({ year, areaId, teams: [], updated: null, error: area ? 'Couldn’t load local rankings' : 'Failed to fetch teams data' });
     } finally {
       if (token === request.current) setRefreshYear(null);
     }
-  }, []);
+  }, [area, areaId]);
 
   const handleYearChange = useCallback((year: SupportedYear) => {
-    setSelectedYear(year);
-  }, [setSelectedYear]);
+    if (area) router.setParams({ year: String(year) });
+    else setWorldYear(year);
+  }, [area, router, setWorldYear]);
 
   const onRefresh = useCallback(() => {
     fetchTeams(selectedYear, true);
@@ -95,9 +109,16 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
   }, [selectedYear, setPageTitleInfo]);
 
 
+  const worldLink = area ? (
+    <Link href="/analytics/teams/tranks" style={[t.font.small, { color: t.c.accentText, alignSelf: 'flex-start', paddingVertical: 8 }]}>
+      Worldwide rankings
+    </Link>
+  ) : null;
+
   if (error) {
     return (
       <View style={[styles.container]}>
+        {worldLink}
         <ErrorState error={error} onRetry={onRefresh} />
       </View>
     );
@@ -121,16 +142,17 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
       >
         <View style={styles.header}>
           <Text style={[styles.title, { color: isDarkMode ? '#F9FAFB' : '#111827' }]}>
-            {pageTitle}
+            {area ? `${areaLabel(area)} rankings` : pageTitle}
           </Text>
           <Text style={[styles.subtitle, { color: isDarkMode ? '#9CA3AF' : '#6B7280' }]}>
             {getSeasonName(selectedYear)}
           </Text>
-          {!!summary && (
+          {(area || summary) && (
             <Text style={[styles.summary, { color: isDarkMode ? '#8A94A3' : '#8A94A3' }]}>
-              {summary}
+              {area ? 'Scored teams based here, ranked by season OPR.' : summary}
             </Text>
           )}
+          {worldLink}
           <MetaRow
             items={[
               { icon: 'users', label: 'Teams Loaded', value: loading ? 'Loading…' : teams.length },
@@ -165,6 +187,8 @@ const TeamAnalyticsTemplate: React.FC<TeamAnalyticsTemplateProps> = ({ pageTitle
           data={dataType}
           selectedYear={selectedYear}
           loading={loading}
+          areaId={areaId || undefined}
+          focusedTeam={area ? focusedId : undefined}
         />
       </ScrollView>
     </View>
