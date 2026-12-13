@@ -204,18 +204,6 @@ export async function collectCountedRegionPages<T extends { teamNumber?: number 
   return rows.length === total ? rows : null;
 }
 
-/** Exact rank, inclusive rank range, or "top N". Empty/invalid input
- * returns null; callers keep the unfiltered table while the user types. */
-export function readRegionRankFilter(value: string): { min: number; max: number } | null {
-  const query = value.trim();
-  const positive = (s: string) => /^([1-9]\d{0,5})$/.test(s) ? Number(s) : 0;
-  const top = /^top\s+([1-9]\d{0,5})$/i.exec(query);
-  if (top) return { min: 1, max: Number(top[1]) };
-  const parts = query.split(/\s*[-–—]\s*/);
-  if (parts.length > 2 || !parts.every(positive)) return null;
-  const min = Number(parts[0]), max = Number(parts.at(-1));
-  return min <= max ? { min, max } : null;
-}
 export function routeRegion(area: RankingArea) {
   return area.subdivision + '~' + area.country;
 }
