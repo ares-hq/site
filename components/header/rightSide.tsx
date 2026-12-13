@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useDarkMode } from '@/context/DarkModeContext';
+import { refreshWebPage } from '@/components/shared/pullToRefresh';
 import { webTransition } from '@/components/shared/motion';
 import { searchSeasonForLocation } from './searchSeason';
 import { useGlobalSearchParams, usePathname, useRouter } from 'expo-router';
@@ -53,7 +54,7 @@ const RightSide = ({ compact = false }: { compact?: boolean }) => {
   const currentYear = searchSeasonForLocation(pathname, params.year);
   const refresh = () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      window.location.reload();
+      refreshWebPage();
       return;
     }
     router.replace({ pathname, params } as any);
