@@ -112,3 +112,20 @@ details[open] > .marker-key-toggle .marker-key-chevron { transform: none; }
   content: ""; display: inline-block; flex: 0 0 9px; width: 9px; height: 9px;
   border-radius: 2px; background: var(--heat-color);
 }
+
+/* Schematic piece sequence; the coordinates and spacing are not scored. */
+.flower-key { margin-top: 6px; }
+.flower-key strong { color: var(--ink); }
+.match-evidence .flower-key-grid {
+  display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 138px),1fr));
+  gap: 7px 12px; padding: 0; margin: 4px 0 6px;
+}
+.flower-key-grid > li { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.flower-key-sequence, .flower-key-legend, .flower-key-legend > span {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
+}
+.flower-key-sequence { min-height: 14px; }
+.match-evidence .flower-key-legend { gap: 3px 10px; margin: 3px 0 0; }
+.flower-piece { display: inline-block; width: 9px; height: 9px; border-radius: 50%; border: 1px solid #744d06; background: #f2be3e; }
+.flower-piece[data-piece="RED_NECTAR"] { border-color: #861c31; background: #e65065; }
+.flower-piece[data-piece="BLUE_NECTAR"] { border-color: #215197; background: #5b99ef; }

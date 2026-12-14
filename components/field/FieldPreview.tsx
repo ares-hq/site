@@ -52,7 +52,8 @@ function MatchFieldBody({ seasonYear, match, showFieldDetails }: { seasonYear: S
     : bioBuzzMappedPhase || phases[0];
   const rows = areas.filter((value) => value.phase === phase);
   const grid = phase === 'autonomous' ? evidence?.junctions.auto : phase === 'driver' ? evidence?.junctions.final : null;
-  const flowers = phase === 'match' ? evidence?.flowers : null;
+  // FIRST publishes a final shared Flower snapshot, not phase-by-phase locations.
+  const flowers = phase === 'match' || phase === 'driver' ? evidence?.flowers : null;
   const classifier = phase === 'autonomous' ? evidence?.classifier?.auto : phase === 'driver' ? evidence?.classifier?.driver : null;
   const overlay = grid || rows.length || flowers || classifier ? {
     type: 'ares:field-overlay:v1',

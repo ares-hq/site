@@ -68,8 +68,10 @@ const artifacts = new Set(['NONE','PURPLE','GREEN']);
 // coordinates and offsets used by the base field. Mark the recorded count,
 // never an inferred order or height inside the Flower.
 const flowerLocations = {
-  'flower-red': [-69,24,24], 'flower-scoring': [-24,24,-69],
-  'flower-blue': [69,24,-24], 'flower-audience': [24,24,69],
+  'flower-red': { marker:'F1', label:'Red alliance wall', point:[-69,24,24] },
+  'flower-blue': { marker:'F2', label:'Blue alliance wall', point:[69,24,-24] },
+  'flower-scoring': { marker:'F3', label:'Scoring wall', point:[-24,24,-69] },
+  'flower-audience': { marker:'F4', label:'Audience wall', point:[24,24,69] },
 };
 const nonnegative = (n, limit) => Number.isSafeInteger(n) && n >= 0 && n <= limit;
 const str = (s, len) => typeof s === 'string' && s.length <= len
@@ -135,7 +137,7 @@ function normalizeFlowers(raw) {
     const label = str(record.label,56);
     if (!label) continue;
     seen.add(record.id);
-    result.push({label,point:flowerLocations[record.id],pieces:[...record.pieces]});
+    result.push({id:record.id,label,point:flowerLocations[record.id].point,pieces:[...record.pieces]});
   }
   return result;
 }
@@ -364,10 +366,17 @@ export function buildOverlay(g, overlay) {
       markers.push({point:[x,poleTop[type]+3,z],label:text,kind:'counts'});
     }
   }
-  for (const flower of overlay.flowers) {
-    if (!flower.pieces.length) continue;
-    markers.push({point:flower.point,label:flower.pieces.length + (flower.pieces.length === 1 ? ' piece' : ' pieces'),kind:'flower'});
-  }
+  // The four numbered markers key to the same containers in every view.
+  // Add no count or marker when the score does not report that container.
+  const flowerById = new Map(overlay.flowers.map(flower => [flower.id, flower]));
+  const flowerKey = overlay.flowers.length ? Object.entries(flowerLocations).map(([id, location]) => {
+    const pieces = flowerById.get(id)?.pieces ?? null;
+    if (pieces !== null) {
+      markers.push({point:location.point,label:location.marker + ' · ' + pieces.length,kind:'flower'});
+    }
+    return {label:location.label,marker:location.marker,pieces};
+  }) : [];
+
   const positioned = new Map();
   for (const entry of overlay.areas) {
     if (!entry.anchor) continue;
@@ -382,5 +391,5 @@ export function buildOverlay(g, overlay) {
   }
   const mode = exact ? (overlay.areas.length?'mixed':'junctions')
     : overlay.flowers.length ? 'flowers' : overlay.classifier ? 'classifier' : positioned.size ? 'areas' : 'summary';
-  return {active:true,mode,markers,positioned};
+  return {active:true,mode,markers,positioned,flowerKey};
 }

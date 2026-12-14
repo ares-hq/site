@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 import { EventPracticeSchedule } from '@/components/scouting/EventPracticeSchedule';
 import { PublishedMatchSchedule } from '@/components/scouting/PublishedMatchSchedule';
 import { offlineScheduleRows, readPublishedSchedule, type PublishedMatch } from '@/components/scouting/publishedSchedule';
@@ -1756,6 +1757,7 @@ export default function ScoutSheetTemplate() {
                           <CellView flex={1}>
                             <View style={{ flex: 1, minWidth: 0 }}>
                               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                {!compact && <TeamAvatar teamNumber={row.teamNumber} size={16} />}
                                 <Text style={[styles.teamNum, { color: t.c.accentText }]}>{row.teamNumber}</Text>
                                 <Text style={[styles.teamName, { color: t.c.textMuted }]} numberOfLines={1}>
                                   {row.teamName}

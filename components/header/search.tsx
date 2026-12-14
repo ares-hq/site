@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 // SearchDropdown.tsx — global team / event search used in the header.
 import { exactTeamNumber } from '@/api/official-team';
 import { filterTeams } from '@/api/algorithms/filter';
@@ -259,13 +260,11 @@ const SearchDropdown: React.FC<Props> = ({
           { backgroundColor: selected ? t.c.rowHover : 'transparent' },
         ]}
       >
-        <View style={[styles.rowIcon, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
-          <Feather
-            name={item.type === 'team' ? 'users' : 'calendar'}
-            size={13}
-            color={selected ? t.c.accent : t.c.textMuted}
-          />
-        </View>
+        {item.type === 'team' ? <TeamAvatar teamNumber={item.teamNumber} size={22} /> : (
+          <View style={[styles.rowIcon, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }]}>
+            <Feather name="calendar" size={13} color={selected ? t.c.accent : t.c.textMuted} />
+          </View>
+        )}
         <View style={{ flex: 1 }}>
           <Text style={styles.rowTitle} numberOfLines={1}>
             <Highlight text={item.title} query={showingRecents ? '' : query} color={t.c.text} matchColor={t.c.accentText} />

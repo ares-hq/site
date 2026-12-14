@@ -115,14 +115,14 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
 
       {open && (
         <View style={[styles.breakdown, { backgroundColor: t.c.bg, borderTopColor: t.c.hairline }]}>
-          <View style={styles.breakdownHead}>
+          {!(seasonYear === 2026 && level !== 'practice' && eventCode && !loadingDetails) && <View style={styles.breakdownHead}>
             <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Score breakdown</Text>
             <View style={styles.breakdownTotals}>
               <Text style={[styles.btNum, { color: redC }]}>{redScore}</Text>
               <Text style={{ color: t.c.textFaint, fontSize: 12 }}>vs</Text>
               <Text style={[styles.btNum, { color: blueC }]}>{blueScore}</Text>
             </View>
-          </View>
+          </View>}
           {!eventCode ? (
             <Text style={{ color: t.c.textFaint, fontSize: 12, paddingVertical: 10 }}>
               Score breakdown isn&apos;t available for this match.

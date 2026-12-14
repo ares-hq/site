@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 import type { EventRegistration } from '@/api/event-registration-roster';
 import EventFieldOutlook from './EventFieldOutlook';
 import { getEventForecastRatings } from '@/api/event-forecast-service';
@@ -495,6 +496,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                   {compactRank ? (
                     <View style={styles.compactRankTeam}>
                       <View style={styles.compactRankHeading}>
+                        <TeamAvatar teamNumber={r.teamNumber} size={16} />
                         <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
                         {oprRank != null && <Text style={[t.font.caption, { color: t.c.textMuted }]}>OPR #{oprRank}</Text>}
                       </View>
@@ -507,6 +509,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                     </View>
                   ) : (
                     <>
+                      <TeamAvatar teamNumber={r.teamNumber} size={18} />
                       <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
                       <Text style={[styles.rankTeamName, { color: t.c.textMuted }]} numberOfLines={1}>{r.teamName}</Text>
                     </>
@@ -683,7 +686,7 @@ const styles = StyleSheet.create({
   statRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginBottom: 4 },
   compactRanks: { padding: 8 },
   compactRankTeam: { flex: 1, minWidth: 0, paddingVertical: 7, gap: 2 },
-  compactRankHeading: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap', gap: 5 },
+  compactRankHeading: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5 },
   compactPhaseRow: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 6 },
   compactPhase: { fontSize: 10.5, lineHeight: 14, fontVariant: ['tabular-nums'] },
   rankTeamNum: { fontSize: 13.5, fontWeight: '700', fontVariant: ['tabular-nums'] },

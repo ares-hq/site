@@ -292,6 +292,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     return (
       <View style={{ flex: 1 }} onLayout={handleLayout}>
         <PageHeader title={team.teamName ? `${team.teamNumber} ${team.teamName}` : `Team ${team.teamNumber}`}
+          avatarTeamNumber={team.teamNumber}
           subtitle={team.location && team.location !== 'N/A' ? team.location : undefined}
           inlineTitleSize={titleSize}
           right={seasonPicker(team.teamNumber)} />
@@ -358,6 +359,7 @@ export const DashboardTemplate = ({ seasonYear }: DashboardProps) => {
     <View style={{ flex: 1 }} onLayout={handleLayout}>
       <PageHeader
         title={`${teamInfo?.teamNumber} ${teamInfo?.teamName}`}
+        avatarTeamNumber={displayedTeamNumber ?? undefined}
         subtitle={subtitleBits}
         inlineTitleSize={titleSize}
         right={displayedTeamNumber ? seasonPicker(displayedTeamNumber, true) : undefined}

@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261206.11';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261214.1';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -188,6 +188,53 @@ function addFieldMarkerAnnotation(text) {
   annotationList.appendChild(item);
 }
 
+const flowerPieceLabels = {POLLEN:'Pollen', RED_NECTAR:'Red nectar', BLUE_NECTAR:'Blue nectar'};
+
+function addFlowersToMarkerKey(flowers) {
+  const item = document.createElement('li');
+  item.className = 'flower-key';
+  const title = document.createElement('strong');
+  title.textContent = 'Final Flower contents';
+  const rows = document.createElement('ul');
+  rows.className = 'flower-key-grid';
+  for (const {label,marker,pieces} of flowers) {
+    const row = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = marker + ' · ' + label;
+    const seq = document.createElement('span');
+    seq.className = 'flower-key-sequence';
+    if (!pieces?.length) {
+      seq.textContent = pieces === null ? 'Not reported' : 'Empty';
+    } else {
+      seq.setAttribute('role', 'img');
+      seq.setAttribute('aria-label', pieces.map(piece => flowerPieceLabels[piece]).join(', '));
+      for (const piece of pieces) {
+        const token = document.createElement('span');
+        token.className = 'flower-piece';
+        token.dataset.piece = piece;
+        token.title = flowerPieceLabels[piece];
+        token.setAttribute('aria-hidden', 'true');
+        seq.appendChild(token);
+      }
+    }
+    row.append(name,seq);
+    rows.appendChild(row);
+  }
+  const legend = document.createElement('p');
+  legend.className = 'flower-key-legend';
+  for (const [token,name] of Object.entries(flowerPieceLabels)) {
+    const tag = document.createElement('span');
+    const swatch = document.createElement('span');
+    swatch.className = 'flower-piece';
+    swatch.dataset.piece = token;
+    swatch.setAttribute('aria-hidden', 'true');
+    tag.append(swatch,name);
+    legend.appendChild(tag);
+  }
+  item.append(title,rows,legend);
+  annotationList.appendChild(item);
+}
+
 function clearMatchEvidence() {
   overlayFaces.length = 0;
   overlayMarkers = [];
@@ -264,13 +311,13 @@ async function applyMatchEvidence(data) {
       const aggregate = rendered.positioned?.size
         ? ' Numbered markers indicate scoring areas, not piece positions.'
         : !exact && !evidence.flowers.length && !evidence.classifier ? 'Scoring totals available; no positions in this feed.' : '';
-      const flowers = evidence.flowers.length ? 'Flower markers show recorded piece counts, not piece positions.' : '';
+      const flowers = evidence.flowers.length ? 'Flower markers show final recorded contents in the field key, not exact piece positions.' : '';
       const classifier = evidence.classifier ? 'Classifier colors are shown in recorded order, not as field positions.' : '';
       evidenceSummary.textContent = match + [exact,aggregate.trim(),flowers,classifier].filter(Boolean).join(' ');
       matchEvidence.hidden = false;
       overlaySwitch.hidden = !overlayFaces.length && !overlayMarkers.length;
       overlayToggle.checked = true;
-      if (rendered.positioned?.size || (!embed && (evidence.flowers.length || evidence.classifier))) {
+      if (rendered.positioned?.size || rendered.flowerKey?.length || (!embed && evidence.classifier)) {
         annotationDetails.hidden = false;
         annotationList.replaceChildren();
         for (const entry of evidence.areas) {
@@ -283,13 +330,7 @@ async function applyMatchEvidence(data) {
           const suffix = entry.unit === 'points' ? ' pts' : '';
           addFieldMarkerAnnotation(marker.label + '. ' + entry.label + ' (' + entry.phase + '): ' + values + suffix);
         }
-        for (const flower of embed ? [] : evidence.flowers) {
-          const pieces = [['POLLEN','pollen'],['RED_NECTAR','red nectar'],['BLUE_NECTAR','blue nectar']]
-            .map(([token,label]) => [flower.pieces.filter(piece => piece === token).length,label])
-            .filter(([quantity]) => quantity > 0)
-            .map(([quantity,label]) => quantity + ' ' + label).join(', ');
-          addFieldMarkerAnnotation(flower.label + ': ' + (pieces || '0 pieces recorded'));
-        }
+        if (rendered.flowerKey?.length) addFlowersToMarkerKey(rendered.flowerKey);
         if (!embed && evidence.classifier) {
           const classifierNames = {NONE:'Empty',PURPLE:'Purple',GREEN:'Green'};
           for (const [side,colors] of [['Red',evidence.classifier.red],['Blue',evidence.classifier.blue]]) {

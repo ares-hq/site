@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 import { webTransition } from '@/components/shared/motion';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
@@ -146,6 +147,7 @@ export function PageHeader({
   right,
   stackRight = false,
   inlineTitleSize,
+  avatarTeamNumber,
 }: {
   title: string;
   subtitle?: string;
@@ -153,15 +155,22 @@ export function PageHeader({
   stackRight?: boolean;
   /** Optional compact title for a mobile-only inline accessory. */
   inlineTitleSize?: number;
+  avatarTeamNumber?: number;
 }) {
   const t = useTheme();
   const compactInline = inlineTitleSize !== undefined && !stackRight;
   return (
     <View style={[styles.pageHeader, stackRight && styles.pageHeaderStacked, compactInline && styles.pageHeaderCompactInline]}>
       <View style={[stackRight ? styles.pageHeaderFullTitle : styles.pageHeaderTitle, compactInline && styles.pageHeaderCompactTitle]}>
-        <Text accessibilityRole="header" aria-level={1} style={[t.font.display as TextStyle, { color: t.c.text }, compactInline && { fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }, compactInline && Platform.OS === 'web' && ({ textWrap: 'balance', overflowWrap: 'anywhere' } as TextStyle)]}>{title}</Text>
+        <View style={styles.pageTitleLine}>
+          {(!compactInline || !subtitle) && <TeamAvatar teamNumber={avatarTeamNumber} size={compactInline ? 19 : 30} marginEnd={compactInline ? 5 : 8} />}
+          <Text accessibilityRole="header" aria-level={1} style={[t.font.display as TextStyle, { color: t.c.text, minWidth: 0, flexShrink: 1 }, compactInline && { fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }, compactInline && Platform.OS === 'web' && ({ textWrap: 'balance', overflowWrap: 'anywhere' } as TextStyle)]}>{title}</Text>
+        </View>
         {!!subtitle && (
-          <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, marginTop: 4 }]}>{subtitle}</Text>
+          <View style={[styles.pageTitleLine, { marginTop: 4 }]}>
+            {compactInline && <TeamAvatar teamNumber={avatarTeamNumber} size={17} marginEnd={5} />}
+            <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, minWidth: 0, flexShrink: 1 }]}>{subtitle}</Text>
+          </View>
         )}
       </View>
       {right}
@@ -267,6 +276,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 16,
   },
+  pageTitleLine: { flexDirection: 'row', alignItems: 'center', minWidth: 0 },
   pageHeaderStacked: { flexDirection: 'column', justifyContent: 'flex-start', flexWrap: 'nowrap', gap: 6 },
   pageHeaderFullTitle: { width: '100%', minWidth: 0 },
   pageHeaderTitle: { flex: 1, minWidth: 200 },

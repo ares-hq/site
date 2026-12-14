@@ -4,6 +4,8 @@ import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 
+import { bioBuzzBreakdown, type BioBuzzRow } from './bioBuzzPoints';
+
 interface MatchScoreBreakdownProps {
   match: Pick<MatchInfo, 'date' | 'matchType'> & {
     redAlliance: Partial<MatchInfo['redAlliance']>;
@@ -73,6 +75,10 @@ export default function MatchScoreBreakdown({
   
   // Check if this is a practice match
   const isPracticeMatch = match?.matchType?.toUpperCase() === 'PRACTICE';
+
+  if (matchSeason === 2026 && !isPracticeMatch && !loadingScores) {
+    return <BioBuzzScoreTable red={getAlliance('red') ?? {}} blue={getAlliance('blue') ?? {}} match={match} />;
+  }
 
   // Filter point totals based on season
   const getRelevantPointTotals = (season: number): string[] => {
@@ -533,6 +539,67 @@ export default function MatchScoreBreakdown({
       </View>
     </View>
   );
+}
+
+function BioBuzzScoreTable({ red, blue, match }: {
+  red: Record<string, unknown>;
+  blue: Record<string, unknown>;
+  match: MatchScoreBreakdownProps['match'];
+}) {
+  const { c, isDark } = useTheme();
+  const { width } = useWindowDimensions();
+  const column = width < 420 ? 56 : 76;
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const redColor = isDark ? ALLIANCE.red.dark : ALLIANCE.red.light;
+  const blueColor = isDark ? ALLIANCE.blue.dark : ALLIANCE.blue.light;
+  const numeric = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? n : null;
+  const heads = [numeric(red.totalPoints) ?? numeric(match.redAlliance.totalPoints),
+    numeric(blue.totalPoints) ?? numeric(match.blueAlliance.totalPoints)];
+  const value = (n: number | null, side: 'red' | 'blue', child = false, strong = false) => (
+    <Text style={[styles.statValue, { width: column, color: !n ? c.textMuted : side === 'red' ? redColor : blueColor,
+      backgroundColor: side === 'red' ? (isDark ? '#F8717114' : '#DC26260E') : (isDark ? '#60A5FA14' : '#2563EB0E'),
+      fontWeight: strong ? '700' : '500', paddingVertical: 6 }]}>
+      {n === null ? '—' : child && n > 0 ? '+' + n : n}
+    </Text>
+  );
+  const render = (row: BioBuzzRow, level = 0) => {
+    if (row.red === null && row.blue === null && level > 0) return null;
+    const hasChildren = row.children?.some(r => r.red !== null || r.blue !== null) ?? false;
+    const expanded = !closed.has(row.id);
+    const body = <>
+      {hasChildren && <Feather name={expanded ? 'chevron-down' : 'chevron-right'} size={13} color={c.textMuted} />}
+      <Text style={[styles.statLabel, { color: row.detail ? c.textMuted : c.text,
+        paddingLeft: level * 10 + 4, fontWeight: row.detail ? '500' : '700' }]}>{row.label}</Text>
+      {value(row.red, 'red', row.detail, !level)}
+      {value(row.blue, 'blue', row.detail, !level)}
+    </>;
+    const rowStyle = [styles.statRow, { minHeight: 30, paddingHorizontal: 5, backgroundColor: level === 0 ? c.bgSubtle : undefined }];
+    return <View key={row.id}>
+      {hasChildren ? <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={row.label}
+        onPress={() => setClosed(prev => { const next = new Set(prev); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; })}
+        style={rowStyle}>{body}</TouchableOpacity> : <View style={rowStyle}>{body}</View>}
+      {hasChildren && expanded && row.children?.map(child => render(child, level + 1))}
+    </View>;
+  };
+  const breakdown = bioBuzzBreakdown(red, blue);
+  const hasSections = breakdown.some(row => row.red !== null || row.blue !== null ||
+    row.children?.some(child => child.red !== null || child.blue !== null));
+  return <View style={[styles.scoreBreakdown, { borderBottomColor: c.hairline }]}>
+    <View style={[styles.colHead, { borderBottomColor: c.border, paddingHorizontal: 5 }]}>
+      <Text style={[styles.statLabel, { color: c.text }]}>Score breakdown</Text>
+      <Text style={[styles.colHeadTxt, { width: column, color: redColor }]}>Red</Text>
+      <Text style={[styles.colHeadTxt, { width: column, color: blueColor }]}>Blue</Text>
+    </View>
+    <View style={[styles.statRow, { paddingHorizontal: 5 }]}>
+      <Text style={[styles.statLabel, { color: c.text, fontWeight: '700' }]}>Total points</Text>
+      {value(heads[0], 'red', false, true)}{value(heads[1], 'blue', false, true)}
+    </View>
+    {hasSections ? breakdown.map(row => render(row)) : (
+      <Text style={{ color: c.textMuted, paddingHorizontal: 12, paddingVertical: 6, fontSize: 12 }}>
+        Detailed scoring isn&apos;t available for this match.
+      </Text>
+    )}
+  </View>;
 }
 
 const styles = StyleSheet.create({

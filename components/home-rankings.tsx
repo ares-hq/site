@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 import { supabase } from '@/api/dashboardInfo'
 import { DEFAULT_SEASON, routeFromSeason } from '@/api/utils/seasons'
 import { Skeleton } from '@/components/shared/Skeleton'
@@ -139,6 +140,7 @@ export default function HomeRankings({ colors }: { colors: Colors }) {
                 <View role="cell" style={styles.team}>
                   <Link href={{ pathname: `/dashboards/${routeFromSeason(season)}` as `/dashboards/${string}`, params: { teamnumber: String(team.teamNumber) } }} asChild>
                     <Pressable accessibilityRole="link" accessibilityLabel={[String(team.teamNumber), name].filter(Boolean).join(' ')} style={styles.teamLink}>
+                      <TeamAvatar teamNumber={team.teamNumber} size={18} />
                       <Text style={[styles.link, styles.teamNumber, { color: colors.accent }]}>{team.teamNumber}</Text>
                       {!!name && <Text numberOfLines={2} style={[styles.teamName, { color: colors.text }]}>{name}</Text>}
                       <Feather name="chevron-right" size={13} color={colors.accent} aria-hidden />

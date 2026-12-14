@@ -1,3 +1,4 @@
+import { TeamAvatar } from '@/components/shared/TeamAvatar';
 import { filterTeams } from '@/api/algorithms/filter';
 import { exactTeamNumber, getOfficialTeam, getRegisteredEvents } from '@/api/official-team';
 import { compareRanked, registrationTeamRow, seasonMetric, verifiedEventRegistrations, withUnrankedRegistrations } from '@/api/registration-rankings';
@@ -6,6 +7,7 @@ import { SupportedYear, TeamInfo } from '@/api/utils/types';
 import { webTransition } from '@/components/shared/motion';
 import {
   Cell,
+  CellView,
   HeadCell,
   TableEmpty,
   TableHead,
@@ -271,7 +273,10 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
             onPress={() => openTeam(item.teamNumber)}
           >
             {visibleColumns.includes('teamNumber') && <Cell flex={1} numeric tone="accent">{item.teamNumber}</Cell>}
-            {visibleColumns.includes('teamName') && <Cell flex={2} style={{ fontWeight: '500' }}>{item.teamName}</Cell>}
+            {visibleColumns.includes('teamName') && <CellView flex={2}>
+              <TeamAvatar teamNumber={item.teamNumber} size={isSmallScreen ? 15 : 18} />
+              <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '500', minWidth: 0, flexShrink: 1, color: t.c.text }}>{item.teamName}</Text>
+            </CellView>}
             {visibleColumns.includes('opr') && <Cell flex={1} align="right" numeric>{statValue(item, 'opr')}</Cell>}
             {visibleColumns.includes('rank') && <Cell flex={1} align="right" numeric>{statValue(item, 'rank')}</Cell>}
             {visibleColumns.includes('location') && (
