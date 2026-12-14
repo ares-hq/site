@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261214.1';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261214.2';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -179,6 +179,7 @@ const overlayToggle = document.querySelector('#show-match-data');
 let pendingOverlay = null;
 let overlayRequest = 0;
 let overlayMarkers = [];
+let flowerOrbs = [];
 let overlayModulePromise;
 
 function addFieldMarkerAnnotation(text) {
@@ -238,6 +239,8 @@ function addFlowersToMarkerKey(flowers) {
 function clearMatchEvidence() {
   overlayFaces.length = 0;
   overlayMarkers = [];
+  flowerOrbs = [];
+  delete canvas.dataset.flowerPieces;
   delete canvas.dataset.overlay;
   if (matchEvidence) matchEvidence.hidden = !matchContext;
   if (heatEvidence) heatEvidence.hidden = true;
@@ -300,6 +303,8 @@ async function applyMatchEvidence(data) {
     try { rendered = module.buildOverlay(geometry, evidence); }
     finally { faceSink = faces; }
     overlayMarkers = rendered.markers;
+    flowerOrbs = rendered.flowerOrbs ?? [];
+    if (rendered.flowerKey?.length) canvas.dataset.flowerPieces = String(flowerOrbs.length);
     canvas.dataset.overlay = rendered.mode;
     if (rendered.active) {
       const match = evidence.matchLabel ? evidence.matchLabel + ': ' : '';
@@ -311,7 +316,7 @@ async function applyMatchEvidence(data) {
       const aggregate = rendered.positioned?.size
         ? ' Numbered markers indicate scoring areas, not piece positions.'
         : !exact && !evidence.flowers.length && !evidence.classifier ? 'Scoring totals available; no positions in this feed.' : '';
-      const flowers = evidence.flowers.length ? 'Flower markers show final recorded contents in the field key, not exact piece positions.' : '';
+      const flowers = evidence.flowers.length ? 'Flower stacks show recorded pieces, not exact positions. The key lists the full contents.' : '';
       const classifier = evidence.classifier ? 'Classifier colors are shown in recorded order, not as field positions.' : '';
       evidenceSummary.textContent = match + [exact,aggregate.trim(),flowers,classifier].filter(Boolean).join(' ');
       matchEvidence.hidden = false;
@@ -537,10 +542,46 @@ function makeProjector(width,height) {
 
 function projectAll(project, showEvidence) {
   const scene = showEvidence && overlayFaces.length ? faces.concat(overlayFaces) : faces;
-  return scene.map(({points,fill,edge,layer,heat}) => {
+  const projectedFaces = scene.map(({points,fill,edge,layer,heat}) => {
     const projected = points.map(project);
     return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer, heat };
-  }).sort((a,b) => a.layer-b.layer || b.depth-a.depth);
+  });
+  if (showEvidence) {
+    for (const {point,radius,kind} of flowerOrbs) {
+      const [x,y,depth] = project(point);
+      const [rimX,rimY] = project([point[0],point[1]+radius,point[2]]);
+      const size = Math.max(2, Math.hypot(rimX-x,rimY-y));
+      projectedFaces.push({depth,layer:0,orb:{x,y,size,kind}});
+    }
+  }
+  return projectedFaces.sort((a,b) => a.layer-b.layer || b.depth-a.depth);
+}
+
+const orbColors = {
+  POLLEN: ['#fff0a3','#f5bd31','#93500a'],
+  RED_NECTAR: ['#ffd3c5','#ec5c52','#8a252e'],
+  BLUE_NECTAR: ['#ceeaff','#539fea','#234a94'],
+};
+
+function drawFlowerOrb({x,y,size,kind}) {
+  const [light,base,shade] = orbColors[kind];
+  const finish = ctx.createRadialGradient(x-size*.35,y-size*.35,0,x,y,size);
+  finish.addColorStop(0,light);
+  finish.addColorStop(.62,base);
+  finish.addColorStop(1,shade);
+  ctx.beginPath();
+  ctx.arc(x,y,size,0,Math.PI*2);
+  ctx.fillStyle = finish;
+  ctx.fill();
+  // A few recesses suggest the molded game pieces at close zoom.
+  if (size >= 4) {
+    ctx.fillStyle = shade;
+    for (const [dx,dy] of [[-.25,-.17],[.33,.07],[-.04,.38]]) {
+      ctx.beginPath();
+      ctx.arc(x+dx*size,y+dy*size,size*.12,0,Math.PI*2);
+      ctx.fill();
+    }
+  }
 }
 
 function heatFill(points, {alphas,color}) {
@@ -605,7 +646,11 @@ function draw() {
   ctx.lineJoin='round';
   const project = makeProjector(width,height);
   const showEvidence = overlayToggle?.checked !== false;
-  for (const {points,fill,edge,heat} of projectAll(project,showEvidence)) {
+  for (const {points,fill,edge,heat,orb,depth} of projectAll(project,showEvidence)) {
+    if (orb) {
+      if (depth >= 15) drawFlowerOrb(orb);
+      continue;
+    }
     if (points.some(([, , depth]) => depth < 15)) continue;
     ctx.beginPath();
     points.forEach(([x,y],i) => { if (i) ctx.lineTo(x,y); else ctx.moveTo(x,y); });

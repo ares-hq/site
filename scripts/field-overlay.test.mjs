@@ -59,3 +59,22 @@ test('checks Flower container ids and retains classifier feed order without poin
   assert.deepEqual(decode.classifier, {red, blue:null});
   assert.equal(buildOverlay(fakeGeometry(), decode).markers.length, 0);
 });
+
+test('projects final Flower pieces at the matching walls without inventing a stack', () => {
+  const pieces = ['POLLEN','RED_NECTAR','BLUE_NECTAR','POLLEN','POLLEN','POLLEN','BLUE_NECTAR'];
+  const input = envelope(2026, {phase:'final', flowers:[
+    {id:'flower-red',label:'Red',pieces},
+    {id:'flower-scoring',label:'Scoring',pieces:['BLUE_NECTAR']},
+    {id:'flower-audience',label:'Audience',pieces:[]},
+  ]});
+  const result = buildOverlay(fakeGeometry(),validateOverlay(input,2026));
+  assert.equal(result.flowerOrbs.length,7);
+  assert.deepEqual(result.flowerOrbs.slice(0,6).map(orb => orb.kind),pieces.slice(0,6));
+  assert.ok(result.flowerOrbs.slice(0,6).every(({point:[x,y,z],radius}) =>
+    x === -69 && z === 24 && y+radius < 21.5));
+  assert.deepEqual(result.flowerOrbs[6].point,[-24,1.85,-69]);
+  assert.equal(result.flowerKey[0].pieces.length,7);
+  assert.equal(result.flowerKey[1].pieces,null);
+  assert.deepEqual(result.flowerKey[3].pieces,[]);
+  assert.equal(validateOverlay({...input,phase:'auto'},2026).flowers.length,0);
+});

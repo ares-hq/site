@@ -65,8 +65,8 @@ const units = new Set(['points','count']);
 const flowerPieces = new Set(['POLLEN','RED_NECTAR','BLUE_NECTAR']);
 const artifacts = new Set(['NONE','PURPLE','GREEN']);
 // BIOBUZZ Figure 9-2 cardinal sides, expressed in the same audience-facing
-// coordinates and offsets used by the base field. Mark the recorded count,
-// never an inferred order or height inside the Flower.
+// coordinates and offsets used by the base field. The color stack shows
+// reported pieces, not measured positions or a scoring timeline.
 const flowerLocations = {
   'flower-red': { marker:'F1', label:'Red alliance wall', point:[-69,24,24] },
   'flower-blue': { marker:'F2', label:'Blue alliance wall', point:[69,24,-24] },
@@ -156,7 +156,7 @@ export function validateOverlay(raw, expectedSeason) {
   const phase = raw.phase === 'auto' || raw.phase === 'final' ? raw.phase : null;
   const junctions = expectedSeason === 2022 && phase ? normalizeJunctions(raw.junctions) : null;
   const areas = normalizeAreas(raw.areas,expectedSeason);
-  const flowers = expectedSeason === 2026 ? normalizeFlowers(raw.flowers) : [];
+  const flowers = expectedSeason === 2026 && phase !== 'auto' ? normalizeFlowers(raw.flowers) : [];
   const classifier = expectedSeason === 2025 ? normalizeClassifier(raw.classifier) : null;
   return {season:expectedSeason,matchLabel:str(raw.matchLabel,48),phase,junctions,areas,flowers,classifier};
 }
@@ -342,8 +342,13 @@ function piece(g,x,y,z,colors,capped=false) {
   if (capped) g.face(lip,'#dce3ea');
 }
 
+// The marker and key retain the full count even if the 3D column fills up.
+const flowerStackCenters = [1.85, 5.4, 8.95, 12.5, 16.05, 19.6];
+const flowerOrbRadius = {POLLEN:1.4, RED_NECTAR:1.8, BLUE_NECTAR:1.8};
+
 export function buildOverlay(g, overlay) {
   const markers = [];
+  const flowerOrbs = [];
   const active = overlay.junctions !== null || overlay.areas.length > 0 ||
     overlay.flowers.length > 0 || overlay.classifier !== null;
   if (!active) return {active:false,mode:'none',markers};
@@ -372,6 +377,10 @@ export function buildOverlay(g, overlay) {
   const flowerKey = overlay.flowers.length ? Object.entries(flowerLocations).map(([id, location]) => {
     const pieces = flowerById.get(id)?.pieces ?? null;
     if (pieces !== null) {
+      const [x,,z] = location.point;
+      for (const [index, kind] of pieces.slice(0,flowerStackCenters.length).entries()) {
+        flowerOrbs.push({point:[x,flowerStackCenters[index],z],radius:flowerOrbRadius[kind],kind});
+      }
       markers.push({point:location.point,label:location.marker + ' · ' + pieces.length,kind:'flower'});
     }
     return {label:location.label,marker:location.marker,pieces};
@@ -391,5 +400,5 @@ export function buildOverlay(g, overlay) {
   }
   const mode = exact ? (overlay.areas.length?'mixed':'junctions')
     : overlay.flowers.length ? 'flowers' : overlay.classifier ? 'classifier' : positioned.size ? 'areas' : 'summary';
-  return {active:true,mode,markers,positioned,flowerKey};
+  return {active:true,mode,markers,positioned,flowerKey,flowerOrbs};
 }
