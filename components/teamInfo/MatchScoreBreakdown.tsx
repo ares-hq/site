@@ -5,6 +5,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
 
 import { bioBuzzBreakdown } from './bioBuzzPoints';
+import { legacyScoreSummary, readPostedPoints } from './legacyScoreSummary';
 
 interface MatchScoreBreakdownProps {
   match: Pick<MatchInfo, 'date' | 'matchType'> & {
@@ -72,55 +73,10 @@ export default function MatchScoreBreakdown({
     return <ScoreTable totals={totals} rows={rows.map(adapt)} loading={loadingScores} defaultOpen={defaultOpen} />;
   }
 
-  // Filter point totals based on season
-  const getRelevantPointTotals = (season: number): string[] => {
-    // Practice uses the phase totals available in FIRST's posted match feed.
-    if (isPracticeMatch) {
-      return ['totalPoints', 'autoPoints', 'practiceDriverPoints'];
-    }
-    
-    // Season-specific point total fields
-    const seasonFields: { [key: number]: string[] } = {
-      2019: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-      2020: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-      2021: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-      2022: ['totalPoints', 'autoPoints', 'dcPoints', 'endgamePoints'],
-      2023: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-      2024: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-      2025: ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints'],
-    };
-    
-    return seasonFields[season] || ['totalPoints', 'autoPoints', 'teleopPoints', 'endgamePoints']; // fallback
-  };
-
-  // Get season-specific categories
+  // Preserve the official field-level details for each historical game.
   const getSeasonCategories = (season: number) => {
-    const baseCategories = [
-      {
-        title: 'Point Totals',
-        color: '#F59E0B',
-        fields: loadingScores ? getRelevantPointTotals(matchSeason) : (isPracticeMatch ? getRelevantPointTotals(matchSeason) : ['totalPoints', 'autoPoints', 'dcPoints', 'teleopPoints', 'driverControlledPoints', 'endgamePoints', 'endGamePoints', 'prePenaltyTotal', 'preFoulTotal']),
-        highlight: true,
-        collapsible: true
-      }
-    ];
-
-    // For practice matches, only show Point Totals and Penalties
-    if (isPracticeMatch) {
-      return [
-        ...baseCategories,
-        {
-          title: 'Penalties & Fouls',
-          color: '#DC2626',
-          fields: ['foulPointsCommitted'],
-          collapsible: true
-        }
-      ];
-    }
-
     const seasonSpecificCategories: { [key: number]: any[] } = {
       2019: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -147,7 +103,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2020: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -174,7 +129,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2021: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -207,7 +161,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2022: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -234,7 +187,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2023: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -261,7 +213,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2024: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -288,7 +239,6 @@ export default function MatchScoreBreakdown({
         }
       ],
       2025: [
-        ...baseCategories,
         {
           title: 'Autonomous',
           color: '#8B5CF6',
@@ -449,18 +399,35 @@ export default function MatchScoreBreakdown({
     return { display: strValue };
   };
 
-  // Historical season mappings retain their existing field names and point semantics.
-  const rows: ScoreRow[] = categories.map(category => ({
-    id: category.title,
-    label: category.title,
-    children: category.fields
-      .filter((field: string) => field !== 'totalPoints')
-      .map((field: string): ScoreRow => ({
-        id: field, label: formatLabel(field), detail: true,
-        red: formatValue(redData?.[field], field), blue: formatValue(blueData?.[field], field),
-      })),
-  }));
-  return <ScoreTable totals={totals} rows={rows} loading={loadingScores} defaultOpen={['Point Totals']} />;
+  const sourceFor = (side: 'red' | 'blue') => [
+    getAlliance(side),
+    side === 'red' ? match.redAlliance : match.blueAlliance,
+  ];
+  const scoreFrom = (keys: readonly string[], side: 'red' | 'blue') =>
+    valueForPoints(readPostedPoints(sourceFor(side), keys));
+  const pair = (keys: readonly string[]) => ({ red: scoreFrom(keys, 'red'), blue: scoreFrom(keys, 'blue') });
+
+  const rows: ScoreRow[] = isPracticeMatch ? [
+    { id: 'auto', label: 'Autonomous', ...pair(['autoPoints']) },
+    { id: 'practice-driver', label: 'Driver + endgame', ...pair(['practiceDriverPoints']) },
+    { id: 'practice-penalties', label: 'Penalty points committed', ...pair(['foulPointsCommitted', 'penaltyPointsCommitted']) },
+  ] : [
+    ...categories.map(category => {
+      const keys = legacyScoreSummary(matchSeason, category.title);
+      return {
+        id: category.title,
+        label: category.title,
+        ...pair(keys),
+        children: category.fields.filter((field: string) => !keys.includes(field))
+          .map((field: string): ScoreRow => ({
+            id: field, label: formatLabel(field), detail: true,
+            red: formatValue(redData?.[field], field), blue: formatValue(blueData?.[field], field),
+          })),
+      };
+    }),
+    { id: 'before-penalties', label: 'Total before penalties', ...pair(['prePenaltyTotal', 'preFoulTotal']) },
+  ];
+  return <ScoreTable totals={totals} rows={rows} loading={loadingScores} defaultOpen={[]} />;
 }
 
 type ScoreValue = { display: string; spoken?: string; missing?: boolean; muted?: boolean };
@@ -473,7 +440,6 @@ type ScoreRow = {
   detail?: boolean;
 };
 const missingValue: ScoreValue = { display: '—', spoken: 'Not reported', missing: true };
-const blankValue: ScoreValue = { display: '' };
 
 function valueForPoints(value: unknown, addSign = false): ScoreValue {
   if (typeof value !== 'number' || !Number.isFinite(value)) return missingValue;
@@ -524,8 +490,8 @@ function ScoreTable({ totals, rows, loading, defaultOpen }: {
     );
     const content = <>
       {label}
-      {scoreValue(row.red ?? (expandable ? blankValue : missingValue), 'red', isGroup)}
-      {scoreValue(row.blue ?? (expandable ? blankValue : missingValue), 'blue', isGroup)}
+      {scoreValue(row.red ?? missingValue, 'red', isGroup)}
+      {scoreValue(row.blue ?? missingValue, 'blue', isGroup)}
     </>;
     const style = [styles.row, isGroup && { backgroundColor: c.bgSubtle, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.hairline }];
     return (
@@ -541,7 +507,7 @@ function ScoreTable({ totals, rows, loading, defaultOpen }: {
       </View>
     );
   };
-  return <View testID="match-score-table" style={[styles.table, { borderBottomColor: c.hairline }]}>
+  return <View testID="match-score-table" style={[styles.table, { borderColor: c.border }]}>
     <View style={[styles.row, styles.header, { borderBottomColor: c.border }]}>
       <View style={styles.labelCell}><View style={styles.chevronSlot} />
         <Text style={[styles.label, { color: c.text, fontWeight: '600' }]}>Score breakdown</Text>
@@ -563,7 +529,7 @@ function ScoreTable({ totals, rows, loading, defaultOpen }: {
 
 const wordWrap = Platform.OS === 'web' ? { overflowWrap: 'anywhere' } as TextStyle : undefined;
 const styles = StyleSheet.create({
-  table: { width: '100%', minWidth: 0, marginBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  table: { width: '100%', minWidth: 0, marginBottom: 6, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'stretch', minHeight: 28 },
   header: { borderBottomWidth: StyleSheet.hairlineWidth },
   labelCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingRight: 7, paddingVertical: 3 },
