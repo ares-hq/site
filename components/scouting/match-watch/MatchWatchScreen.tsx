@@ -148,6 +148,13 @@ export default function MatchWatchScreen() {
             {selected && !multiOpen && (
               <WatchButton label={showChooser ? 'Hide events' : 'Change event'} icon="search" onPress={() => setChooserOpen((open) => !open)} />
             )}
+            {Platform.OS === 'web' && !multiOpen && (
+              <WatchButton label="Vision Scout" icon="crosshair" onPress={() => {
+                const query = new URLSearchParams({ year: String(year) });
+                if (selected) query.set('eventCode', selected.code);
+                window.location.assign('/vision-scout/?' + query.toString());
+              }} />
+            )}
             {Platform.OS === 'web' && (
               <WatchButton label={multiOpen ? 'Single-event watch' : 'Multiview'} icon={multiOpen ? 'list' : 'grid'}
                 onPress={switchWatchMode} />

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Vision Scout · Ares</title><link rel="stylesheet" href="./style.css"></head>
+<body><main>
+<header><a id="back" href="/scouting/MatchWatch">‹ Match Watch</a><span>Ares</span></header>
+<div class="intro"><h1>Vision Scout</h1><span class="badge">Experimental</span></div>
+<p class="muted introcopy">Turn a fixed-camera FTC clip into robot paths and a traffic map. The clip stays on this device.</p>
+<section class="upload" aria-label="Match clip">
+  <label for="clip">Choose a match clip</label><input id="clip" type="file" accept="video/*,.mp4,.mov,.webm">
+  <p id="context" class="muted"></p>
+</section>
+<p id="error" role="alert" hidden></p>
+<div id="workspace" hidden>
+<div class="layout">
+  <section class="surface" aria-labelledby="video-title">
+    <div class="section-head"><h2 id="video-title">Match video</h2><button id="play" type="button">Play / pause</button></div>
+    <div id="stage"><video id="video" playsinline preload="metadata" controls></video><canvas id="markers" aria-label="Video selection. Calibration and robot selection also support arrow keys and Enter." tabindex="0"></canvas></div>
+    <div id="selection" class="controls">
+      <button id="calibrate" type="button">Set field corners</button>
+      <label>Robot <select id="robot"></select></label>
+      <button id="select" type="button" disabled>Mark robot</button>
+    </div>
+    <p id="guide" class="muted">Start on a frame showing the entire field. Mark the four outside floor corners first.</p>
+    <div class="controls">
+      <label>Track until <input type="number" inputmode="decimal" id="end" step=".1" min="0" aria-label="Track until video time in seconds"> s</label>
+      <button id="start" type="button" class="primary" disabled>Track forward</button>
+      <button id="stop" type="button" disabled>Stop</button>
+    </div>
+    <p id="progress" role="status" aria-live="polite" class="muted"></p>
+  </section>
+  <section class="surface" aria-labelledby="map-title">
+    <div class="section-head"><h2 id="map-title">Field view</h2>
+      <div class="toggle" role="group" aria-label="Field view mode"><button id="paths" aria-pressed="true" type="button">Paths</button><button id="heat" aria-pressed="false" type="button">Heatmap</button></div>
+    </div>
+    <svg id="map" viewBox="0 0 240 240" role="img" aria-label="Projected robot paths on the FTC field"></svg>
+    <div class="controls">
+      <label>From <input id="from" type="number" inputmode="decimal" min="0" step=".1" aria-label="From video second"> s</label>
+      <label>To <input id="to" type="number" inputmode="decimal" min="0" step=".1" aria-label="To video second"> s</label>
+    </div>
+    <div id="teams" aria-label="Robot tracks"></div><details><summary>Manual observations</summary><div class="controls"><label>Action <select id="action"></select></label><button id="observe" type="button">Mark at current time</button></div><div id="notes" aria-label="Timestamped observations"></div><p class="muted">Uses the selected robot. These notes are not automated or official scores.</p></details>
+    <div class="controls exports"><button id="json" type="button" disabled>Export JSON</button><button id="csv" type="button" disabled>Export CSV</button></div>
+  </section>
+</div>
+</div>
+<details><summary>What this measures</summary><p>Use a clip with one camera angle and all four field corners visible. Name and mark each robot yourself; the tracker follows its appearance and stops a track when it loses confidence. Re-mark a robot to resume. The map only shows tracked frames, not guesses through gaps. Times are clip offsets, not match-clock times. This does not count scored pieces, read team numbers, or change official results.</p><p>Inspired by <a href="https://github.com/Paradox2102/frc-vision-scorer" rel="noopener noreferrer">Team Paradox’s Parallax</a>.</p></details>
+</main><script type="module" src="./scout.mjs"></script></body></html>
