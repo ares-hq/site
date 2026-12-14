@@ -456,7 +456,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                             <HeadCell label="Event" flex={2.6} sortable active={eventSort === 'name'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('name')} />
                             <HeadCell label="Status" flex={1} width={compact ? 81 : undefined} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
                             {!compact && <HeadCell label="Location" flex={1.6} align="right" />}
-                            <HeadCell label="Date" flex={0.9} width={compact ? 55 : undefined} align="right" sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
+                            <HeadCell label="Date" flex={0.9} width={compact ? 55 : undefined} align="right" alignSortLabel sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
                         </TableHead>
 
                         {error ? (
@@ -472,40 +472,10 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                             <TableEmpty icon="calendar" text={seasonEvents.length === 0 ? 'No events are listed for this season' : 'No events match your filters'} />
                         ) : (
                             <View>
-                            {paginatedEvents.map((event, idx) => {
-                                const status = event.status;
-                                return (
-                                    <Link
-                                        key={event.eventCode || idx}
-                                        href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: event.eventCode, year: String(selectedYear) } }}
-                                        asChild
-                                    >
-                                        <Pressable accessibilityRole="link"
-                                            accessibilityLabel={[event.name, event.eventCode, status, shortDate(event), event.location].filter(Boolean).join(', ')}
-                                            style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
-                                                styles.eventLinkRow,
-                                                webTransition('background-color'),
-                                                { backgroundColor: hovered ? t.c.border : 'transparent' },
-                                                idx !== paginatedEvents.length - 1 && { borderBottomWidth: 1, borderBottomColor: t.c.border },
-                                            ]}>
-                                            <CellView flex={2.6} style={{ minWidth: 0 }}>
-                                                <View style={[styles.eventCell, compact && styles.compactEventCell]}>
-                                                    <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
-                                                    <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>{compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}</Text>
-                                                </View>
-                                            </CellView>
-                                            <CellView flex={1} width={compact ? 81 : undefined}>
-                                                <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
-                                                    {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
-                                                    <Text style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
-                                                </View>
-                                            </CellView>
-                                            {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
-                                            <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
-                                        </Pressable>
-                                    </Link>
-                                );
-                            })}
+                                {paginatedEvents.map((event, idx) => (
+                                    <EventTableRow key={event.eventCode || idx} event={event} year={selectedYear}
+                                        compact={compact} last={idx === paginatedEvents.length - 1} />
+                                ))}
                             </View>
                         )}
                     </TableShell>
@@ -514,6 +484,47 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
         </View>
     );
 };
+
+function EventTableRow({ event, year, compact, last }: {
+    event: EventListEntry & { status: keyof typeof STATUS_COLOR };
+    year: SupportedYear;
+    compact: boolean;
+    last: boolean;
+}) {
+    const t = useTheme();
+    const [hovered, setHovered] = useState(false);
+    const { status } = event;
+    return (
+        <Link href={{ pathname: '/analytics/events/[eventCode]', params: { eventCode: event.eventCode, year: String(year) } }} asChild>
+            <Pressable accessibilityRole="link"
+                accessibilityLabel={[event.name, event.eventCode, status, shortDate(event), event.location].filter(Boolean).join(', ')}
+                onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
+                // Link's asChild slot merges style values, not Pressable style callbacks.
+                style={StyleSheet.flatten([
+                    styles.eventLinkRow, webTransition('background-color'),
+                    { backgroundColor: hovered ? t.c.border : 'transparent' },
+                    !last && { borderBottomWidth: 1, borderBottomColor: t.c.border },
+                ])}>
+                <CellView flex={2.6}>
+                    <View style={[styles.eventCell, compact && styles.compactEventCell]}>
+                        <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
+                        <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>
+                            {compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}
+                        </Text>
+                    </View>
+                </CellView>
+                <CellView flex={1} width={compact ? 81 : undefined}>
+                    <View style={[styles.evStatus, compact && styles.compactStatus, { borderColor: STATUS_COLOR[status] }]}>
+                        {!compact && <View style={[styles.evDot, { backgroundColor: STATUS_COLOR[status] }]} />}
+                        <Text numberOfLines={1} style={{ color: STATUS_COLOR[status], fontSize: 10.5, fontWeight: '700', textTransform: 'capitalize' }}>{status}</Text>
+                    </View>
+                </CellView>
+                {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
+                <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+            </Pressable>
+        </Link>
+    );
+}
 
 const styles = StyleSheet.create({
     eventMetrics: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 9, marginTop: 12, marginBottom: 2 },
