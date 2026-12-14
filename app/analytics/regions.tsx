@@ -106,8 +106,8 @@ export default function RegionsPage() {
     sort, page: 0, asc: view.sort === sort ? !view.asc : sort === 'name' || sort === 'rank' || sort === 'averageWorldRank',
   });
   const header = (label: string, sort: SortKey, width?: number, sortName?: string) => (
-    <HeadCell label={label} sortName={sortName} flex={1} width={width} align={width == null ? 'left' : 'right'}
-      alignSortLabel={width != null} sortable active={view.sort === sort} dir={view.asc ? 'asc' : 'desc'}
+    <HeadCell label={label} sortName={sortName} flex={1} width={width} align={sort === 'rank' || width == null ? 'left' : 'right'}
+      alignSortLabel={sort !== 'rank' && width != null} sortable active={view.sort === sort} dir={view.asc ? 'asc' : 'desc'}
       onPress={() => sortBy(sort)} />
   );
   const controls = (
@@ -183,7 +183,7 @@ export default function RegionsPage() {
             {!compact && header('Avg world rank', 'averageWorldRank', widths.world, 'Average worldwide team rank')}
           </TableHead>
           {!current ? <TableSkeleton label="Loading region rankings" columns={[
-            { flex: compact ? 0.5 : 0.6, align: 'right' }, { flex: 1.8, secondary: true },
+            { flex: compact ? 0.5 : 0.6 }, { flex: 1.8, secondary: true },
             { flex: 0.8, align: 'right' }, { flex: 0.9, align: 'right' },
             ...(!compact ? [{ flex: 1.1, align: 'right' as const }] : []),
           ]} /> : !results.length ? (
@@ -226,7 +226,7 @@ function RegionStandingRow({ area, year, metric, last, compact }: {
           borderBottomColor: t.c.border,
           backgroundColor: hovered || focused ? t.c.border : 'transparent',
         }])}>
-        <Cell width={w.rank} align="right" numeric tone="muted" accessibilityLabel={area.rank == null ? 'Region not yet ranked' : 'Region rank ' + area.rank}>{area.rank ?? '—'}</Cell>
+        <Cell width={w.rank} align="left" numeric tone="muted" accessibilityLabel={area.rank == null ? 'Region not yet ranked' : 'Region rank ' + area.rank}>{area.rank ?? '—'}</Cell>
         <View style={styles.name}>
           <Text style={[t.font.small, styles.nameText, { color: t.c.accentText }]}>{name}</Text>
           <Text style={[t.font.caption, { color: t.c.textMuted }]}>{countryName(area.country, compact)}
