@@ -3,10 +3,27 @@
 <body><main>
 <header><a id="back" href="/scouting/MatchWatch">‹ Match Watch</a><span>Ares</span></header>
 <div class="intro"><h1>Vision Scout</h1><span class="badge">Experimental</span></div>
-<p class="muted introcopy">Turn a fixed-camera FTC clip into robot paths and a traffic map. The clip stays on this device.</p>
-<section class="upload" aria-label="Match clip">
-  <label for="clip">Choose a match clip</label><input id="clip" type="file" accept="video/*,.mp4,.mov,.webm">
-  <p id="context" class="muted"></p>
+<p class="muted introcopy">Turn a fixed-camera FTC clip into robot paths and a traffic map, or pick a YouTube replay to review.</p>
+<details id="yt-section" class="surface yt-panel">
+  <summary>YouTube replay</summary>
+  <form id="yt-form">
+    <label class="yt-link" for="yt-url">Public YouTube link<input id="yt-url" type="url" placeholder="https://youtu.be/…" required autocomplete="off"></label>
+    <div class="controls">
+      <label>Start <input id="yt-start" type="number" min="0" max="43200" value="0" required aria-label="Start second"> s</label>
+      <label>End <input id="yt-end" type="number" min="5" max="43200" value="150" required aria-label="End second"> s</label>
+      <button id="yt-play" type="button">Open replay</button>
+    </div>
+    <label id="yt-access" hidden>Private review code <input id="yt-code" type="password" autocomplete="off" maxlength="160"></label>
+    <button id="yt-run" type="submit" class="primary" disabled>Review with AI</button>
+    <p id="yt-status" class="muted" role="status" aria-live="polite">Checking YouTube review availability…</p>
+  </form>
+  <iframe id="yt-player" title="YouTube replay" referrerpolicy="strict-origin-when-cross-origin" allow="encrypted-media; picture-in-picture; fullscreen" allowfullscreen hidden></iframe>
+  <div id="yt-results" aria-live="polite"></div>
+</details>
+
+<section class="upload" aria-label="Local match clip">
+  <label for="clip">Choose a local clip</label><input id="clip" type="file" accept="video/*,.mp4,.mov,.webm">
+  <p class="muted">Local files stay on this device.</p><p id="context" class="muted"></p>
 </section>
 <p id="error" role="alert" hidden></p>
 <div id="workspace" hidden>
@@ -42,4 +59,4 @@
 </div>
 </div>
 <details><summary>What this measures</summary><p>Use a clip with one camera angle and all four field corners visible. Name and mark each robot yourself; the tracker follows its appearance and stops a track when it loses confidence. Re-mark a robot to resume. The map only shows tracked frames, not guesses through gaps. Times are clip offsets, not match-clock times. This does not count scored pieces, read team numbers, or change official results.</p><p>Inspired by <a href="https://github.com/Paradox2102/frc-vision-scorer" rel="noopener noreferrer">Team Paradox’s Parallax</a>.</p></details>
-</main><script type="module" src="./scout.mjs"></script></body></html>
+</main><script type="module" src="./scout.mjs"></script><script type="module" src="./youtube.mjs"></script></body></html>

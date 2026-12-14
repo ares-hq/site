@@ -362,7 +362,8 @@ function EventFeed({ event, year, broadcastId }: { event: WatchEvent; year: Supp
       )}
       {feed.rows.length > 0 ? (
         <View>
-          {feed.rows.slice(0, limit).map((match) => <ResultRow key={match.id} match={match} timezone={event.timezone} />)}
+          {feed.rows.slice(0, limit).map((match) => <ResultRow key={match.id} match={match} timezone={event.timezone} eventCode={event.code} year={year}
+            broadcastId={broadcastId ?? null} canReview={past && onWeb} />)}
           {feed.rows.length > limit && <WatchButton label="Show older results" icon="chevron-down" onPress={() => setLimit((n) => n + PAGE_SIZE)} />}
         </View>
       ) : fetching ? <Loading label="Checking the official feed…" /> : feed.checkedAt !== null && local.online && !feed.failureCount ? (
@@ -372,7 +373,10 @@ function EventFeed({ event, year, broadcastId }: { event: WatchEvent; year: Supp
   );
 }
 
-function ResultRow({ match, timezone }: { match: WatchResult; timezone: string | null }) {
+function ResultRow({ match, timezone, eventCode, year, broadcastId, canReview }: {
+  match: WatchResult; timezone: string | null; eventCode: string; year: SupportedYear; broadcastId: string | null; canReview: boolean;
+}) {
+  const replay = canReview ? officialMatchVideo(match.videoURL, broadcastId) : null;
   const t = useTheme();
   const award = match.red.score === match.blue.score ? 'Tie' : match.red.score > match.blue.score ? 'Red won' : 'Blue won';
   const time = officialPostLabel(match,timezone);
@@ -386,6 +390,12 @@ function ResultRow({ match, timezone }: { match: WatchResult; timezone: string |
         <Score side="red" score={match.red.score} teams={match.red.teams} />
         <Score side="blue" score={match.blue.score} teams={match.blue.teams} />
       </View>
+      {replay && <Pressable accessibilityRole="link" accessibilityLabel={'Review replay for ' + match.label}
+        style={{ alignSelf: 'flex-start', paddingTop: 8, paddingBottom: 4 }} onPress={() => {
+          const video = 'https://www.youtube.com/watch?v=' + replay.videoId + '&t=' + (replay.startSeconds ?? 0);
+          const params = new URLSearchParams({ youtube: video, eventCode, year: String(year) });
+          window.location.assign('/vision-scout/?' + params.toString());
+        }}><Text style={{ color: t.c.accentText, fontSize: 13, fontWeight: '600' }}>Review replay</Text></Pressable>}
     </View>
   );
 }
