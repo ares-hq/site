@@ -1,6 +1,12 @@
 const ID = /^[A-Za-z0-9_-]{11}$/;
 const ACTIONS = ['Pickup', 'Scoring attempt', 'Handoff', 'Defense', 'Camera cut', 'Other'];
 export { ACTIONS };
+export const MAX_REVIEW_END = 43200;
+export const MAX_REPLAY_START = 86400;
+export function proposedReviewWindow(at) {
+  return Number.isSafeInteger(at) && at >= 0 && at <= MAX_REVIEW_END - 5
+    ? {start:at,end:Math.min(MAX_REVIEW_END,at+150)} : null;
+}
 
 export function youtubeSource(value) {
   if (typeof value !== 'string' || value.length > 500) return null;
@@ -16,14 +22,14 @@ export function youtubeSource(value) {
     const ts = url.searchParams.get('t') ?? url.searchParams.get('start') ?? '';
     const parts = ts.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$/i);
     const start = parts ? Number(parts[1] ?? 0)*3600 + Number(parts[2] ?? 0)*60 + Number(parts[3] ?? 0) : 0;
-    return { id, url:'https://www.youtube.com/watch?v=' + id, start:Number.isSafeInteger(start) && start < 43200 ? start : 0 };
+    return { id, url:'https://www.youtube.com/watch?v=' + id, start:Number.isSafeInteger(start) && start <= MAX_REPLAY_START ? start : 0 };
   } catch { return null; }
 }
 export function reviewInput(data) {
   const source = youtubeSource(data?.url);
   const { start, end } = data ?? {};
   if (!source || !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
-      start < 0 || end > 43200 || end-start < 5 || end-start > 180) return null;
+      start < 0 || end > MAX_REVIEW_END || end-start < 5 || end-start > 180) return null;
   return { source, start, end };
 }
 export function verifiedShape(response, bounds) {
@@ -44,4 +50,3 @@ export function verifiedShape(response, bounds) {
     return { visibility:result.visibility, notes:notes.filter((m,i)=>!notes.slice(0,i).some(n=>m.at===n.at&&m.action===n.action&&m.alliance===n.alliance)) };
   } catch { return null; }
 }
-

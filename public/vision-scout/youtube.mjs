@@ -1,4 +1,4 @@
-import { youtubeSource, reviewInput, ACTIONS } from './youtube-model.mjs';
+import { youtubeSource, reviewInput, proposedReviewWindow, MAX_REPLAY_START, MAX_REVIEW_END, ACTIONS } from './youtube-model.mjs';
 const $=id=>document.getElementById(id);
 const form=$('yt-form'), link=$('yt-url'), start=$('yt-start'), end=$('yt-end');
 const player=$('yt-player'), output=$('yt-results'), banner=$('yt-status');
@@ -16,8 +16,10 @@ function showFrame(source,at){
 function changeSource() {
   const source=youtubeSource(link.value);
   if(!source)return;
-  start.value=String(source.start);
-  end.value=String(Math.min(43200,source.start+150));
+  const window=proposedReviewWindow(source.start);
+  start.value=window ? String(window.start) : '';
+  end.value=window ? String(window.end) : '';
+  $('yt-range-note').hidden=Boolean(window);
   output.replaceChildren();
 }
 function enabled(){$('yt-run').disabled=running||checking||!available;$('yt-access').hidden=!available;}
@@ -35,7 +37,7 @@ async function loadStatus(){
 link.addEventListener('change',changeSource);
 $('yt-play').addEventListener('click',()=>{
   const source=youtubeSource(link.value), at=Number(start.value);
-  if(source){showFrame(source,Number.isSafeInteger(at)&&at>=0&&at<=43200?at:source.start);}
+  if(source){showFrame(source,proposedReviewWindow(source.start)&&start.value!==''&&Number.isSafeInteger(at)&&at>=0&&at<=MAX_REPLAY_START?at:source.start);}
   else banner.textContent='Enter a valid public YouTube link first.';
 });
 $('yt-section').addEventListener('toggle',()=>{if($('yt-section').open&&!available&&!checking)void loadStatus();});
@@ -63,7 +65,7 @@ form.addEventListener('submit',async e=>{
   e.preventDefault();
   if(!available||running)return;
   const bounds=reviewInput({url:link.value,start:start.value===''?NaN:Number(start.value),end:end.value===''?NaN:Number(end.value)});
-  if(!bounds){banner.textContent='Choose a valid link and a window from 5 seconds to 3 minutes.';return;}
+  if(!bounds){banner.textContent=`Choose a valid link and a 5-second to 3-minute window within the first ${MAX_REVIEW_END/3600} hours.`;return;}
   const code=$('yt-code').value;
   $('yt-code').value='';
   if(code.length<24||code.length>160){banner.textContent='Enter the private review code.';return;}
@@ -78,4 +80,3 @@ form.addEventListener('submit',async e=>{
   }catch(e){banner.textContent=e.name==='TimeoutError'?'Video review timed out. Try a shorter window.':e.message || 'Couldn’t review this interval.';}
   finally{running=false;enabled();for(const input of [link,start,end,$('yt-play')])input.disabled=false;}
 });
-
