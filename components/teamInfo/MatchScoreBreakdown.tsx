@@ -2,9 +2,9 @@ import { MatchInfo } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
 
-import { bioBuzzBreakdown, type BioBuzzRow } from './bioBuzzPoints';
+import { bioBuzzBreakdown } from './bioBuzzPoints';
 
 interface MatchScoreBreakdownProps {
   match: Pick<MatchInfo, 'date' | 'matchType'> & {
@@ -28,32 +28,6 @@ export default function MatchScoreBreakdown({
   matchScoreDetails,
   loadingScores,
 }: MatchScoreBreakdownProps) {
-  const t = useTheme();
-  const c = t.c;
-  const isDarkMode = t.isDark;
-  const { width } = useWindowDimensions();
-  const isMobile = width < 768;
-
-  const redText = isDarkMode ? ALLIANCE.red.dark : ALLIANCE.red.light;
-  const blueText = isDarkMode ? ALLIANCE.blue.dark : ALLIANCE.blue.light;
-
-  // Only auto-expand Point Totals by default
-  const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set([
-    'Point Totals'
-  ]));
-
-  const toggleCategory = (title: string) => {
-    setExpandedCategories(prev => {
-      const newSet = new Set(prev);
-      if (newSet.has(title)) {
-        newSet.delete(title);
-      } else {
-        newSet.add(title);
-      }
-      return newSet;
-    });
-  };
-
   const alliances = Array.isArray(matchScoreDetails?.alliances) ? matchScoreDetails.alliances : [];
   const getAlliance = (side: 'red' | 'blue') =>
     alliances.find((entry: any) => typeof entry?.alliance === 'string' && entry.alliance.trim().toLowerCase() === side);
@@ -76,8 +50,26 @@ export default function MatchScoreBreakdown({
   // Check if this is a practice match
   const isPracticeMatch = match?.matchType?.toUpperCase() === 'PRACTICE';
 
-  if (matchSeason === 2026 && !isPracticeMatch && !loadingScores) {
-    return <BioBuzzScoreTable red={getAlliance('red') ?? {}} blue={getAlliance('blue') ?? {}} match={match} />;
+  const totalPoints = (side: 'red' | 'blue') => {
+    const summary = side === 'red' ? match.redAlliance : match.blueAlliance;
+    const total = getAlliance(side)?.totalPoints;
+    return valueForPoints(typeof total === 'number' && Number.isFinite(total) ? total : summary?.totalPoints);
+  };
+  const totals = { red: totalPoints('red'), blue: totalPoints('blue') };
+
+  if (matchSeason === 2026 && !isPracticeMatch) {
+    const rows = bioBuzzBreakdown(getAlliance('red') ?? {}, getAlliance('blue') ?? {});
+    const adapt = (row: typeof rows[number]): ScoreRow => ({
+      id: row.id,
+      label: row.label,
+      red: valueForPoints(row.red, row.detail),
+      blue: valueForPoints(row.blue, row.detail),
+      detail: row.detail,
+      children: row.children?.map(adapt),
+    });
+    const defaultOpen = rows.flatMap(row => [row.id, ...(row.children ?? [])
+      .filter(child => child.children?.length).map(child => row.id + '/' + child.id)]);
+    return <ScoreTable totals={totals} rows={rows.map(adapt)} loading={loadingScores} defaultOpen={defaultOpen} />;
   }
 
   // Filter point totals based on season
@@ -349,14 +341,14 @@ export default function MatchScoreBreakdown({
       .trim();
   };
 
-  const formatValue = (value: any, fieldName: string): { display: string | React.ReactNode, color?: string } => {
+  const formatValue = (value: unknown, fieldName: string): ScoreValue => {
     if (value === undefined || value === null) {
-      return { display: '—' };
+      return missingValue;
     }
 
     // Handle boolean values with checkmarks
     if (typeof value === 'boolean') {
-      return { display: value ? '✓' : '✗', color: value ? '#10B981' : '#9CA3AF' };
+      return { display: value ? '✓' : '✗', spoken: value ? 'Yes' : 'No', muted: !value };
     }
 
     // Special handling for junction arrays (2022 Power Play auto junctions)
@@ -375,7 +367,7 @@ export default function MatchScoreBreakdown({
       if (typeof value === 'string') {
         items = value.split(',').map(item => item.trim());
       } else {
-        items = value;
+        items = value.filter((item): item is string => typeof item === 'string');
       }
       
       // Flatten any multi-value items
@@ -422,7 +414,7 @@ export default function MatchScoreBreakdown({
 
     // Handle numeric values
     if (typeof value === 'number') {
-      return { display: String(value) };
+      return valueForPoints(value);
     }
 
     // Handle strings - capitalize properly and shorten long field names
@@ -457,207 +449,128 @@ export default function MatchScoreBreakdown({
     return { display: strValue };
   };
 
-  const valW = isMobile ? 92 : 118;
-
-  const renderCategory = (category: any, catIdx: number) => {
-    const fieldsToRender = category.fields.filter((field: string) => {
-      const redValue = redData?.[field];
-      const blueValue = blueData?.[field];
-
-      // While loading, show all fields for this season/year
-      if (loadingScores) return true;
-      // After loading, only show fields where at least one alliance has data
-      return (redValue !== undefined && redValue !== null) || (blueValue !== undefined && blueValue !== null);
-    });
-
-    if (fieldsToRender.length === 0) return null;
-
-    const isExpanded = expandedCategories.has(category.title);
-    const emphasise = !!category.highlight;
-
-    return (
-      <View key={category.title} style={styles.category}>
-        <TouchableOpacity
-          style={styles.categoryHeader}
-          onPress={() => toggleCategory(category.title)}
-          activeOpacity={0.6}
-        >
-          <Text style={[styles.categoryTitle, { color: c.text, fontSize: isMobile ? 12 : 12.5 }]}>
-            {category.title}
-          </Text>
-          <Feather
-            name="chevron-down"
-            size={14}
-            color={c.textFaint}
-            style={{ transform: [{ rotate: isExpanded ? '180deg' : '0deg' }] }}
-          />
-        </TouchableOpacity>
-        {catIdx < categories.length - 1 && (
-          <View style={[styles.catDivider, { backgroundColor: c.border }]} />
-        )}
-
-        {isExpanded &&
-          fieldsToRender.map((field: string, idx: number) => {
-            const redFormatted = formatValue(redData?.[field], field);
-            const blueFormatted = formatValue(blueData?.[field], field);
-            return (
-              <View
-                key={field}
-                style={[styles.statRow, idx % 2 === 1 && { backgroundColor: c.bgSubtle }]}
-              >
-                <Text style={[styles.statLabel, { color: c.textMuted }]} numberOfLines={1}>
-                  {formatLabel(field)}
-                </Text>
-                <Text
-                  style={[styles.statValue, { width: valW, color: redFormatted.color || redText, fontWeight: emphasise ? '700' : '600' }]}
-                  numberOfLines={1}
-                >
-                  {redFormatted.display}
-                </Text>
-                <Text
-                  style={[styles.statValue, { width: valW, color: blueFormatted.color || blueText, fontWeight: emphasise ? '700' : '600' }]}
-                  numberOfLines={1}
-                >
-                  {blueFormatted.display}
-                </Text>
-              </View>
-            );
-          })}
-      </View>
-    );
-  };
-
-  return (
-    <View style={[styles.scoreBreakdown, { borderBottomColor: c.hairline }]}>
-      <View style={[styles.colHead, { borderBottomColor: c.border }]}>
-        <View style={{ flex: 1 }} />
-        <Text style={[styles.colHeadTxt, { width: valW, color: redText }]}>Red</Text>
-        <Text style={[styles.colHeadTxt, { width: valW, color: blueText }]}>Blue</Text>
-      </View>
-      <View style={styles.categoriesContainer}>
-        {categories.map(renderCategory)}
-      </View>
-    </View>
-  );
+  // Historical season mappings retain their existing field names and point semantics.
+  const rows: ScoreRow[] = categories.map(category => ({
+    id: category.title,
+    label: category.title,
+    children: category.fields
+      .filter((field: string) => field !== 'totalPoints')
+      .map((field: string): ScoreRow => ({
+        id: field, label: formatLabel(field), detail: true,
+        red: formatValue(redData?.[field], field), blue: formatValue(blueData?.[field], field),
+      })),
+  }));
+  return <ScoreTable totals={totals} rows={rows} loading={loadingScores} defaultOpen={['Point Totals']} />;
 }
 
-function BioBuzzScoreTable({ red, blue, match }: {
-  red: Record<string, unknown>;
-  blue: Record<string, unknown>;
-  match: MatchScoreBreakdownProps['match'];
+type ScoreValue = { display: string; spoken?: string; missing?: boolean; muted?: boolean };
+type ScoreRow = {
+  id: string;
+  label: string;
+  red?: ScoreValue;
+  blue?: ScoreValue;
+  children?: ScoreRow[];
+  detail?: boolean;
+};
+const missingValue: ScoreValue = { display: '—', spoken: 'Not reported', missing: true };
+const blankValue: ScoreValue = { display: '' };
+
+function valueForPoints(value: unknown, addSign = false): ScoreValue {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return missingValue;
+  return { display: (addSign && value > 0 ? '+' : '') + value, muted: value === 0 };
+}
+
+function hasEvidence(row: ScoreRow): boolean {
+  return !!(row.red && !row.red.missing) || !!(row.blue && !row.blue.missing) || !!row.children?.some(hasEvidence);
+}
+
+function ScoreTable({ totals, rows, loading, defaultOpen }: {
+  totals: { red: ScoreValue; blue: ScoreValue };
+  rows: ScoreRow[];
+  loading: boolean;
+  defaultOpen: string[];
 }) {
   const { c, isDark } = useTheme();
   const { width } = useWindowDimensions();
-  const column = width < 420 ? 56 : 76;
-  const [closed, setClosed] = useState<Set<string>>(new Set());
-  const redColor = isDark ? ALLIANCE.red.dark : ALLIANCE.red.light;
-  const blueColor = isDark ? ALLIANCE.blue.dark : ALLIANCE.blue.light;
-  const numeric = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? n : null;
-  const heads = [numeric(red.totalPoints) ?? numeric(match.redAlliance.totalPoints),
-    numeric(blue.totalPoints) ?? numeric(match.blueAlliance.totalPoints)];
-  const value = (n: number | null, side: 'red' | 'blue', child = false, strong = false) => (
-    <Text style={[styles.statValue, { width: column, color: !n ? c.textMuted : side === 'red' ? redColor : blueColor,
-      backgroundColor: side === 'red' ? (isDark ? '#F8717114' : '#DC26260E') : (isDark ? '#60A5FA14' : '#2563EB0E'),
-      fontWeight: strong ? '700' : '500', paddingVertical: 6 }]}>
-      {n === null ? '—' : child && n > 0 ? '+' + n : n}
-    </Text>
-  );
-  const render = (row: BioBuzzRow, level = 0) => {
-    if (row.red === null && row.blue === null && level > 0) return null;
-    const hasChildren = row.children?.some(r => r.red !== null || r.blue !== null) ?? false;
-    const expanded = !closed.has(row.id);
-    const body = <>
-      {hasChildren && <Feather name={expanded ? 'chevron-down' : 'chevron-right'} size={13} color={c.textMuted} />}
-      <Text style={[styles.statLabel, { color: row.detail ? c.textMuted : c.text,
-        paddingLeft: level * 10 + 4, fontWeight: row.detail ? '500' : '700' }]}>{row.label}</Text>
-      {value(row.red, 'red', row.detail, !level)}
-      {value(row.blue, 'blue', row.detail, !level)}
-    </>;
-    const rowStyle = [styles.statRow, { minHeight: 30, paddingHorizontal: 5, backgroundColor: level === 0 ? c.bgSubtle : undefined }];
-    return <View key={row.id}>
-      {hasChildren ? <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={row.label}
-        onPress={() => setClosed(prev => { const next = new Set(prev); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; })}
-        style={rowStyle}>{body}</TouchableOpacity> : <View style={rowStyle}>{body}</View>}
-      {hasChildren && expanded && row.children?.map(child => render(child, level + 1))}
-    </View>;
-  };
-  const breakdown = bioBuzzBreakdown(red, blue);
-  const hasSections = breakdown.some(row => row.red !== null || row.blue !== null ||
-    row.children?.some(child => child.red !== null || child.blue !== null));
-  return <View style={[styles.scoreBreakdown, { borderBottomColor: c.hairline }]}>
-    <View style={[styles.colHead, { borderBottomColor: c.border, paddingHorizontal: 5 }]}>
-      <Text style={[styles.statLabel, { color: c.text }]}>Score breakdown</Text>
-      <Text style={[styles.colHeadTxt, { width: column, color: redColor }]}>Red</Text>
-      <Text style={[styles.colHeadTxt, { width: column, color: blueColor }]}>Blue</Text>
-    </View>
-    <View style={[styles.statRow, { paddingHorizontal: 5 }]}>
-      <Text style={[styles.statLabel, { color: c.text, fontWeight: '700' }]}>Total points</Text>
-      {value(heads[0], 'red', false, true)}{value(heads[1], 'blue', false, true)}
-    </View>
-    {hasSections ? breakdown.map(row => render(row)) : (
-      <Text style={{ color: c.textMuted, paddingHorizontal: 12, paddingVertical: 6, fontSize: 12 }}>
-        Detailed scoring isn&apos;t available for this match.
+  const columnWidth = width <= 350 ? 56 : width < 768 ? 62 : 84;
+  const [open, setOpen] = useState(() => new Set(defaultOpen));
+  const visible = rows.filter(hasEvidence);
+  const allianceColor = (side: 'red' | 'blue') => ALLIANCE[side][isDark ? 'dark' : 'light'];
+  const shade = (side: 'red' | 'blue') => side === 'red'
+    ? (isDark ? '#F8717114' : '#DC262609')
+    : (isDark ? '#60A5FA14' : '#2563EB09');
+  const scoreValue = (value: ScoreValue, side: 'red' | 'blue', strong = false) => (
+    <View style={[styles.valueCell, { width: columnWidth, backgroundColor: shade(side) }]}>
+      <Text style={[styles.valueText, { color: value.missing || value.muted ? c.textMuted : allianceColor(side),
+        fontWeight: strong ? '700' : '500' }]}
+        accessibilityLabel={value.spoken ? (side === 'red' ? 'Red: ' : 'Blue: ') + value.spoken : undefined}>
+        {value.display}
       </Text>
-    )}
+    </View>
+  );
+  const render = (row: ScoreRow, depth = 0, parentKey = ''): React.ReactNode => {
+    const key = parentKey ? parentKey + '/' + row.id : row.id;
+    const children = row.children?.filter(hasEvidence) ?? [];
+    const expandable = children.length > 0;
+    const expanded = open.has(key);
+    const isGroup = depth === 0;
+    const label = (
+      <View style={[styles.labelCell, { paddingLeft: depth * 10 }]}>
+        <View style={styles.chevronSlot}>
+          {expandable && <Feather name={expanded ? 'chevron-down' : 'chevron-right'} size={13} color={c.textMuted} aria-hidden />}
+        </View>
+        <Text style={[styles.label, { color: row.detail ? c.textMuted : c.text, fontWeight: row.detail ? '400' : '600' }]}>{row.label}</Text>
+      </View>
+    );
+    const content = <>
+      {label}
+      {scoreValue(row.red ?? (expandable ? blankValue : missingValue), 'red', isGroup)}
+      {scoreValue(row.blue ?? (expandable ? blankValue : missingValue), 'blue', isGroup)}
+    </>;
+    const style = [styles.row, isGroup && { backgroundColor: c.bgSubtle, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.hairline }];
+    return (
+      <View key={key}>
+        {expandable ? <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded}
+          accessibilityLabel={[row.label, row.red && `Red: ${row.red.spoken ?? row.red.display}`, row.blue && `Blue: ${row.blue.spoken ?? row.blue.display}`].filter(Boolean).join(', ')}
+          onPress={() => setOpen(prev => {
+            const next = new Set(prev);
+            if (next.has(key)) next.delete(key); else next.add(key);
+            return next;
+          })} style={style}>{content}</Pressable> : <View style={style}>{content}</View>}
+        {expandable && expanded && children.map(child => render(child, depth + 1, key))}
+      </View>
+    );
+  };
+  return <View testID="match-score-table" style={[styles.table, { borderBottomColor: c.hairline }]}>
+    <View style={[styles.row, styles.header, { borderBottomColor: c.border }]}>
+      <View style={styles.labelCell}><View style={styles.chevronSlot} />
+        <Text style={[styles.label, { color: c.text, fontWeight: '600' }]}>Score breakdown</Text>
+      </View>
+      <Text style={[styles.columnTitle, { width: columnWidth, color: allianceColor('red') }]}>Red</Text>
+      <Text style={[styles.columnTitle, { width: columnWidth, color: allianceColor('blue') }]}>Blue</Text>
+    </View>
+    <View style={styles.row}>
+      <View style={styles.labelCell}><View style={styles.chevronSlot} />
+        <Text style={[styles.label, { color: c.text, fontWeight: '700' }]}>Total points</Text>
+      </View>
+      {scoreValue(totals.red, 'red', true)}{scoreValue(totals.blue, 'blue', true)}
+    </View>
+    {visible.map(row => render(row))}
+    {loading ? <Text accessibilityLiveRegion="polite" style={[styles.status, { color: c.textMuted }]}>Checking detailed scores…</Text>
+      : visible.length === 0 && <Text style={[styles.status, { color: c.textMuted }]}>Detailed scores aren’t available for this match.</Text>}
   </View>;
 }
 
+const wordWrap = Platform.OS === 'web' ? { overflowWrap: 'anywhere' } as TextStyle : undefined;
 const styles = StyleSheet.create({
-  scoreBreakdown: {
-    borderBottomWidth: 1,
-    paddingTop: 2,
-    paddingBottom: 6,
-    width: '100%',
-  },
-  colHead: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingBottom: 9,
-    borderBottomWidth: 1,
-  },
-  colHeadTxt: {
-    paddingHorizontal: 7,
-    textAlign: 'right',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  categoriesContainer: {
-    gap: 4,
-    marginTop: 2,
-  },
-  category: {},
-  categoryHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 40,
-    paddingHorizontal: 12,
-  },
-  categoryTitle: {
-    fontWeight: '700',
-  },
-  statRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 6,
-  },
-  catDivider: { height: 1, marginHorizontal: 12 },
-  statLabel: {
-    flex: 1,
-    paddingHorizontal: 7,
-    fontSize: 13,
-    fontWeight: '500',
-  },
-  statValue: {
-    paddingHorizontal: 7,
-    textAlign: 'right',
-    fontSize: 13,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
+  table: { width: '100%', minWidth: 0, marginBottom: 6, borderBottomWidth: StyleSheet.hairlineWidth },
+  row: { flexDirection: 'row', alignItems: 'stretch', minHeight: 28 },
+  header: { borderBottomWidth: StyleSheet.hairlineWidth },
+  labelCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingRight: 7, paddingVertical: 3 },
+  chevronSlot: { width: 19, flexShrink: 0, alignItems: 'center', justifyContent: 'center' },
+  label: { flex: 1, minWidth: 0, fontSize: 12, lineHeight: 16, ...wordWrap },
+  valueCell: { flexShrink: 0, minWidth: 0, justifyContent: 'center', paddingVertical: 3, paddingHorizontal: 7 },
+  valueText: { textAlign: 'right', fontSize: 12, lineHeight: 16, fontVariant: ['tabular-nums'], ...wordWrap },
+  columnTitle: { alignSelf: 'center', flexShrink: 0, paddingHorizontal: 7, paddingVertical: 3, textAlign: 'right', fontSize: 11, fontWeight: '700' },
+  status: { paddingVertical: 6, paddingHorizontal: 8, fontSize: 11 },
 });
-
-

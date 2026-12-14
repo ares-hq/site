@@ -72,8 +72,6 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
 
   const redScore = match.redAlliance.totalPoints ?? 0;
   const blueScore = match.blueAlliance.totalPoints ?? 0;
-  const redC = t.isDark ? RED.dark : RED.light;
-  const blueC = t.isDark ? BLUE.dark : BLUE.light;
 
   const toggle = () => {
     if (!open && details == null) setDetailsResult(null);
@@ -115,14 +113,6 @@ export default function MatchResultRow({ match, seasonYear, eventCode, showField
 
       {open && (
         <View style={[styles.breakdown, { backgroundColor: t.c.bg, borderTopColor: t.c.hairline }]}>
-          {!(seasonYear === 2026 && level !== 'practice' && eventCode && !loadingDetails) && <View style={styles.breakdownHead}>
-            <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Score breakdown</Text>
-            <View style={styles.breakdownTotals}>
-              <Text style={[styles.btNum, { color: redC }]}>{redScore}</Text>
-              <Text style={{ color: t.c.textFaint, fontSize: 12 }}>vs</Text>
-              <Text style={[styles.btNum, { color: blueC }]}>{blueScore}</Text>
-            </View>
-          </View>}
           {!eventCode ? (
             <Text style={{ color: t.c.textFaint, fontSize: 12, paddingVertical: 10 }}>
               Score breakdown isn&apos;t available for this match.
@@ -290,26 +280,19 @@ export function ScheduledMatchRow({ match, stage, timezone, last, compact, highl
           </>
         ) : red !== undefined && blue !== undefined && (
           <>
-            <View style={styles.breakdownHead}>
-              <Text style={[styles.breakdownLabel, { color: t.c.textMuted }]}>Score breakdown</Text>
-              <MatchScore red={red} blue={blue} />
-            </View>
-            <MatchScoreBreakdown seasonYear={seasonYear} matchScoreDetails={details} loadingScores={false}
+            <MatchScoreBreakdown seasonYear={seasonYear} matchScoreDetails={details} loadingScores={loading}
               match={{ date: match.score?.postedAt ?? '', matchType: stage,
                 redAlliance: { totalPoints: red }, blueAlliance: { totalPoints: blue } }} />
-            {loading ? (
-              <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>Checking for detailed scoring…</Text>
-            ) : details ? (
+            {!loading && (details ? (
               <FieldPreview key={key} seasonYear={seasonYear} showFieldDetails={false}
                 match={{ label: code, rawScore: details, loading: false }} />
             ) : (
               <View style={styles.detailsActions}>
-                <Text style={[t.font.small, { color: t.c.textMuted }]}>Detailed scoring isn’t available yet.</Text>
                 {!!eventCode && <Pressable accessibilityRole="button" onPress={() => retry((n) => n + 1)}>
                   <Text style={[t.font.small, { color: t.c.accentText }]}>Retry breakdown</Text>
                 </Pressable>}
               </View>
-            )}
+            ))}
           </>
         )}
       </View>
@@ -372,9 +355,5 @@ const styles = StyleSheet.create({
   sep: { fontSize: 13 },
   breakdown: { borderTopWidth: 1, paddingHorizontal: 14, paddingVertical: 12 },
   detailsActions: { paddingTop: 8, gap: 8, flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' },
-  breakdownHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 },
   breakdownLabel: { fontSize: 12, fontWeight: '700' },
-  breakdownTotals: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
-  btNum: { fontSize: 15, fontWeight: '800', fontVariant: ['tabular-nums'] },
 });
-
