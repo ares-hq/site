@@ -3,7 +3,7 @@
 // elevation (model inches). Geometry conveys relative positions and functions.
 // Measurements explicitly noted in comments come from official references;
 // all other dimensions, openings, and markings are approximate. Loose scoring
-// elements, AprilTags, and event-specific setups are deliberately omitted.
+// elements in match views and scannable AprilTags are deliberately omitted.
 
 const FLOOR_Y = .18;
 const WHITE = '#f4f2e6';
@@ -223,20 +223,42 @@ const flowerSites = {
   'flower-audience':[24,69],
 };
 
-function cellShell(g,x,z,y,colors,pose) {
-  // §9.6.2: nominal 20 × 14 in. opening and 12 in. depth.
-  // Chamfers, wall gauge and bowl taper are visually simplified.
-  const lip = [[-8,-7],[8,-7],[10,-4.5],[10,4.5],[8,7],[-8,7],[-10,4.5],[-10,-4.5]];
-  const ring = (dx,dz,up) => lip.map(([a,b]) => pose([x+a*dx,y+up,z+b*dz]));
-  const base=ring(.64,.71,0), bed=ring(.61,.66,.55);
-  const inside=ring(1,1,12), outside=ring(1.032,1.046,12);
-  g.face(base,colors[2]);
-  g.face(bed,colors[2]);
-  for(let i=0;i<lip.length;i++){
-    const j=(i+1)%lip.length;
-    g.face([base[i],base[j],outside[j],outside[i]],colors[i%3]);
-    g.face([outside[i],outside[j],inside[j],inside[i]],colors[1]);
-    g.face([bed[i],bed[j],inside[j],inside[i]],colors[2]);
+// BIOBUZZ §9.6, Figures 9-8 through 9-11. Depict the pentagonal
+// 20 × 14-inch mouth and its 12-inch-deep bin, not an upward-facing cup.
+const hivePivot = 43.95;
+const hiveHalfSpacing = 25.5 / 2;
+const hiveMouthOut = 42.91 / 2;
+const hiveMouthUp = 5.63;
+const hiveTilt = Math.PI / 6;
+function hivePose(direction) {
+  const c = Math.cos(hiveTilt), s = Math.sin(hiveTilt)*direction;
+  return ([x,y,z]) => [x,hivePivot + y*c + z*s,z*c-y*s];
+}
+function cellShell(g,x,side,colors,pose) {
+  const shell = [[-10,-7],[10,-7],[10,.61],[0,7],[-10,.61]];
+  const ring = (scale,depth,offset=0) => shell.map(([u,v]) =>
+    pose([x+u*scale,hiveMouthUp+v*scale+offset,side*(hiveMouthOut-depth)]));
+  const rim = ring(1,0), throat = ring(.89,.08);
+  const back = ring(.94,12), liner = ring(.85,11.93);
+  const skin = ['rgba(127,141,159,.24)','rgba(153,168,185,.21)','rgba(182,193,205,.15)','rgba(169,183,197,.18)','rgba(133,150,169,.23)'];
+  g.face(liner,'rgba(148,163,180,.32)',colors[2]);
+  for (let i=0;i<rim.length;i++) {
+    const j=(i+1)%rim.length;
+    g.face([rim[i],rim[j],back[j],back[i]],skin[i]);
+    if (i===0) g.face([throat[i],throat[j],liner[j],liner[i]],'rgba(172,185,199,.32)');
+    g.face([rim[i],rim[j],throat[j],throat[i]],colors[i===0?0:1],colors[2]);
+    g.bar(back[i],back[j],.52,colors);
+    if (i===0 || i===1 || i===shell.length-1) g.bar(rim[i],back[i],.25,rails(g.palette));
+  }
+  // Under each bin is a physical tag panel. This is a plain plate, not a
+  // simulated scannable target or a calibration image.
+  const panel = [-7.6,7.6].map(dx=>x+dx);
+  const height=hiveMouthUp-7.22;
+  g.face([pose([panel[0],height,side*11.3]),pose([panel[1],height,side*11.3]),
+    pose([panel[1],height,side*20.9]),pose([panel[0],height,side*20.9])],'#c6cbd1','#313a46');
+  for (const dx of [-5.6,-1.85,1.85,5.6]) {
+    g.face([[-1.63,14.5],[1.63,14.5],[1.63,17.76],[-1.63,17.76]].map(([du,z])=>
+      pose([x+dx+du,height-.02,side*z])),'#26303c');
   }
 }
 
@@ -246,24 +268,27 @@ function flower(g,x,z,colors,frame) {
   const wallX=Math.abs(x)>Math.abs(z)?Math.sign(x):0;
   const wallZ=wallX===0?Math.sign(z):0;
   const pose=(u,y,v)=>[x+u*wallZ+v*wallX,y,z-u*wallX+v*wallZ];
-  const annulus=(y,outer,inner,depth)=>{
+  const darkRing = ['#222b34','#41484e','#141b23'];
+  const pipes = ['#459847','#77bc5f','#2a6635'];
+  const annulus=(y,outer,inner,depth,palette=colors)=>{
     const point=(radius,angle,dy)=>pose(radius*Math.cos(angle),y+dy,radius*Math.sin(angle));
     for(let i=0;i<12;i++){
       const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
-      g.face([point(outer,a,depth),point(outer,b,depth),point(inner,b,depth),point(inner,a,depth)],colors[1]);
-      g.face([point(outer,a,0),point(outer,b,0),point(outer,b,depth),point(outer,a,depth)],colors[0]);
-      g.face([point(inner,a,0),point(inner,b,0),point(inner,b,depth),point(inner,a,depth)],colors[2]);
+      g.face([point(outer,a,depth),point(outer,b,depth),point(inner,b,depth),point(inner,a,depth)],palette[1]);
+      g.face([point(outer,a,0),point(outer,b,0),point(outer,b,depth),point(outer,a,depth)],palette[0]);
+      g.face([point(inner,a,0),point(inner,b,0),point(inner,b,depth),point(inner,a,depth)],palette[2]);
     }
   };
-  annulus(0,2.42,2.79/2,.40);
-  annulus(3.95,2.65,1.4,.48);
+  annulus(0,2.42,2.79/2,.43,darkRing);
+  annulus(3.55,2.65,2.0,.48,darkRing);
   annulus(20.85,2.78,2, .65);
   for(const u of [-1.58,1.58]) for(const v of [-1.58,1.58]){
-    g.bar(pose(u,4.43,v),pose(u,20.85,v),.49,frame);
+    g.bar(pose(u,4.03,v),pose(u,20.85,v),1.052,pipes);
   }
   for(const u of [-1.8,1.8]){
     g.bar(pose(u,.4,2.12),pose(u,4.1,2.12),.63,frame);
   }
+  g.bar(pose(-2.55,11,2.65),pose(2.55,11,2.65),1.05,frame);
   for(let i=0;i<6;i++){
     const a=i*Math.PI/6,b=(i+1)*Math.PI/6;
     g.face([pose(2.78*Math.cos(a),21.5,2.78*Math.sin(a)),pose(2.78*Math.cos(b),21.5,2.78*Math.sin(b)),
@@ -271,41 +296,56 @@ function flower(g,x,z,colors,frame) {
   }
 }
 
-function buildBioBuzz(g) {
+function buildBioBuzz(g, {setup=false} = {}) {
   const { blue, red, gold } = g.palette;
   const frame = rails(g.palette);
-  // Section 9 TU06 figures 9-2 & 9-7–9-11. Base 49.46 × 38.95 in.,
-  // pivot 43.95 in. high. Independent hives shown at opposing schematic tilts.
-  const pivot = 43.95;
+  // Nominal 49.46 × 38.95-inch base. Two end frames and a crossbar.
   for (const x of [-24.73,24.73]) {
-    for (const z of [-19.475,19.475]) g.bar([x,0,z],[x,pivot,0],2.5,frame);
+    for (const z of [-19.475,19.475]) g.bar([x,0,z],[x,hivePivot,0],2.5,frame);
     g.bar([x,0,-19.475],[x,0,19.475],2.1,frame);
   }
-  g.bar([-24.73,pivot,0],[24.73,pivot,0],2.25,frame);
-  for (const [x, colors, inclination] of [[-12,red,-.51],[12,blue,.51]]) {
-    const pitch = ([px,py,pz]) => [
-      px,pivot+(py-pivot)*Math.cos(inclination)-pz*Math.sin(inclination),
-      (py-pivot)*Math.sin(inclination)+pz*Math.cos(inclination),
-    ];
-    g.box(x,pivot-1.1,0,3.4,2.2,19.2,colors,pitch);
-    for (const z of [-9.4,9.4]) {
-      // One stable position per hive: one cell upright, one tipped.
-      const tilt = (z > 0 ? -1 : 1) * .51;
-      const cellPose = ([px,py,pz]) => {
-        const h = py-pivot;
-        const d = pz-z;
-        return pitch([px,pivot+h*Math.cos(tilt)-d*Math.sin(tilt),z+h*Math.sin(tilt)+d*Math.cos(tilt)]);
-      };
-      cellShell(g,x,z,pivot-4,colors,cellPose);
+  g.bar([-24.73,hivePivot,0],[24.73,hivePivot,0],2.25,frame);
+  for (const side of [-1,1]) {
+    // Optional field panels appear on the official frame. Use lightweight
+    // unbranded yellow plates rather than copying sponsor artwork.
+    g.face([[-19,33,side*5.45],[19,33,side*5.45],[19,40,side*2.4],[-19,40,side*2.4]],
+      gold[1],gold[2]);
+  }
+  for (const [x,colors,upward] of [[-hiveHalfSpacing,red,1],[hiveHalfSpacing,blue,-1]]) {
+    const pose = hivePose(upward);
+    g.box(x,-1,0,4,2,19.2,colors,pose);
+    for (const side of [-1,1]) cellShell(g,x,side,colors,pose);
+    if (setup) {
+      const color = x<0?'RED_NECTAR':'BLUE_NECTAR';
+      for (const dx of [.15,3.8,7.45]) {
+        g.orb(pose([x+Math.sign(x)*dx,hiveMouthUp-4.8,11.4*upward]),1.8,color);
+      }
     }
   }
-  // Figure 9-2 places the flowers on all four sides, offset one tile from
-  // center; one pair of opposite corners carries short garden tape.
-  for (const [x,z] of Object.values(flowerSites)) flower(g,x,z,gold,frame);
-  outline(g,-71,-47,-60,-24,red[1]);
-  outline(g,60,24,71,47,blue[1]);
-  floorPath(g,[[-71,71],[-48,71]],red[1],2);
-  floorPath(g,[[48,-71],[71,-71]],blue[1],2);
+  for (const [x,z] of Object.values(flowerSites)) {
+    flower(g,x,z,gold,frame);
+    if (setup) for (let i=0;i<4;i++) g.orb([x+(i%2 ? .32 : -.32),1.4+2.72*i,z],1.4,'POLLEN');
+  }
+  // Figure 9-3: the perimeter forms the fourth side of each loading zone.
+  // A5/F2 are on opposite sides, and the gardens lie in corners A1/F6.
+  for (const [side,color] of [[-1,red[1]],[1,blue[1]]]) {
+    floorPath(g,[[side*71.65,side*47.35],[side*61.65,side*47.35],
+      [side*61.65,side*24.65],[side*71.65,side*24.65]],color,1.3);
+    floorPath(g,[[side*71.6,-side*71],[side*48.6,-side*71]],color,2);
+    // The external alliance area is centered between tile seams 1 and 5.
+    floorPath(g,[[side*72,-48],[side*126,-48],[side*126,48],[side*72,48]],color,1.7);
+    if (setup) {
+      for (let i=0;i<4;i++) g.orb([side*(68.6-i*2.85),1.4,-side*70.55],1.4,'POLLEN');
+      // The trays are outside the field; robot preloads are not part of the
+      // static model. Only the five spare Nectar are shown in each tray.
+      g.box(side*77.4,0,0,9,.45,16,baseColors);
+      for (const x of [73.25,81.55]) g.box(side*x,.45,0,.45,1.2,16,baseColors);
+      for (const z of [-7.8,7.8]) g.box(side*77.4,.45,z,9,1.2,.45,baseColors);
+      for (const [x,z] of [[75.5,-5.45],[75.5,-1.82],[75.5,1.82],[75.5,5.45],[79.15,0]]) {
+        g.orb([side*x,2.25,z],1.8,side<0?'RED_NECTAR':'BLUE_NECTAR');
+      }
+    }
+  }
 }
 
 export const scenes = {
@@ -337,11 +377,12 @@ export const scenes = {
     name: 'BIOBUZZ',
     period: '2026–27',
     guide: 'https://ftc-resources.firstinspires.org/ftc/archive/2027/field',
-    version: 'FIRST Competition Manual Section 9 TU06 and Field Setup V1.0; schematic.',
-    description: 'A central frame supports two pivoting two-cell Hives. Four offset wall Flowers, mirrored loading zones and garden tape mark the perimeter. Approximate layout, not for field setup or localization.',
+    version: 'FIRST Competition Manual Section 9 TU06 and Field Setup V1.0; dimensioned schematic.',
+    cad: 'https://cad.onshape.com/documents/a355e772e3d24813de7852ee/w/f106353168f1f92100b81259/e/95d1e1e442b4138cccaf2d73',
+    description: 'A central frame supports two pivoting two-cell Hives. Four offset wall Flowers, loading zones, gardens and exterior alliance areas mark the perimeter. Approximate layout, not for field setup or localization.',
     heatAnchors: {
       ...Object.fromEntries(Object.entries(flowerSites).map(([key,site])=>[key,{shared:site}])),
-      hive:{red:[-12,0],blue:[12,0]},
+      hive:{red:[-hiveHalfSpacing,0],blue:[hiveHalfSpacing,0]},
       garden:{red:[-59.5,71],blue:[59.5,-71]},
     },
     build: buildBioBuzz,

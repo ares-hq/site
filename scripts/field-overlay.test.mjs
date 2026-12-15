@@ -36,7 +36,7 @@ test('maps documented named mechanisms for each scene and preserves a reported z
     }] }), year);
     assert.equal(evidence.areas[0].red, 0);
     assert.equal(evidence.areas[0].blue, null);
-    assert.equal(buildOverlay(fakeGeometry(), evidence).markers.length, 1);
+    assert.equal(buildOverlay(fakeGeometry(), evidence).markers.length, year === 2026 ? 2 : 1);
   }
 });
 
@@ -77,4 +77,16 @@ test('projects final Flower pieces at the matching walls without inventing a sta
   assert.equal(result.flowerKey[1].pieces,null);
   assert.deepEqual(result.flowerKey[3].pieces,[]);
   assert.equal(validateOverlay({...input,phase:'auto'},2026).flowers.length,0);
+});
+
+test('BioBuzz markers attach to paired zones; aggregate Flower points get no guessed position', () => {
+  const areas = ['hive','loading-zone','garden','flower'].map(fieldArea=>({
+    id:fieldArea,fieldArea,label:fieldArea,phase:'driver',unit:'points',red:4,blue:3,
+  }));
+  const result = buildOverlay(fakeGeometry(),validateOverlay(envelope(2026,{phase:'final',areas}),2026));
+  assert.deepEqual(result.markers.map(({label,point})=>[label,point]),[
+    ['1R',[-12.75,67,7]], ['1B',[12.75,67,-7]],
+    ['2R',[-66,4,-36]], ['2B',[66,4,36]],
+    ['3R',[-61,4,70]], ['3B',[61,4,-70]],
+  ]);
 });

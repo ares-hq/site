@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261214.2';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261215.1';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -22,6 +22,7 @@ const ctx = canvas.getContext('2d', { alpha: true });
 const dark = document.documentElement.classList.contains('dark');
 const faces = [];
 const overlayFaces = [];
+const setupOrbs = [];
 let faceSink = faces;
 const palette = {
   floor: dark ? '#52565c' : '#939ba6',
@@ -150,12 +151,15 @@ const fieldState = document.querySelector('#field-state');
 const sceneStatus = document.querySelector('#viewer-status');
 const retryField = document.querySelector('#retry-field');
 const reloadField = document.querySelector('#reload-field');
-const geometry = { face, heatFace, rect, box, bar, hollowCup, palette };
+const geometry = { face, heatFace, rect, box, bar, hollowCup, palette,
+  orb(point,radius,kind) { setupOrbs.push({point,radius,kind}); },
+};
 const gameNames = {
   2019: 'Skystone', 2020: 'Ultimate Goal', 2021: 'Freight Frenzy', 2022: 'Power Play',
   2023: 'Centerstage', 2024: 'Into the Deep', 2025: 'Decode', 2026: 'BioBuzz',
 };
 const defaultFieldGuide = guideLink.href;
+const cadLink = document.querySelector('#cad-link');
 const supported = new Set(Object.keys(gameNames).map(Number));
 const requestedYear = Number(params.get('year'));
 const initialYear = supported.has(requestedYear) ? requestedYear : 2026;
@@ -469,7 +473,10 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
   retryField.hidden = true;
   reloadField.hidden = true;
   guideLink.href = defaultFieldGuide;
+  cadLink.hidden = true;
   faces.length = 0;
+  setupOrbs.length = 0;
+  delete canvas.dataset.setupPieces;
   delete canvas.dataset.season;
   canvas.setAttribute('aria-label', 'Loading ' + name + ' field layout.');
   stage.setAttribute('aria-busy', 'true');
@@ -487,10 +494,15 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     if (!scene) throw new Error('The field definition was not found');
     faces.length = 0;
     addArena();
-    scene.build(geometry);
+    scene.build(geometry,{setup:!matchContext && !heatContext});
+    if (setupOrbs.length) canvas.dataset.setupPieces = String(setupOrbs.length);
     sceneHeatAnchors = scene.heatAnchors ?? {};
-    subtitle.textContent = scene.period + ' FTC season · Simplified layout';
+    subtitle.textContent = scene.period + ' FTC season · ' + (setupOrbs.length ? 'Starting setup' : 'Field layout');
     guideLink.href = scene.guide;
+    if (scene.cad) {
+      cadLink.href = scene.cad;
+      cadLink.hidden = false;
+    }
     canvas.setAttribute('aria-label', name + ' field schematic. ' + (scene.description || ''));
     canvas.dataset.season = String(year);
     fieldState.hidden = true;
@@ -533,10 +545,12 @@ function makeProjector(width,height) {
   const up = cross(back,right);
   const focal = Math.min(width,height) * 1.51;
   const focusY = 11;
+  // Leave room for the camera controls below the near alliance tape.
+  const centerY = height * (requestedScene === 2026 ? .44 : .5);
   return ([x,y,z]) => {
     const p = [x,y-focusY,z];
     const depth = camera.distance-dot(back,p);
-    return [width/2+focal*dot(right,p)/depth,height/2-focal*dot(up,p)/depth,depth];
+    return [width/2+focal*dot(right,p)/depth,centerY-focal*dot(up,p)/depth,depth];
   };
 }
 
@@ -546,13 +560,16 @@ function projectAll(project, showEvidence) {
     const projected = points.map(project);
     return { points:projected, depth:projected.reduce((sum,p) => sum+p[2],0)/projected.length, fill, edge, layer, heat };
   });
-  if (showEvidence) {
-    for (const {point,radius,kind} of flowerOrbs) {
-      const [x,y,depth] = project(point);
-      const [rimX,rimY] = project([point[0],point[1]+radius,point[2]]);
-      const size = Math.max(2, Math.hypot(rimX-x,rimY-y));
-      projectedFaces.push({depth,layer:0,orb:{x,y,size,kind}});
-    }
+  const orbs = showEvidence && flowerOrbs.length ? flowerOrbs : setupOrbs;
+  for (const {point,radius,kind} of orbs) {
+    const [x,y,depth] = project(point);
+    if (depth < 15) continue;
+    const measure = (axis) => {
+      const [rimX,rimY] = project(point.map((v,i)=>v+(axis===i?radius:0)));
+      return Math.hypot(rimX-x,rimY-y);
+    };
+    const size = Math.max(1.5,measure(0),measure(1),measure(2));
+    projectedFaces.push({depth,layer:0,orb:{x,y,size,kind}});
   }
   return projectedFaces.sort((a,b) => a.layer-b.layer || b.depth-a.depth);
 }
@@ -669,7 +686,7 @@ function schedule() {
   if (!pendingFrame) pendingFrame=requestAnimationFrame(draw);
 }
 function resetCamera() {
-  camera = { ...DEFAULT };
+  camera = { ...DEFAULT, ...(requestedScene===2026 ? {distance:365,pitch:.73} : {}) };
   schedule();
 }
 function orbit(dx,dy) {

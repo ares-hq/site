@@ -12,7 +12,7 @@ const areaAnchors = {
   2023: { backdrop:[0,25,-67],backstage:[48,6,-48],truss:[0,25,0],'spike-mark':[-23,8,35] },
   2024: { basket:[-52,39,-58],submersible:[0,48,0],'observation-zone':[56,8,-52],chamber:[0,27,15],'net-zone':[53,20,58] },
   2025: { goal:[0,31,-64],target:[0,28,-64],ramp:[61,21,-28],depot:[50,8,56] },
-  2026: { hive:[0,53,0],flower:[-63,24,-24],'loading-zone':[0,9,60],garden:[58,8,-55] },
+  2026: { hive:[0,53,0],'loading-zone':[0,4,0],garden:[0,4,0] },
 };
 
 // Floor projections of the actual scoring mechanisms in the ARES schematics.
@@ -40,7 +40,7 @@ const heatCenters = {
     goal:{blue:[-61,-61],red:[61,-61]}, ramp:{blue:[-68,-26],red:[68,-26]},
   },
   2026: {
-    hive:{red:[-12,0],blue:[12,0]}, garden:{red:[-60,70],blue:[60,-70]},
+    hive:{red:[-12.75,0],blue:[12.75,0]}, garden:{red:[-60,70],blue:[60,-70]},
     'flower-red':{shared:[-69,24]}, 'flower-scoring':{shared:[-24,-69]},
     'flower-blue':{shared:[69,-24]}, 'flower-audience':{shared:[24,69]},
   },
@@ -346,6 +346,13 @@ function piece(g,x,y,z,colors,capped=false) {
 const flowerStackCenters = [1.85, 5.4, 8.95, 12.5, 16.05, 19.6];
 const flowerOrbRadius = {POLLEN:1.4, RED_NECTAR:1.8, BLUE_NECTAR:1.8};
 
+// ARES coordinates viewed from the audience, matching the modeled mechanisms.
+const bioBuzzPairedMarkers = {
+  hive:{red:[-12.75,67,7],blue:[12.75,67,-7]},
+  'loading-zone':{red:[-66,4,-36],blue:[66,4,36]},
+  garden:{red:[-61,4,70],blue:[61,4,-70]},
+};
+
 export function buildOverlay(g, overlay) {
   const markers = [];
   const flowerOrbs = [];
@@ -393,8 +400,17 @@ export function buildOverlay(g, overlay) {
     if (entry.fieldArea === 'flower' && overlay.flowers.length) continue;
     let tagged = positioned.get(entry.fieldArea);
     if (!tagged) {
-      tagged = {point:entry.anchor,label:String(positioned.size+1),kind:'area'};
-      markers.push(tagged);
+      const index=String(positioned.size+1);
+      tagged = {point:entry.anchor,label:index,kind:'area'};
+      const pair=overlay.season===2026 && Object.hasOwn(bioBuzzPairedMarkers,entry.fieldArea)
+        ? bioBuzzPairedMarkers[entry.fieldArea] : null;
+      if (pair) {
+        markers.push({point:pair.red,label:index+'R',kind:'area'},
+          {point:pair.blue,label:index+'B',kind:'area'});
+        tagged.label=index+'R / '+index+'B';
+      } else {
+        markers.push(tagged);
+      }
       positioned.set(entry.fieldArea,tagged);
     }
   }
