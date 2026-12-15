@@ -33,7 +33,7 @@ async function moduleFromFile(ref) {
 
 function preparedViewer(choose, year = 2019, canDraw = true, embedded = false) {
   const elements = Object.fromEntries([
-    'field-state', 'guide-link', 'scene-title', 'scene-subtitle', 'season-select',
+    'field-state', 'guide-link', 'cad-link', 'scene-title', 'scene-subtitle', 'season-select',
     'viewer-status', 'retry-field', 'reload-field', 'view-tag', 'reset',
   ].map(id => ['#' + id, mockElement()]));
   elements['#guide-link'].href = 'https://ftc-resources.firstinspires.org/ftc/archive';
@@ -50,7 +50,8 @@ function preparedViewer(choose, year = 2019, canDraw = true, embedded = false) {
     getContext: () => canDraw ? {
       beginPath() {}, closePath() {}, fill() {}, stroke() {}, setTransform() {},
       clearRect() { projected = []; },
-      lineTo: capture, moveTo: capture,
+      lineTo: capture, moveTo: capture, arc: capture,
+      createRadialGradient() { return {addColorStop() {}}; },
     } : null,
   });
   elements['#field'] = canvas;

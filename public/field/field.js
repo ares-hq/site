@@ -3,7 +3,7 @@
 // ARES original field schematics. x/z are floor coordinates in inches; +y is height.
 // Season assets are rendered locally; only the verified same-origin embed may supply scoring evidence.
 const params = new URLSearchParams(location.search);
-const release = new URL(import.meta.url).searchParams.get('v') || '20261215.1';
+const release = new URL(import.meta.url).searchParams.get('v') || '20261215.2';
 const context = params.get('context');
 const matchContext = context === 'match';
 const heatContext = context === 'heat';
@@ -473,7 +473,7 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
   retryField.hidden = true;
   reloadField.hidden = true;
   guideLink.href = defaultFieldGuide;
-  cadLink.hidden = true;
+  if (cadLink) cadLink.hidden = true;
   faces.length = 0;
   setupOrbs.length = 0;
   delete canvas.dataset.setupPieces;
@@ -499,7 +499,7 @@ async function selectSeason(year, updateUrl = false, retry = 0) {
     sceneHeatAnchors = scene.heatAnchors ?? {};
     subtitle.textContent = scene.period + ' FTC season · ' + (setupOrbs.length ? 'Starting setup' : 'Field layout');
     guideLink.href = scene.guide;
-    if (scene.cad) {
+    if (cadLink && scene.cad) {
       cadLink.href = scene.cad;
       cadLink.hidden = false;
     }
