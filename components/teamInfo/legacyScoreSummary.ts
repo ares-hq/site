@@ -5,7 +5,9 @@ export function legacyScoreSummary(season: number, category: string): readonly s
     ? ['dcPoints', 'teleopPoints', 'driverControlledPoints']
     : ['teleopPoints', 'dcPoints', 'driverControlledPoints'];
   if (category === 'Endgame') return ['endgamePoints', 'endGamePoints'];
-  if (category === 'Penalties & Fouls') return ['foulPointsCommitted', 'penaltyPointsCommitted', 'penaltyPoints'];
+  if (category === 'Penalties & Fouls') return season >= 2022 && season <= 2025
+    ? ['foulPointsCommitted', 'penaltyPointsCommitted']
+    : ['penaltyPoints'];
   return [];
 }
 
@@ -18,4 +20,13 @@ export function readPostedPoints(sources: unknown[], keys: readonly string[]): n
     }
   }
   return null;
+}
+
+/** Awarded points are supplied by the opposing alliance's published committed total. */
+export function legacyPenaltyAward(redSources: unknown[], blueSources: unknown[]) {
+  const keys = ['foulPointsCommitted', 'penaltyPointsCommitted'];
+  return {
+    red: readPostedPoints(blueSources, keys),
+    blue: readPostedPoints(redSources, keys),
+  };
 }

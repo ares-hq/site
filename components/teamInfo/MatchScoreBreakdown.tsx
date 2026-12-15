@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
 
 import { bioBuzzBreakdown } from './bioBuzzPoints';
-import { legacyScoreSummary, readPostedPoints } from './legacyScoreSummary';
+import { legacyPenaltyAward, legacyScoreSummary, readPostedPoints } from './legacyScoreSummary';
 
 interface MatchScoreBreakdownProps {
   match: Pick<MatchInfo, 'date' | 'matchType'> & {
@@ -414,14 +414,22 @@ export default function MatchScoreBreakdown({
   ] : [
     ...categories.map(category => {
       const keys = legacyScoreSummary(matchSeason, category.title);
+      const isPenalty = category.title === 'Penalties & Fouls';
+      const showAwarded = isPenalty && matchSeason >= 2022 && matchSeason <= 2025;
+      const awards = showAwarded ? legacyPenaltyAward(sourceFor('red'), sourceFor('blue')) : null;
       return {
         id: category.title,
-        label: category.title,
-        ...pair(keys),
+        label: showAwarded ? 'Penalty points awarded' : isPenalty ? 'Penalties (as reported)' : category.title,
+        ...(awards ? { red: valueForPoints(awards.red), blue: valueForPoints(awards.blue) } : pair(keys)),
         children: category.fields.filter((field: string) => !keys.includes(field))
           .map((field: string): ScoreRow => ({
-            id: field, label: formatLabel(field), detail: true,
-            red: formatValue(redData?.[field], field), blue: formatValue(blueData?.[field], field),
+            id: field,
+            label: showAwarded
+              ? (field.startsWith('minor') ? 'Opponent minor fouls' : 'Opponent major fouls')
+              : formatLabel(field),
+            detail: true,
+            red: formatValue((showAwarded ? blueData : redData)?.[field], field),
+            blue: formatValue((showAwarded ? redData : blueData)?.[field], field),
           })),
       };
     }),
