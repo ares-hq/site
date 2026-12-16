@@ -30,3 +30,20 @@ export function legacyPenaltyAward(redSources: unknown[], blueSources: unknown[]
     blue: readPostedPoints(redSources, keys),
   };
 }
+
+/** DECODE sometimes publishes a zero placeholder for the before-fouls total. */
+export function legacyBeforePenaltyTotal(season: number, scoring: unknown[], opponent: unknown[]): number | null {
+  const subtotal = readPostedPoints(scoring, ['prePenaltyTotal', 'preFoulTotal']);
+  if (season !== 2025) return subtotal;
+
+  const final = readPostedPoints(scoring, ['totalPoints']);
+  const awarded = legacyPenaltyAward(scoring, opponent).red;
+  if (final === null || awarded === null || awarded < 0) return null;
+  if (subtotal !== null && subtotal >= 0 && subtotal + awarded === final) return subtotal;
+
+  // DECODE's published TeleOp subtotal already includes parking; don't add endgame again.
+  const auto = readPostedPoints(scoring, ['autoPoints']);
+  const teleop = readPostedPoints(scoring, ['teleopPoints']);
+  if (auto === null || teleop === null || auto < 0 || teleop < 0) return null;
+  return auto + teleop + awarded === final ? auto + teleop : null;
+}

@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, type TextStyle, View, useWindowDimensions } from 'react-native';
 
 import { bioBuzzBreakdown } from './bioBuzzPoints';
-import { legacyPenaltyAward, legacyScoreSummary, readPostedPoints } from './legacyScoreSummary';
+import { legacyBeforePenaltyTotal, legacyPenaltyAward, legacyScoreSummary, readPostedPoints } from './legacyScoreSummary';
 
 interface MatchScoreBreakdownProps {
   match: Pick<MatchInfo, 'date' | 'matchType'> & {
@@ -433,7 +433,12 @@ export default function MatchScoreBreakdown({
           })),
       };
     }),
-    { id: 'before-penalties', label: 'Total before penalties', ...pair(['prePenaltyTotal', 'preFoulTotal']) },
+    {
+      id: 'before-penalties',
+      label: 'Total before penalties',
+      red: valueForPoints(legacyBeforePenaltyTotal(matchSeason, sourceFor('red'), sourceFor('blue'))),
+      blue: valueForPoints(legacyBeforePenaltyTotal(matchSeason, sourceFor('blue'), sourceFor('red'))),
+    },
   ];
   return <ScoreTable totals={totals} rows={rows} loading={loadingScores} defaultOpen={[]} />;
 }
