@@ -51,17 +51,22 @@ test('accepts safe code and uses the official event timezone and event dates for
 });
 
 
-test('keeps update history through partial reads without regressing a newer score', () => {
+test('keeps posted scores visible through partial reads without regressing a correction', () => {
   const original = { ...qualification, modifiedOn:'2026-12-06T18:00:00.00' };
   const corrected = { ...qualification, modifiedOn:'2026-12-06T18:11:00.00', scoreRedFinal:2 };
   let sample = reconcileWatchResults(new Map(),feed(original));
   assert.equal(sample.update.added,1);
   sample = reconcileWatchResults(sample.ledger,feed(corrected));
   assert.equal(sample.update.corrected,1);
+  const later = { ...original, matchNumber:3, postResultTime:'2026-12-06T10:20:00' };
+  sample = reconcileWatchResults(sample.ledger,feed(later));
+  assert.deepEqual(sample.rows.map((match) => match.id),['QUALIFICATION::3','QUALIFICATION::2']);
+  assert.deepEqual(sample.update,{added:1,corrected:0});
   sample = reconcileWatchResults(sample.ledger,feed());
-  assert.equal(sample.rows.length,0);
+  assert.deepEqual(sample.rows.map((match) => match.red.score),[0,2]);
+  assert.deepEqual(sample.update,{added:0,corrected:0});
   sample = reconcileWatchResults(sample.ledger,feed(original));
-  assert.equal(sample.rows[0].red.score,2);
+  assert.equal(sample.rows.find((row) => row.id === 'QUALIFICATION::2').red.score,2);
   assert.deepEqual(sample.update,{added:0,corrected:0});
 });
 

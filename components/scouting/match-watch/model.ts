@@ -199,21 +199,21 @@ function olderResult(next: WatchResult, previous: WatchResult) {
 export type WatchLedger = ReadonlyMap<string, WatchResult>;
 export function reconcileWatchResults(previous: WatchLedger, next: WatchResult[]) {
   const ledger = new Map(previous);
-  const rows = next.map((item) => {
+  const incoming = next.map((item) => {
     const known = ledger.get(item.id);
     const result = known && olderResult(item,known) ? known : item;
     ledger.set(item.id,result);
     return result;
   });
-  const update = changedResults([...previous.values()],rows);
-  // Keep a session's last observation even if it momentarily disappears in a
-  // partial but successful response. A returning identical score is not new.
+  const update = changedResults([...previous.values()],incoming);
+  // A partial snapshot is not evidence that a posted score was withdrawn.
+  // Keep the last verified row visible; explicit newer scores replace it.
   while (ledger.size > 4096) {
     const first = ledger.keys().next().value;
     if (first === undefined) break;
     ledger.delete(first);
   }
-  rows.sort((a,b) => b.postedAt-a.postedAt || b.id.localeCompare(a.id, undefined, {numeric:true}));
+  const rows = [...ledger.values()].sort((a,b) => b.postedAt-a.postedAt || b.id.localeCompare(a.id, undefined, {numeric:true}));
   return { rows, update, ledger };
 }
 
