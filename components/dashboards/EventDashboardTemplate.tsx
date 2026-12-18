@@ -11,6 +11,7 @@ import EventSummary from '@/components/dashboards/EventSummary';
 import EventScoringModel from '@/components/dashboards/EventScoringModel';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
+import { scheduleStrength } from '@/api/algorithms/schedule-strength';
 import { getAverageOPRs } from '@/api/dashboardInfo';
 import { indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } from '@/api/event-season-availability';
 import { getEventDashboardData, getEventRoster, type EventDashboardData } from '@/api/event-service';
@@ -53,6 +54,7 @@ type RankRow = {
   teamNumber: number;
   teamName: string;
   opr: number | null;
+  sos: number | null;
   auto: number | null;
   tele: number | null;
   endgame: number | null;
@@ -62,7 +64,7 @@ type RankRow = {
   avg: number;
 };
 
-type SortKey = 'opr' | 'avg' | 'wins' | 'auto' | 'tele' | 'endgame';
+type SortKey = 'sos' | 'opr' | 'avg' | 'wins' | 'auto' | 'tele' | 'endgame';
 
 function alliancesOf(m: MatchInfo) {
   return [m.redAlliance, m.blueAlliance];
@@ -111,7 +113,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const loading = eventData === null;
   const seasonAvg = average?.year === seasonYear ? average.value : null;
   const [sortKey, setSortKey] = useTabViewState<SortKey>(`event-rankings:${seasonYear + ':' + eventCode}`, 'opr',
-    (value) => value === 'avg' || value === 'wins' || value === 'auto' || value === 'tele' || value === 'endgame' ? value : 'opr');
+    (value) => value === 'sos' || value === 'avg' || value === 'wins' || value === 'auto' || value === 'tele' || value === 'endgame' ? value : 'opr');
   const phaseSort = sortKey === 'auto' || sortKey === 'tele' || sortKey === 'endgame';
   // Preserve the reader's preference, but don't quietly sort by a hidden
   // column while the sidebar or browser zoom makes this panel narrower.
@@ -202,6 +204,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       })) as MatchInfo[];
 
     const oprMap = calculateAllOPRs(oprQual);
+    const sosByTeam = scheduleStrength(eventData?.kind === 'event' ? eventData.qualificationLineups : [], oprMap);
     const oprAuto = calculateAllOPRs(phaseMatches('auto'));
     const oprTele = calculateAllOPRs(phaseMatches('tele'));
     const oprEnd = calculateAllOPRs(phaseMatches('endgame'));
@@ -210,6 +213,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       teamNumber,
       teamName: v.name,
       opr: oprMap.get(teamNumber) ?? null,
+      sos: sosByTeam.get(teamNumber)?.score ?? null,
       auto: oprAuto.get(teamNumber) ?? null,
       tele: oprTele.get(teamNumber) ?? null,
       endgame: oprEnd.get(teamNumber) ?? null,
@@ -233,9 +237,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       avgQual: +avgQual.toFixed(1),
       topScore,
       rows,
+      sosByTeam,
       phaseAvg,
     };
-  }, [eventInfo]);
+  }, [eventInfo, eventData]);
 
   const phase = eventData?.kind === 'event' ? dashboardEventWindow(eventData.schedule) : 'unknown';
   const beforeResults = (phase === 'upcoming' || phase === 'scheduled now') && resultStatus !== 'posted';
@@ -276,7 +281,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       a == null ? (b == null ? 0 : 1) : b == null ? -1 : b - a;
     rows.sort((a, b) => compared(a[shownSort], b[shownSort]) || compared(a.opr, b.opr) || a.teamNumber - b.teamNumber);
     return withUnrankedRegistrations(rows, registration?.teams ?? [], (row) => row.teamNumber, (team) => ({
-      teamNumber: team.number, teamName: team.name, played: 0, opr: null, auto: null, tele: null, endgame: null, wins: 0, losses: 0, avg: 0,
+      teamNumber: team.number, teamName: team.name, played: 0, opr: null, sos: null, auto: null, tele: null, endgame: null, wins: 0, losses: 0, avg: 0,
     }));
   }, [metrics.rows, registration, shownSort]);
   const onlyRegistered = sortedRows.length - metrics.rows.length;
@@ -457,6 +462,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
                   {metrics.rows.length} with qualification scores{onlyRegistered ? ' · ' + onlyRegistered + ' registered without scores' : ''}{registration?.status === 'partial' ? ' · Partial FIRST roster' : ''}
                 </Text>
+                <Text style={[styles.tableFooterText, { color: t.c.textMuted, marginTop: 4 }]}>
+                  SOS is schedule difficulty (0–100). It compares average opponent-alliance OPR across posted qualifications at this event. Higher is tougher, not a prediction. A dash means insufficient data.
+                </Text>
               </View>
             ) : null
           }
@@ -475,6 +483,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
               <HeadCell label="A / T / E" width={110} align="right" />
             ))}
             <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={shownSort === 'wins'} onPress={() => setSortKey('wins')} />
+            <HeadCell label="SOS" sortName="Schedule difficulty" width={52} align="right" alignSortLabel
+              sortable active={shownSort === 'sos'} onPress={() => setSortKey('sos')} />
             {showAvg && (
               <HeadCell label="Avg" width={52} align="right" sortable active={shownSort === 'avg'} onPress={() => setSortKey('avg')} />
             )}
@@ -485,6 +495,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           ) : (
             sortedRows.map((r, i) => {
               const oprRank = oprRanks.get(r.teamNumber);
+              const difficulty = metrics.sosByTeam.get(r.teamNumber);
               return <TableRow
                 key={r.teamNumber}
                 first={i === 0}
@@ -528,6 +539,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                   </Cell>
                 ))}
                 <Cell width={compactRank ? 52 : 54} align="right" numeric tone="muted">{r.played ? r.wins + '-' + r.losses : '—'}</Cell>
+                <Cell width={52} align="right" numeric tone={difficulty ? 'default' : 'muted'}
+                  accessibilityLabel={difficulty ? `Schedule difficulty ${difficulty.score} of 100. Average opponent alliance OPR ${difficulty.opponentOpr.toFixed(1)} across ${difficulty.counted} of ${difficulty.played} eligible matches.` : 'Schedule difficulty unavailable'}>
+                  {difficulty?.score ?? '—'}
+                </Cell>
                 {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.played ? r.avg.toFixed(1) : '—'}</Cell>}
               </TableRow>;
             })
