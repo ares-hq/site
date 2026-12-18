@@ -127,3 +127,24 @@ test('in-flight responses hidden before completion never update or notify, and r
   store.stop();
   finish([]);
 });
+
+test('a paused read retries once if the tab reconnects before its rejection settles', async () => {
+  let reject;
+  let calls = 0;
+  const { store, planned, notifications, visibility } = fixture(() => {
+    if (++calls === 1) return new Promise((_, fail) => { reject = fail; });
+    return Promise.resolve(results([1]));
+  });
+  store.start(target, { rows: results([1]), checkedAt: 1 });
+  store.setAlerts(target.key, 'on');
+  const interrupted = store.check();
+  visibility(false);
+  visibility(true);
+  assert.equal(calls, 1);
+  reject(Object.assign(new Error('Interrupted'), { name: 'PausedWatchRead' }));
+  await interrupted;
+  assert.equal(calls, 2);
+  assert.equal(store.getSnapshot().failures, 0);
+  assert.equal(notifications.length, 0);
+  assert.deepEqual([...planned.values()].map(({ delay }) => delay), [60_000]);
+});

@@ -108,7 +108,8 @@ export function createTabWatch(deps: Dependencies) {
       paused = deps.pausedRead(error) || !deps.available();
       update({ ...state, checking: false, failures: state.failures + (paused ? 0 : 1) });
     } finally {
-      if (current === revision) schedule(paused && !deps.available());
+      // A reconnect may have arrived while the interrupted read was still settling.
+      if (current === revision) schedule(paused);
     }
   }
 
