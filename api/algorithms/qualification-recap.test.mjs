@@ -34,10 +34,11 @@ test('rejects malformed standings and duplicate ids, and never sorts an empty re
   assert.equal(readRecapStandings({}), null);
   const result = readRecapStandings({ rankings: [
     { teamNumber: 1, rank: 1 }, { teamNumber: 1, rank: 2 }, { teamNumber: 2, rank: 0 },
-    { teamNumber: 3, rank: 3, wins: '0', ties: 0, losses: 0 },
+    { teamNumber: 3, rank: 3, teamName: ' Named team ', wins: '0', ties: 0, losses: 0 },
   ] });
   assert.deepEqual([...result.keys()], [3]);
   assert.equal(result.get(3).record, null);
+  assert.equal(result.get(3).name, 'Named team');
   assert.equal(recordRate({ wins: 0, losses: 0, ties: 0 }), null);
   assert.equal(recordRate({ wins: 1, losses: 0, ties: 1 }), .75);
 });

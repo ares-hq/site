@@ -1,7 +1,7 @@
 import type { QualificationLineup } from './schedule-strength';
 
 export type RecordWLT = { wins: number; losses: number; ties: number };
-type Standing = { rank: number; record: RecordWLT | null; counted: number | null };
+type Standing = { name: string | null; rank: number; record: RecordWLT | null; counted: number | null };
 type RankSample = { average: number; matches: number };
 export type QualificationRecap = {
   eligible: number;
@@ -27,7 +27,7 @@ export function readRecapStandings(payload: unknown) {
     seen.add(r.teamNumber);
     if (!int(r.rank, 1)) continue;
     const record = int(r.wins) && int(r.losses) && int(r.ties) ? { wins: r.wins, losses: r.losses, ties: r.ties } : null;
-    standings.set(r.teamNumber, { rank: r.rank, record, counted: int(r.matchesCounted) ? r.matchesCounted : null });
+    standings.set(r.teamNumber, { name: typeof r.teamName === 'string' ? r.teamName.trim() || null : null, rank: r.rank, record, counted: int(r.matchesCounted) ? r.matchesCounted : null });
   }
   return standings;
 }

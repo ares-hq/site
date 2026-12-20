@@ -94,7 +94,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
         <CellView flex={1}>
           <View style={{ flex: 1, minWidth: 0, paddingVertical: 5 }}>
             <Text numberOfLines={1} style={[t.font.caption, { color: t.c.accentText }]}>{team.teamNumber}</Text>
-            <Text numberOfLines={1} style={[t.font.caption, { color: t.c.text }]}>{team.teamName}</Text>
+            <Text numberOfLines={1} style={[t.font.caption, { color: t.c.text }]}>{(source.state === 'ready' && source.data.get(team.teamNumber)?.name) || team.teamName}</Text>
             {compact && <Text numberOfLines={1} accessibilityLabel={`Official record ${format(recap?.official)}`}
               style={{ color: t.c.textMuted, fontSize: 10 }}>Official {format(recap?.official)}</Text>}
           </View>
