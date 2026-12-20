@@ -26,34 +26,39 @@ const loadTeams = shareInFlight(async (year) => await getAllTeams(year, 0, { thr
 const loadEvents = shareInFlight((year) => getEventsBasic(year, true, { throwOnError: true }));
 
 export function useSearchIndex(year: SupportedYear, enabled = true) {
-  const [attempt, retry] = useState(0);
+  const [teamAttempt, setTeamAttempt] = useState(0);
+  const [eventAttempt, setEventAttempt] = useState(0);
   const [teams, setTeams] = useState<{ year: SupportedYear; attempt: number; source: Source<TeamInfo> } | null>(null);
   const [events, setEvents] = useState<{ year: SupportedYear; attempt: number; source: Source<BasicEventInfo> } | null>(null);
-  const teamSource = teams?.year === year && teams.attempt === attempt ? teams.source : pending;
-  const eventSource = events?.year === year && events.attempt === attempt ? events.source : pending;
+  const teamSource = teams?.year === year && teams.attempt === teamAttempt ? teams.source : pending;
+  const eventSource = events?.year === year && events.attempt === eventAttempt ? events.source : pending;
   const loadTeamSource = teamSource.kind === 'loading';
   const loadEventSource = eventSource.kind === 'loading';
 
   useEffect(() => {
     if (!enabled || !loadTeamSource) return;
     let active = true;
-    void loadTeams(year).then((source) => { if (active) setTeams({ year, attempt, source }); });
+    void loadTeams(year).then((source) => { if (active) setTeams({ year, attempt: teamAttempt, source }); });
     return () => { active = false; };
-  }, [enabled, year, attempt, loadTeamSource]);
+  }, [enabled, year, teamAttempt, loadTeamSource]);
 
   useEffect(() => {
     if (!enabled || !loadEventSource) return;
     let active = true;
-    void loadEvents(year).then((source) => { if (active) setEvents({ year, attempt, source }); });
+    void loadEvents(year).then((source) => { if (active) setEvents({ year, attempt: eventAttempt, source }); });
     return () => { active = false; };
-  }, [enabled, year, attempt, loadEventSource]);
+  }, [enabled, year, eventAttempt, loadEventSource]);
 
   return {
     teams: teamSource.kind === 'ready' ? teamSource.items : null,
     events: eventSource.kind === 'ready' ? eventSource.items : null,
     loading: loadTeamSource || loadEventSource,
     hasError: teamSource.kind === 'error' || eventSource.kind === 'error',
-    retry: () => retry((value) => value + 1),
+    // Preserve usable results while only the failed sources load again.
+    retry: () => {
+      if (teamSource.kind === 'error') setTeamAttempt((value) => value + 1);
+      if (eventSource.kind === 'error') setEventAttempt((value) => value + 1);
+    },
   };
 }
 

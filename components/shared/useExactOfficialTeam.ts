@@ -23,5 +23,5 @@ export function useExactOfficialTeam(year: SupportedYear, query: string, enabled
   }, [year, number, needsLookup, current, attempt]);
 
   return { team: current?.team ?? null, loading: needsLookup && !current, hasError: Boolean(current?.error),
-    retry: () => setAttempt((previous) => previous + 1) };
+    retry: () => { if (current?.error) setAttempt((previous) => previous + 1); } };
 }

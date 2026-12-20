@@ -137,8 +137,14 @@ const SearchDropdown: React.FC<Props> = ({
   const officialTeam = official.team;
   const isLoading = indexLoading || official.loading;
   const hasError = indexError || official.hasError;
-  const retry = () => { retryIndex(); official.retry(); };
   const inputRef = useRef<TextInput>(null);
+  const retry = () => {
+    // The retry button disappears while loading. Restore focus before that
+    // happens so blur doesn't dismiss the list or strand keyboard users.
+    inputRef.current?.focus();
+    retryIndex();
+    official.retry();
+  };
   const listId = `ares-search-${useId()}`;
   const optionId = (index: number) => `${listId}-${index}`;
   const blurTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
