@@ -8,6 +8,7 @@ import { withUnrankedRegistrations } from '@/api/registration-rankings';
 import DashboardSeasonSelect from '@/components/shared/DashboardSeasonSelect';
 import EventRegistrationRoster from '@/components/dashboards/EventRegistrationRoster';
 import EventSummary from '@/components/dashboards/EventSummary';
+import EventQualificationRecap from './EventQualificationRecap';
 import EventScoringModel from '@/components/dashboards/EventScoringModel';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
@@ -121,6 +122,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const shownSort = (phaseSort && !wideCols) || (sortKey === 'avg' && !showAvg) ? 'opr' : sortKey;
   const [watchOpen, setWatchOpen] = useState(false);
   const [luckDetails, setLuckDetails] = useState(false);
+  const [recapEdition, setRecapEdition] = useState<string | null>(null);
+  const recapKey = `${seasonYear}:${activeEventCode ?? ''}`;
+  const recapOpen = recapEdition === recapKey;
   useEffect(() => { setWatchOpen(false); setLuckDetails(false); }, [eventCode, seasonYear]);
   const luckByTeam = useMemo(() => foulLuck(eventData?.kind === 'event' ? eventData.qualificationLineups : []), [eventData]);
 
@@ -457,6 +461,19 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             href={`https://ftc-events.firstinspires.org/${seasonYear}/${activeEventCode.toUpperCase()}/rankings`}
           />
         )}
+        {activeEventCode && metrics.qualCount > 0 && (
+          <Pressable accessibilityRole="button" accessibilityState={{ selected: recapOpen }}
+            accessibilityLabel={recapOpen ? 'Back to team performance' : 'Qualification recap'}
+            onPress={() => setRecapEdition(recapOpen ? null : recapKey)} style={styles.actionLink}>
+            <Feather name={recapOpen ? 'arrow-left' : 'list'} size={14} color={t.c.accentText} />
+            <Text style={[t.font.caption, { color: t.c.accentText }]}>{recapOpen ? 'Back to team performance' : 'Qualification recap'}</Text>
+          </Pressable>
+        )}
+        {recapOpen && activeEventCode && eventData?.kind === 'event' ? (
+          <EventQualificationRecap key={recapKey} code={activeEventCode} season={seasonYear}
+            teams={sortedRows} lineups={eventData.qualificationLineups} compact={compactRank}
+            openTeam={number => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${number}` as any)} />
+        ) : (
         <TableShell
           style={compactRank && styles.compactRanks}
           footer={
@@ -582,6 +599,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             })
           )}
         </TableShell>
+        )}
       </CollapsibleSection>}
 
       {phase !== 'upcoming' && activeEventCode && <EventAdvancement year={seasonYear} code={activeEventCode} />}

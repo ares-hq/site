@@ -37,6 +37,14 @@ export class ApiClient {
     return fetchWithRetry(url, getHeaders());
   }
 
+  /** Event-wide FIRST qualification standings, only requested in the recap. */
+  async fetchEventStandings(season: SupportedYear, eventCode: string, signal: AbortSignal) {
+    const url = `https://api.ares-bot.com/functions/v1/first/${season}/rankings/${encodeURIComponent(eventCode)}`;
+    const response = await fetch(url, { headers: getHeaders(), signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json() as unknown;
+  }
+
   async fetchRankings(season: SupportedYear, eventCode: string, teamNumber: number) {
     const url = `https://api.ares-bot.com/functions/v1/first/${season}/rankings/${eventCode}?teamNumber=${teamNumber}`;
     return fetchWithRetry(url, getHeaders());

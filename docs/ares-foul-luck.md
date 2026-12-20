@@ -38,3 +38,5 @@ prediction tied to the lineup and posted before the match starts; never
 backfill missing predictions with today's data. A season-wide rank annotation
 would need an appropriately sourced, precomputed season rollup, not per-visitor
 requests for every event.
+
+The optional **Qualification recap** view in Event → Team performance shows the latest FIRST qualification-rank averages and official W–L–T alongside W–L–T with both alliances' awarded foul points subtracted. It requests the event-wide FIRST standings only when opened. Repeat opponents count each time they play; require both opponent ranks per counted match. The same verified posted qualification lineups used for SOS and Luck exclude ambiguous matches, DQs and the team's own surrogate appearances. An asterisk marks a smaller sample than the team’s qualification count; missing scores or ranks never count as zero. This is score arithmetic, not a replay of how the match would have gone.
