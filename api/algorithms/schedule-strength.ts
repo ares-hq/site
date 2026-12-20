@@ -1,12 +1,26 @@
 type Entrant = { number: number; surrogate: boolean };
 type Pair = [Entrant, Entrant];
-export type QualificationLineup = { red: Pair; blue: Pair };
+type FoulScores = { redFinal: number; blueFinal: number; redAwarded: number; blueAwarded: number };
+export type QualificationLineup = { number: number; red: Pair; blue: Pair; foulScores: FoulScores | null };
 export type ScheduleStrength = { score: number; opponentOpr: number; counted: number; played: number };
 
 const stations = ['RED1', 'RED2', 'BLUE1', 'BLUE2'] as const;
 const obj = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : null;
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
+
+const nonnegative = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+
+function readFoulScores(match: Record<string, unknown>): FoulScores | null {
+  const { scoreRedFinal: redFinal, scoreBlueFinal: blueFinal,
+    // FIRST's match feed labels the alliance that committed the foul. The
+    // opposing alliance was awarded those points in the posted final.
+    scoreRedFoul: blueAwarded, scoreBlueFoul: redAwarded } = match;
+  if (!nonnegative(redFinal) || !nonnegative(blueFinal) ||
+      !nonnegative(redAwarded) || !nonnegative(blueAwarded) ||
+      redAwarded > redFinal || blueAwarded > blueFinal) return null;
+  return { redFinal, blueFinal, redAwarded, blueAwarded };
+}
 
 export function qualificationLineups(values: unknown, isPosted: (value: unknown) => boolean): QualificationLineup[] {
   if (!Array.isArray(values)) return [];
@@ -28,7 +42,7 @@ export function qualificationLineups(values: unknown, isPosted: (value: unknown)
     });
     const [r1, r2, b1, b2] = lineup;
     if (r1 && r2 && b1 && b2 && new Set(lineup.map(team => team?.number)).size === 4) {
-      byMatch.set(match.matchNumber, { red: [r1, r2], blue: [b1, b2] });
+      byMatch.set(match.matchNumber, { number: match.matchNumber, red: [r1, r2], blue: [b1, b2], foulScores: readFoulScores(match) });
     }
   }
   return [...byMatch.values()].filter((lineup): lineup is QualificationLineup => lineup !== null);

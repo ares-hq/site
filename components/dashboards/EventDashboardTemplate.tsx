@@ -12,6 +12,7 @@ import EventScoringModel from '@/components/dashboards/EventScoringModel';
 import EventAdvancement from '@/components/dashboards/EventAdvancement';
 import { calculateAllOPRs } from '@/api/algorithms/calcOPR';
 import { scheduleStrength } from '@/api/algorithms/schedule-strength';
+import { foulLuck, type FoulLuck } from '@/api/algorithms/foul-luck';
 import { getAverageOPRs } from '@/api/dashboardInfo';
 import { indexedEventSeasons, loadEventSeasonCatalog, normalizeCatalogEventCode } from '@/api/event-season-availability';
 import { getEventDashboardData, getEventRoster, type EventDashboardData } from '@/api/event-service';
@@ -119,7 +120,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   // column while the sidebar or browser zoom makes this panel narrower.
   const shownSort = (phaseSort && !wideCols) || (sortKey === 'avg' && !showAvg) ? 'opr' : sortKey;
   const [watchOpen, setWatchOpen] = useState(false);
-  useEffect(() => setWatchOpen(false), [eventCode, seasonYear]);
+  const [luckDetails, setLuckDetails] = useState(false);
+  useEffect(() => { setWatchOpen(false); setLuckDetails(false); }, [eventCode, seasonYear]);
+  const luckByTeam = useMemo(() => foulLuck(eventData?.kind === 'event' ? eventData.qualificationLineups : []), [eventData]);
 
   useEffect(() => {
     if (eventCode) setPageTitleInfo({ customSuffix: `${eventCode} (${GAME_NAMES[seasonYear]})` });
@@ -465,6 +468,30 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 <Text style={[styles.tableFooterText, { color: t.c.textMuted, marginTop: 4 }]}>
                   SOS is schedule difficulty (0–100). It compares average opponent-alliance OPR across posted qualifications at this event. Higher is tougher, not a prediction. A dash means insufficient data.
                 </Text>
+                <Pressable accessibilityRole="button" accessibilityState={{ expanded: luckDetails }}
+                  onPress={() => setLuckDetails(open => !open)} style={styles.luckDetailsToggle}>
+                  <Feather name={luckDetails ? "chevron-down" : "chevron-right"} size={15} color={t.c.accentText} />
+                  <Text style={[styles.tableFooterText, { color: t.c.accentText }]}>Foul luck details</Text>
+                </Pressable>
+                {luckDetails && <View style={styles.luckDetails}>
+                  <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
+                    ↑ Helped more often, ↓ hurt more often, — even or not enough data. We remove both alliances’ awarded foul points and check whether a win, tie, or loss changes. This is an alliance score comparison, not a measure of who caused a foul. Schedule strength is separate. Prediction upsets are unavailable without pre-match records.
+                  </Text>
+                  {sortedRows.filter(row => {
+                    const luck = luckByTeam.get(row.teamNumber);
+                    return luck && (luck.helped.length || luck.hurt.length);
+                  }).map(row => (
+                    <Text key={row.teamNumber} style={[styles.tableFooterText, { color: t.c.text }]}>
+                      {row.teamNumber} · {foulLuckSummary(luckByTeam.get(row.teamNumber))}
+                    </Text>
+                  ))}
+                  {![...luckByTeam.values()].some(luck => luck.helped.length || luck.hurt.length) &&
+                    <Text style={[styles.tableFooterText, { color: t.c.textMuted }]}>
+                      {[...luckByTeam.values()].some(luck => luck.checked > 0)
+                        ? 'No outcome changes found in the qualifications with verified foul data.'
+                        : 'No qualifications with verified foul data were available.'}
+                    </Text>}
+                </View>}
               </View>
             ) : null
           }
@@ -485,6 +512,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             <HeadCell label="W-L" width={compactRank ? 52 : 54} align="right" sortable active={shownSort === 'wins'} onPress={() => setSortKey('wins')} />
             <HeadCell label="SOS" sortName="Schedule difficulty" width={52} align="right" alignSortLabel
               sortable active={shownSort === 'sos'} onPress={() => setSortKey('sos')} />
+            <HeadCell label="Luck" width={compactRank ? 34 : 43} align="right" />
             {showAvg && (
               <HeadCell label="Avg" width={52} align="right" sortable active={shownSort === 'avg'} onPress={() => setSortKey('avg')} />
             )}
@@ -496,6 +524,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             sortedRows.map((r, i) => {
               const oprRank = oprRanks.get(r.teamNumber);
               const difficulty = metrics.sosByTeam.get(r.teamNumber);
+              const luck = luckByTeam.get(r.teamNumber);
               return <TableRow
                 key={r.teamNumber}
                 first={i === 0}
@@ -542,6 +571,11 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 <Cell width={52} align="right" numeric tone={difficulty ? 'default' : 'muted'}
                   accessibilityLabel={difficulty ? `Schedule difficulty ${difficulty.score} of 100. Average opponent alliance OPR ${difficulty.opponentOpr.toFixed(1)} across ${difficulty.counted} of ${difficulty.played} eligible matches.` : 'Schedule difficulty unavailable'}>
                   {difficulty?.score ?? '—'}
+                </Cell>
+                <Cell width={compactRank ? 34 : 43} align="right"
+                  tone={luck?.direction === 'up' || luck?.direction === 'down' ? 'default' : 'muted'}
+                  accessibilityLabel={`Foul luck: ${foulLuckSummary(luck)}`}>
+                  {luck?.direction === 'up' ? '↑' : luck?.direction === 'down' ? '↓' : '—'}
                 </Cell>
                 {showAvg && <Cell width={52} align="right" numeric tone="muted">{r.played ? r.avg.toFixed(1) : '—'}</Cell>}
               </TableRow>;
@@ -688,6 +722,14 @@ function OprCard({
   );
 }
 
+function foulLuckSummary(luck?: FoulLuck) {
+  if (!luck) return 'Not enough qualification data.';
+  const prefix = luck.direction === 'unknown' ? 'Not enough data for a direction. '
+    : luck.direction === 'even' ? 'Even. ' : '';
+  const list = (matches: number[]) => matches.length ? ` (Q${matches.join(', Q')})` : '';
+  return `${prefix}Helped ${luck.helped.length}${list(luck.helped)}; hurt ${luck.hurt.length}${list(luck.hurt)}. Checked ${luck.checked} of ${luck.played} eligible qualifications.`;
+}
+
 const styles = StyleSheet.create({
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   sectionActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 },
@@ -711,6 +753,8 @@ const styles = StyleSheet.create({
   errorSub: { fontSize: 13, textAlign: 'center' },
   tableFooter: { marginTop: 10, paddingTop: 12, borderTopWidth: 1 },
   tableFooterText: { fontSize: 12, fontWeight: '500' },
+  luckDetailsToggle: { flexDirection: 'row', alignItems: 'center', gap: 5, minHeight: 44, alignSelf: 'flex-start' },
+  luckDetails: { gap: 6, paddingBottom: 4 },
 });
 
 export default EventDashboardTemplate;
