@@ -56,9 +56,9 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
   );
   const partial = (matches: number, expected: number) => matches < expected ? '*' : '';
   return <TableShell style={compact && { padding: 5 }}
-    controls={<View style={{ gap: 5 }}>
+    controls={<View style={{ gap: 5, width: '100%', minWidth: 0 }}>
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-        Partner and opponent averages use the latest published FIRST qualification ranks (1 is best). Records are W–L–T. “No fouls” subtracts both alliances’ awarded foul points and sorts by win rate, with ties worth half a win.
+        Partner and opponent averages use the latest published FIRST qualification ranks (1 is best). Records are W–L–T. {compact ? 'Adjusted' : '“No fouls”'} subtracts both alliances’ awarded foul points and sorts by win rate, with ties worth half a win.
       </Text>
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>
         Posted qualifications only. Skips disqualifications and a team’s own surrogate matches. * Based on fewer matches than the team’s qualification count. A dash means data is unavailable.
@@ -76,7 +76,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
       {header('partner', compact ? 'Partner' : 'Partner rank', 'average partner rank', widths[0])}
       {header('opponents', compact ? 'Opp.' : 'Opponent rank', 'average opponent rank', widths[1])}
       {!compact && <HeadCell label="Official" width={80} align="right" />}
-      {header('noFouls', 'No fouls', 'no-fouls win rate', widths[2])}
+      {header('noFouls', compact ? 'Adj.' : 'No fouls', 'no-fouls win rate', widths[2])}
     </TableHead>
     {ordered.map((team, i) => {
       const recap = recaps.get(team.teamNumber);
