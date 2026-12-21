@@ -1186,19 +1186,22 @@ export default function ScoutSheetTemplate() {
   const showPreEndgame = preScout && !compact;
   const preOprWidth = compact ? 92 : 96;
   const preEndWidth = 66;
+  const registeredTeams = rosterBoard?.registration.teams ?? [];
+  const hidesOwnTeam = preScout && yourNo != null && registeredTeams.some(team => team.number === yourNo);
   const rosterPanel = rosterBoard && (unscoredTeams.length > 0 || !data) ? (
     <View style={styles.rosterPanel}>
       <SectionHeader title={preScout ? 'Pre-scout · Registered teams' : 'Registered teams without results'}
-        count={unscoredTeams.length || undefined} />
+        count={(preScout ? registeredTeams.length : unscoredTeams.length) || undefined} />
       <Text style={[t.font.caption, styles.rosterCopy, { color: t.c.textMuted }]}>
         {rosterBoard.registration.status === 'partial' ? 'Showing the part of the FIRST roster available now. ' : ''}
         {data ? 'Event OPR and partner fit appear after these teams have scored qualifications.'
           : 'Compare season ratings and save teams before the first match. Event OPR and partner fit appear once scores post.'}
+        {hidesOwnTeam ? ' Your team stays in the roster count but isn’t listed as a candidate.' : ''}
       </Text>
       {preScout && !!ratingKey && <Text accessibilityLiveRegion="polite"
         style={[t.font.small, styles.rosterCopy, { color: t.c.textMuted }]}>
         {!loadedRatings ? 'Loading season ratings…' : !loadedRatings.ratings ? 'Season ratings unavailable. You can still shortlist teams.'
-          : `${unscoredTeams.filter(team => seasonRatings.has(team.number)).length} of ${unscoredTeams.length} listed teams have season OPR. A dash means no rating.`}
+          : `${registeredTeams.filter(team => seasonRatings.has(team.number)).length} of ${registeredTeams.length} listed teams have season OPR. A dash means no rating.`}
       </Text>}
       {preScout && (readingSavedRoster || !presence.online) && !!unscoredTeams.length &&
         <Text style={[t.font.small, styles.rosterCopy, { color: t.c.textMuted }]}>Season ratings are available when this roster is loaded online.</Text>}
