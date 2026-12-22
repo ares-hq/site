@@ -5,6 +5,14 @@ export type EventRegistration = {
   total: number | null;
 };
 
+/** Keep a last verified snapshot during an incomplete read; a complete
+ * replacement (including a verified empty roster) always takes precedence. */
+export function retainRosterOnIncompleteRefresh(previous: EventRegistration | null | undefined, next: EventRegistration | null) {
+  if (!previous || previous.teams.length === 0) return false;
+  if (!next || next.status === 'unavailable') return true;
+  return previous.status === 'listed' && next.status === 'partial';
+}
+
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import ts from 'typescript';
 
 const source = await readFile(new URL('./event-registration-roster.ts', import.meta.url), 'utf8');
-const { readEventRegistration } = await import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, {
+const { readEventRegistration, retainRosterOnIncompleteRefresh } = await import(`data:text/javascript;base64,${Buffer.from(ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
 }).outputText).toString('base64')}`);
 
@@ -58,4 +58,19 @@ test('fetches remaining official pages only when needed and safely labels paging
   const duplicate = await readEventRegistration(first, async (num) => page([{ teamNumber: 10 }], 3, num, 3));
   assert.equal(duplicate.status, 'partial');
   assert.equal(duplicate.teams.length, 1);
+});
+
+test('a partial or failed refresh cannot erase the last full roster, but a verified replacement can', async () => {
+  const full = await readEventRegistration(page([{ teamNumber: 10 }, { teamNumber: 20 }]));
+  const partial = await readEventRegistration(page([{ teamNumber: 10 }], 2));
+  const empty = await readEventRegistration(page([], 0, 1, 0));
+  const unavailable = await readEventRegistration(null);
+  assert.equal(retainRosterOnIncompleteRefresh(full, partial), true);
+  assert.equal(retainRosterOnIncompleteRefresh(full, unavailable), true);
+  assert.equal(retainRosterOnIncompleteRefresh(full, null), true);
+  assert.equal(retainRosterOnIncompleteRefresh(full, empty), false);
+  assert.equal(retainRosterOnIncompleteRefresh(full, await readEventRegistration(page([{ teamNumber: 10 }]))), false);
+  assert.equal(retainRosterOnIncompleteRefresh(null, partial), false);
+  assert.equal(retainRosterOnIncompleteRefresh(partial, partial), false);
+  assert.equal(retainRosterOnIncompleteRefresh(partial, unavailable), true);
 });

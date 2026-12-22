@@ -14,7 +14,7 @@ import { getEventRoster, getScoutEventData } from '@/api/event-service';
 import { getEventForecastRatings } from '@/api/event-forecast-service';
 import type { ForecastRating } from '@/api/event-forecast';
 import { preScoutRows, type PreScoutSort } from '@/components/scouting/pre-scout';
-import type { EventRegistration } from '@/api/event-registration-roster';
+import { retainRosterOnIncompleteRefresh, type EventRegistration } from '@/api/event-registration-roster';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
 import { BasicEventInfo, MatchInfo, SupportedYear } from '@/api/utils/types';
 import { usePageTitleContext } from '@/app/_layout';
@@ -83,6 +83,7 @@ type RosterBoard = {
   code: string;
   name: string;
   registration: EventRegistration;
+  refreshIncomplete?: boolean;
 };
 
 type BoardNotice = {
@@ -632,14 +633,16 @@ export default function ScoutSheetTemplate() {
           if (request !== requestRef.current) return;
           rosterRequest = getEventRoster(code, boardYear).catch(() => null);
           void rosterRequest.then((registration) => {
-            if (request !== requestRef.current || !registration) return;
-             // Preserve an already loaded roster if the refresh temporarily fails.
-             if (registration.status === 'unavailable') {
-               setRosterBoard(previous => previous ?? { season: boardYear, code, name, registration });
-               return;
-             }
-            setReadingSavedRoster(false);
-            setRosterBoard({ season: boardYear, code, name, registration });
+            if (request !== requestRef.current) return;
+            setRosterBoard(previous => {
+              const same = previous?.season === boardYear && previous.code === code ? previous : null;
+              if (same && retainRosterOnIncompleteRefresh(same.registration, registration)) {
+                return { ...same, refreshIncomplete: true };
+              }
+              return { season: boardYear, code, name,
+                registration: registration ?? { status: 'unavailable', teams: [], total: null } };
+            });
+            if (registration && registration.status !== 'unavailable') setReadingSavedRoster(false);
           });
         }, (rows, timezone) => {
           if (request !== requestRef.current) return;
@@ -1735,7 +1738,12 @@ export default function ScoutSheetTemplate() {
         {!preScout && eventSchedules}
         {rosterBoard && (
           <OfflineScoutControls year={rosterBoard.season} code={rosterBoard.code} name={rosterBoard.name}
-            registration={rosterBoard.registration} publishedSchedule={offlineScheduleRows(publishedSchedule?.rows ?? null)} readingSaved={readingSavedRoster} online={presence.online} />
+            registration={rosterBoard.refreshIncomplete ? { ...rosterBoard.registration, status: 'partial' } : rosterBoard.registration} publishedSchedule={offlineScheduleRows(publishedSchedule?.rows ?? null)} readingSaved={readingSavedRoster} online={presence.online} />
+        )}
+        {rosterBoard?.refreshIncomplete && (
+          <Text accessibilityLiveRegion="polite" style={[t.font.small, { color: t.c.textMuted }]}>
+            The roster refresh was incomplete. Showing the last available team list; it may have changed. Refresh to check again.
+          </Text>
         )}
         {notice && (
           <View accessibilityLiveRegion="polite" accessibilityRole={notice.kind === 'error' ? 'alert' : undefined} style={styles.boardNotice}>
