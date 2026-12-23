@@ -33,6 +33,9 @@ test('registered teams are independent of scores and the existing first response
 
 test('verified empty is not an unavailable, corrupt, or incomplete response', async () => {
   assert.deepEqual(await readEventRegistration(page([], 0, 1, 0)), { status: 'empty', total: 0, teams: [] });
+  assert.deepEqual(await readEventRegistration(page([], 0, 0, 0)), { status: 'empty', total: 0, teams: [] });
+  assert.deepEqual(await readEventRegistration({ teams: [] }), { status: 'unavailable', total: null, teams: [] });
+  assert.deepEqual(await readEventRegistration({ teams: [], teamCountTotal: null }), { status: 'unavailable', total: null, teams: [] });
   assert.deepEqual(await readEventRegistration(null), { status: 'unavailable', total: null, teams: [] });
   assert.equal((await readEventRegistration({ teams: [null] })).status, 'partial');
   assert.equal((await readEventRegistration(page([], 5))).status, 'partial');
@@ -68,6 +71,7 @@ test('a partial or failed refresh cannot erase the last full roster, but a verif
   assert.equal(retainRosterOnIncompleteRefresh(full, partial), true);
   assert.equal(retainRosterOnIncompleteRefresh(full, unavailable), true);
   assert.equal(retainRosterOnIncompleteRefresh(full, null), true);
+  assert.equal(retainRosterOnIncompleteRefresh(full, await readEventRegistration({ teams: [] })), true);
   assert.equal(retainRosterOnIncompleteRefresh(full, empty), false);
   assert.equal(retainRosterOnIncompleteRefresh(full, await readEventRegistration(page([{ teamNumber: 10 }]))), false);
   assert.equal(retainRosterOnIncompleteRefresh(null, partial), false);

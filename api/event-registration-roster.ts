@@ -86,6 +86,11 @@ export async function readEventRegistration(
     }
   }
   const teams = Array.from(byNumber.values()).sort((a, b) => a.number - b.number);
+  // FIRST explicitly reports teamCountTotal: 0 for an empty event.
+  // A bare empty array is not evidence that every registrant withdrew.
+  if (!partial && teams.length === 0 && first.total === null) {
+    return { status: 'unavailable', teams: [], total: null };
+  }
   if (first.total !== null && teams.length !== first.total) partial = true;
   return {
     status: partial ? 'partial' : teams.length === 0 ? 'empty' : 'listed',
