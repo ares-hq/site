@@ -1,6 +1,7 @@
 import { displayPenaltyOpr } from './penalty-display';
 import { getTeamCount } from '@/api/dashboardInfo';
 import { AllianceInfo, SupportedYear, TeamInfo } from '@/api/utils/types';
+import { TableViewport } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -23,9 +24,9 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
   const [rankedSeason, setRankedSeason] = useState<{ year: SupportedYear; count: number } | null>(null);
   const teamCount = rankedSeason?.year === year ? rankedSeason.count : null;
   const narrow = screenWidth > 0 && screenWidth < 520;
-  const showOprCol = !(screenWidth > 0 && screenWidth < 430);
-  const cw = narrow ? 58 : 68;
-  const dw = narrow ? 74 : 86;
+  const showOprCol = true;
+  const cw = narrow ? 55 : 68;
+  const dw = narrow ? 66 : 86;
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +102,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
 
       <View style={styles.tableWrap}>
         <Text style={[styles.tableTitle, { color: c.text }]}>Season ranks</Text>
+        <TableViewport minWidth={narrow ? 334 : 408}>
         <View style={[styles.tRow, styles.tHead, { borderBottomColor: c.border }]}>
           <View style={styles.tPhase}>
             <Text style={{ fontSize: 11, fontWeight: '700', color: c.textFaint }}>Phase</Text>
@@ -146,6 +148,7 @@ export default function PerformanceOverview({ teamInfo, matches, wins, year, scr
             </View>
           );
         })}
+        </TableViewport>
         <Text style={[styles.caption, { color: c.textFaint }]}>
           {teamCount === null ? 'Pctl = season percentile' : `Pctl = season percentile among ${teamCount.toLocaleString()} ranked teams`} · Δ = OPR gap to the average.
         </Text>

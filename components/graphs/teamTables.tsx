@@ -78,7 +78,10 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
   const changeView = (patch: Partial<typeof view>) => setView(previous => ({ ...previous, ...patch }));
   const [columnMenuOpen, setColumnMenuOpen] = useState(false);
   const [focused, setFocused] = useState(false);
-  const visibleColumns = isSmallScreen ? columns.filter((column) => column !== 'location') : columns;
+  const visibleColumns = columns;
+  const phoneWidths: Record<string, number> = { teamNumber: 63, teamName: 132, opr: 68, rank: 57, location: 165 };
+  const colWidth = (key: string) => isSmallScreen ? phoneWidths[key] : undefined;
+  const tableMin = (isSmallScreen ? 12 : 24) + visibleColumns.reduce((sum, key) => sum + (isSmallScreen ? phoneWidths[key] : key === 'teamName' ? 164 : key === 'location' ? 150 : 82), 0);
 
   const exactNumber = exactTeamNumber(query);
   const [exact, setExact] = useState<{ year: SupportedYear; number: number; row: TeamInfo | null; unavailable: boolean }>();
@@ -192,7 +195,7 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
         {columnMenuOpen && (
           <View role="group" accessibilityLabel="Ranking columns"
             style={[styles.menu, t.shadow.pop, { backgroundColor: t.c.raised, borderColor: t.c.border }]}>
-            {ALL_COLUMNS.filter((col) => !(isSmallScreen && col.value === 'location')).map(({ label, value }) => {
+            {ALL_COLUMNS.map(({ label, value }) => {
               const isVisible = visibleColumns.includes(value);
               const next = isVisible ? columns.filter((v) => v !== value) : [...columns, value];
               const hasIdentity = next.includes('teamName') || next.includes('teamNumber');
@@ -224,6 +227,8 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
 
   return (
     <TableShell
+      minTableWidth={tableMin}
+      style={isSmallScreen && { padding: 8 }}
       controls={controls}
       footer={loading && teams.length === 0 ? null : (
         <TablePager
@@ -234,31 +239,31 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
         />
       )}
     >
-      <TableHead>
+      <TableHead style={isSmallScreen && { paddingHorizontal: 6 }}>
         {visibleColumns.includes('teamNumber') && (
-          <HeadCell label={isSmallScreen ? '#' : 'Team #'} sortName="Team number" flex={1} sortable active={sortColumn === 'teamNumber'} dir={colDir} onPress={() => handleSort('teamNumber')} />
+          <HeadCell label={isSmallScreen ? '#' : 'Team #'} sortName="Team number" flex={1} width={colWidth("teamNumber")} sortable active={sortColumn === 'teamNumber'} dir={colDir} onPress={() => handleSort('teamNumber')} />
         )}
         {visibleColumns.includes('teamName') && (
-          <HeadCell label={isSmallScreen ? 'Team' : 'Team Name'} flex={2} sortable active={sortColumn === 'teamName'} dir={colDir} onPress={() => handleSort('teamName')} />
+          <HeadCell label={isSmallScreen ? 'Team' : 'Team Name'} flex={2} width={colWidth("teamName")} sortable active={sortColumn === 'teamName'} dir={colDir} onPress={() => handleSort('teamName')} />
         )}
         {visibleColumns.includes('opr') && (
-          <HeadCell label="OPR" flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallOPR'} dir={colDir} onPress={() => handleSort('overallOPR')} />
+          <HeadCell label="OPR" flex={1} width={colWidth("opr")} align="right" sortable alignSortLabel active={sortColumn === 'overallOPR'} dir={colDir} onPress={() => handleSort('overallOPR')} />
         )}
         {visibleColumns.includes('rank') && (
-          <HeadCell label={areaId && !isSmallScreen ? 'Local rank' : 'Rank'} flex={1} align="right" sortable alignSortLabel active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
+          <HeadCell label={areaId && !isSmallScreen ? 'Local rank' : 'Rank'} flex={1} width={colWidth("rank")} align="right" sortable alignSortLabel active={sortColumn === 'overallRank'} dir={colDir} onPress={() => handleSort('overallRank')} />
         )}
         {visibleColumns.includes('location') && (
-          <HeadCell label="Location" flex={1.5} align="right" sortable alignSortLabel active={sortColumn === 'location'} dir={colDir} onPress={() => handleSort('location')} />
+          <HeadCell label="Location" flex={1.5} width={colWidth("location")} align="right" sortable alignSortLabel active={sortColumn === 'location'} dir={colDir} onPress={() => handleSort('location')} />
         )}
       </TableHead>
 
       {loading && paginated.length === 0 ? (
         <TableSkeleton label="Loading team rankings" columns={([
-          { key: 'teamNumber', flex: 1 },
-          { key: 'teamName', flex: 2 },
-          { key: 'opr', flex: 1, align: 'right' },
-          { key: 'rank', flex: 1, align: 'right' },
-          { key: 'location', flex: 1.5, align: 'right' },
+          { key: 'teamNumber', width: colWidth('teamNumber'), flex: 1 },
+          { key: 'teamName', width: colWidth('teamName'), flex: 2 },
+          { key: 'opr', width: colWidth('opr'), flex: 1, align: 'right' },
+          { key: 'rank', width: colWidth('rank'), flex: 1, align: 'right' },
+          { key: 'location', width: colWidth('location'), flex: 1.5, align: 'right' },
         ] as const).filter(({ key }) => visibleColumns.includes(key))} />
       ) : paginated.length === 0 ? (
         <TableEmpty text={checkingExact ? 'Checking FIRST registrations…' : exactResult?.unavailable ? 'FIRST registrations are unavailable right now.' : query ? `No teams match “${query}”` : areaId ? (data === 'overall' ? 'No scored teams in this area for this season' : 'No local ranks for this metric and season') : 'No teams to show'} />
@@ -270,17 +275,18 @@ export default function DataTable({ teams, data, selectedYear = DEFAULT_SEASON, 
             first={index === 0}
             last={index === paginated.length - 1}
             active={focusedTeam != null && item.teamNumber === focusedTeam}
+            style={isSmallScreen && { paddingHorizontal: 6 }}
             onPress={() => openTeam(item.teamNumber)}
           >
-            {visibleColumns.includes('teamNumber') && <Cell flex={1} numeric tone="accent">{item.teamNumber}</Cell>}
-            {visibleColumns.includes('teamName') && <CellView flex={2}>
+            {visibleColumns.includes('teamNumber') && <Cell width={colWidth("teamNumber")} flex={1} numeric tone="accent">{item.teamNumber}</Cell>}
+            {visibleColumns.includes('teamName') && <CellView width={colWidth("teamName")} flex={2}>
               <TeamAvatar teamNumber={item.teamNumber} size={isSmallScreen ? 15 : 18} />
-              <Text numberOfLines={1} style={{ fontSize: 13, fontWeight: '500', minWidth: 0, flexShrink: 1, color: t.c.text }}>{item.teamName}</Text>
+              <Text numberOfLines={isSmallScreen ? 2 : 1} style={{ fontSize: 13, fontWeight: '500', minWidth: 0, flexShrink: 1, color: t.c.text }}>{item.teamName}</Text>
             </CellView>}
-            {visibleColumns.includes('opr') && <Cell flex={1} align="right" numeric>{statValue(item, 'opr')}</Cell>}
-            {visibleColumns.includes('rank') && <Cell flex={1} align="right" numeric>{statValue(item, 'rank')}</Cell>}
+            {visibleColumns.includes('opr') && <Cell width={colWidth("opr")} flex={1} align="right" numeric>{statValue(item, 'opr')}</Cell>}
+            {visibleColumns.includes('rank') && <Cell width={colWidth("rank")} flex={1} align="right" numeric>{statValue(item, 'rank')}</Cell>}
             {visibleColumns.includes('location') && (
-              <Cell flex={1.5} align="right" tone="muted">
+              <Cell width={colWidth("location")} flex={1.5} align="right" tone="muted">
                 {item.location?.split(',').slice(-2).join(', ').trim()}
               </Cell>
             )}

@@ -339,6 +339,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
 
                 {(
                     <TableShell
+                        minTableWidth={compact ? 485 : 600}
                         style={compact && styles.compactShell}
                         controls={
                             <>
@@ -452,18 +453,19 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                             />
                         ) : undefined}
                     >
-                        <TableHead>
-                            <HeadCell label="Event" flex={2.6} sortable active={eventSort === 'name'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('name')} />
+                        <TableHead style={compact && { paddingHorizontal: 6 }}>
+                            <HeadCell label="Event" flex={2.6} width={compact ? 155 : undefined} sortable active={eventSort === 'name'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('name')} />
                             <HeadCell label="Status" flex={1} width={compact ? 81 : undefined} sortable active={eventSort === 'status'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('status')} />
                             {!compact && <HeadCell label="Location" flex={1.6} align="right" />}
-                            <HeadCell label="Date" flex={0.9} width={compact ? 55 : undefined} align="right" alignSortLabel sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
+                            <HeadCell label="Date" flex={0.9} width={compact ? 66 : undefined} align="right" alignSortLabel sortable active={eventSort === 'date'} dir={eventSortAsc ? 'asc' : 'desc'} onPress={() => sortEventsBy('date')} />
+                            {compact && <HeadCell label="Location" width={155} align="right" />}
                         </TableHead>
 
                         {error ? (
                             <ErrorState error={error} onRetry={() => void fetchEvents(selectedYear, true)} />
                         ) : showLoading ? (
                             <TableSkeleton label="Loading events" columns={compact ? [
-                                { flex: 1.7, secondary: true }, { flex: 1 }, { flex: 0.7, align: 'right' },
+                                { flex: 2.6, secondary: true }, { flex: 1 }, { flex: 0.9, align: 'right' }, { flex: 1.6, align: 'right' },
                             ] : [
                                 { flex: 2.6, secondary: true }, { flex: 1 },
                                 { flex: 1.6, align: 'right' }, { flex: 0.9, align: 'right' },
@@ -501,15 +503,15 @@ function EventTableRow({ event, year, compact, last }: {
                 onHoverIn={() => setHovered(true)} onHoverOut={() => setHovered(false)}
                 // Link's asChild slot merges style values, not Pressable style callbacks.
                 style={StyleSheet.flatten([
-                    styles.eventLinkRow, webTransition('background-color'),
+                    styles.eventLinkRow, compact && { paddingHorizontal: 6 }, webTransition('background-color'),
                     { backgroundColor: hovered ? t.c.border : 'transparent' },
                     !last && { borderBottomWidth: 1, borderBottomColor: t.c.border },
                 ])}>
-                <CellView flex={2.6}>
+                <CellView flex={2.6} width={compact ? 155 : undefined}>
                     <View style={[styles.eventCell, compact && styles.compactEventCell]}>
                         <Text style={[styles.evName, { color: t.c.text }]} numberOfLines={compact ? undefined : 1}>{event.name}</Text>
                         <Text style={[styles.evCode, { color: t.c.textFaint }]} numberOfLines={compact ? 2 : 1}>
-                            {compact && event.location ? `${event.eventCode} · ${event.location}` : event.eventCode}
+                            {event.eventCode}
                         </Text>
                     </View>
                 </CellView>
@@ -520,7 +522,8 @@ function EventTableRow({ event, year, compact, last }: {
                     </View>
                 </CellView>
                 {!compact && <Cell flex={1.6} align="right" tone="muted">{event.location}</Cell>}
-                <Cell flex={0.9} width={compact ? 55 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+                <Cell flex={0.9} width={compact ? 66 : undefined} align="right" tone="muted" style={{ fontSize: 11.5 }}>{shortDate(event)}</Cell>
+                {compact && <Cell width={155} align="right" tone="muted">{event.location}</Cell>}
             </Pressable>
         </Link>
     );

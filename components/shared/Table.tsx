@@ -1,8 +1,8 @@
 import { webTransition } from '@/components/shared/motion';
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
-import React from 'react';
-import { Platform, Pressable, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleProp, StyleSheet, Text, TextStyle, View, ViewStyle } from 'react-native';
 
 /**
  * Shared table primitives. Every data table in the app (team ranks, match
@@ -18,9 +18,11 @@ export function TableShell({
   footer,
   children,
   style,
+  minTableWidth,
 }: {
   controls?: React.ReactNode;
   footer?: React.ReactNode;
+  minTableWidth?: number;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -28,10 +30,30 @@ export function TableShell({
   return (
     <View style={[styles.shell, { backgroundColor: t.c.bgSubtle, borderColor: t.c.border }, style]}>
       {controls != null && <View style={styles.controls}>{controls}</View>}
-      {children}
+      {minTableWidth ? <TableViewport minWidth={minTableWidth}>{children}</TableViewport> : children}
       {footer}
     </View>
   );
+}
+
+/** Wide tables keep their columns intact. The scrolling surface is just the
+ * data body, not the page, filters, or pagination controls. */
+export function TableViewport({ minWidth, children }: { minWidth: number; children: React.ReactNode }) {
+  const t = useTheme();
+  const [available, setAvailable] = useState(0);
+  const scroll = available === 0 || available < minWidth;
+  return <View style={{ width: '100%', minWidth: 0 }} onLayout={event => setAvailable(Math.floor(event.nativeEvent.layout.width))}>
+    {scroll && available > 0 && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 8 }}>
+      <Feather name="arrow-right" size={13} color={t.c.textMuted} />
+      <Text style={[t.font.caption, { color: t.c.textMuted }]}>Swipe to see all columns</Text>
+    </View>}
+    {scroll ? <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled
+      accessibilityLabel="Scrollable table, swipe to see all columns"
+      {...(Platform.OS === 'web' ? { tabIndex: 0 } as any : {})}
+      style={{ maxWidth: '100%', width: '100%' }} contentContainerStyle={{ flexGrow: 1 }}>
+      <View style={{ width: minWidth, flexShrink: 0 }}>{children}</View>
+    </ScrollView> : children}
+  </View>;
 }
 
 export function TableHead({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {

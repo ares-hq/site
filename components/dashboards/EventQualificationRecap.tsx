@@ -55,7 +55,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
       onPress={() => setSort(prev => ({ key, asc: prev?.key === key ? !prev.asc : key !== 'noFouls' }))} />
   );
   const partial = (matches: number, expected: number) => matches < expected ? '*' : '';
-  return <TableShell style={compact && { padding: 5 }}
+  return <TableShell minTableWidth={compact ? 510 : 570} style={compact && { padding: 8 }}
     controls={<View style={{ gap: 5, width: '100%', minWidth: 0 }}>
       <Text style={[t.font.caption, { color: t.c.textMuted }]}>
         Partner and opponent averages use the latest published FIRST qualification ranks (1 is best). Records are W–L–T. {compact ? 'Adjusted' : '“No fouls”'} subtracts both alliances’ awarded foul points and sorts by win rate, with ties worth half a win.
@@ -75,7 +75,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
       <HeadCell label="Team" flex={1} />
       {header('partner', compact ? 'Partner' : 'Partner rank', 'average partner rank', widths[0])}
       {header('opponents', compact ? 'Opp.' : 'Opponent rank', 'average opponent rank', widths[1])}
-      {!compact && <HeadCell label="Official" width={80} align="right" />}
+      {<HeadCell label="Official" width={80} align="right" />}
       {header('noFouls', compact ? 'Adj.' : 'No fouls', 'no-fouls win rate', widths[2])}
     </TableHead>
     {ordered.map((team, i) => {
@@ -95,13 +95,12 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
           <View style={{ flex: 1, minWidth: 0, paddingVertical: 5 }}>
             <Text numberOfLines={1} style={[t.font.caption, { color: t.c.accentText }]}>{team.teamNumber}</Text>
             <Text numberOfLines={1} style={[t.font.caption, { color: t.c.text }]}>{(source.state === 'ready' && source.data.get(team.teamNumber)?.name) || team.teamName}</Text>
-            {compact && <Text numberOfLines={1} accessibilityLabel={`Official record ${format(recap?.official)}`}
-              style={{ color: t.c.textMuted, fontSize: 10 }}>Official {format(recap?.official)}</Text>}
+
           </View>
         </CellView>
         {rankCell('partner', widths[0], 'partner')}
         {rankCell('opponents', widths[1], 'opponent')}
-        {!compact && <Cell width={80} align="right" numeric tone="muted"
+        {<Cell width={80} align="right" numeric tone="muted"
           accessibilityLabel={`Official record ${format(recap?.official)}`}>{format(recap?.official)}</Cell>}
         <Cell width={widths[2]} align="right" numeric
           accessibilityLabel={noFouls ? `No fouls record ${format(noFouls)} across ${noFouls.matches} of ${expected} qualifications` : 'No fouls record unavailable'}>

@@ -1,7 +1,7 @@
 import type { EventRegistration } from '@/api/event-registration-roster';
 import { routeFromSeason } from '@/api/utils/seasons';
 import type { SupportedYear } from '@/api/utils/types';
-import { TableEmpty, TableShell } from '@/components/shared/Table';
+import { TableEmpty, TableShell, TableViewport } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection } from '@/components/shared/ui';
 import { Feather } from '@expo/vector-icons';
@@ -19,7 +19,8 @@ export default function EventRegistrationRoster({ roster, season, action, retryi
 }) {
   const t = useTheme();
   const { width } = useWindowDimensions();
-  const showLocationColumn = width >= 800;
+  const showLocationColumn = true;
+  const mobile = width < 540;
   const [limit, setLimit] = useState(PAGE_SIZE);
   const { status, teams, total } = roster;
   const partialNote = total !== null && total > teams.length
@@ -30,17 +31,17 @@ export default function EventRegistrationRoster({ roster, season, action, retryi
     <CollapsibleSection title="Registered teams" count={total ?? (teams.length || undefined)} storageKey="event-registration" action={action}>
       <TableShell>
         {teams.length > 0 ? (
-          <View role="table" aria-label="FIRST registered team roster">
+          <TableViewport minWidth={470}><View role="table" aria-label="FIRST registered team roster">
             <View role="row" style={[styles.row, styles.headerRow]}>
               <Text role="columnheader" style={[styles.numberColumn, t.font.caption, { color: t.c.textMuted }]}>Team #</Text>
-              <Text role="columnheader" style={[styles.nameColumn, t.font.caption, { color: t.c.textMuted }]}>Team</Text>
+              <Text role="columnheader" style={[styles.nameColumn, mobile && { flexGrow: 0, flexShrink: 0, flexBasis: 176, width: 176 }, t.font.caption, { color: t.c.textMuted }]}>Team</Text>
               <Text role="columnheader" style={[styles.rankColumn, t.font.caption, { color: t.c.textMuted }]}>Rank</Text>
               {showLocationColumn && <Text role="columnheader" style={[styles.locationColumn, t.font.caption, { color: t.c.textMuted }]}>Location</Text>}
             </View>
             {teams.slice(0, limit).map((team) => (
               <View key={team.number} role="row" style={[styles.row, { borderTopColor: t.c.hairline, borderTopWidth: StyleSheet.hairlineWidth }]}>
                 <Text role="cell" style={[styles.numberColumn, styles.teamNumber, { color: t.c.textMuted }]}>{team.number}</Text>
-                <View role="cell" style={styles.nameColumn}>
+                <View role="cell" style={[styles.nameColumn, mobile && { flexGrow: 0, flexShrink: 0, flexBasis: 176, width: 176 }]}>
                   <Link href={{ pathname: `/dashboards/${routeFromSeason(season)}` as `/dashboards/${string}`, params: { teamnumber: String(team.number) } }}
                     accessibilityLabel={`Team ${team.number}, ${team.name}`}
                     style={[t.font.bodyStrong, styles.teamLink, { color: t.c.accentText }]}>
@@ -55,7 +56,7 @@ export default function EventRegistrationRoster({ roster, season, action, retryi
                   style={[styles.locationColumn, t.font.small, { color: t.c.textMuted }]}>{team.location || '—'}</Text>}
               </View>
             ))}
-          </View>
+          </View></TableViewport>
         ) : (
           <TableEmpty icon="users" text={retrying ? 'Checking the FIRST registration feed…' : status === 'empty'
             ? 'No registered teams have been published by FIRST for this event yet.'
@@ -81,7 +82,7 @@ const styles = StyleSheet.create({
   headerRow: { minHeight: 32 },
   numberColumn: { width: 60, flexShrink: 0 },
   nameColumn: { flex: 1, minWidth: 0 },
-  rankColumn: { width: 34, textAlign: 'right' },
+  rankColumn: { width: 42, textAlign: 'right' },
   locationColumn: { flex: 0.55, minWidth: 0 },
   teamNumber: { fontSize: 13, fontVariant: ['tabular-nums'] },
   teamLink: { textDecorationLine: 'underline', minHeight: 24, lineHeight: 22, alignSelf: 'flex-start' },

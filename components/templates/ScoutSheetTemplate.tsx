@@ -417,12 +417,12 @@ export default function ScoutSheetTemplate() {
     [urlCode, urlSeason, urlTeam]);
   const appliedLink = useRef('');
   const twoCol = width > 980;
-  const showATE = width > 1160;
+  const showATE = true;
   const compact = width < 520;
-  const rankWidth = compact ? 24 : 38;
-  const oprWidth = compact ? 44 : 54;
-  const fitWidth = compact ? 35 : 44;
-  const scoreActionsWidth = compact ? 84 : 80;
+  const rankWidth = compact ? 32 : 38;
+  const oprWidth = compact ? 57 : 62;
+  const fitWidth = compact ? 48 : 52;
+  const scoreActionsWidth = compact ? 96 : 92;
 
   const [year, setYear] = useState<SupportedYear>(inbound.kind === 'valid' ? inbound.year : DEFAULT_SEASON);
   const [eventCode, setEventCode] = useState('');
@@ -971,7 +971,7 @@ export default function ScoutSheetTemplate() {
   }, [preYear, preCode, ratingKey, rosterIds, checkedAt]);
   const loadedRatings = ratingKey && preRatings?.key === ratingKey ? preRatings : null;
   const seasonRatings = loadedRatings?.ratings ?? NO_SEASON_RATINGS;
-  const shownPreSort = compact && preSort.key === 'endgame' ? { key: 'opr', asc: false } as const : preSort;
+  const shownPreSort = preSort;
   const filteredRoster = useMemo(() => preScoutRows(unscoredTeams, seasonRatings, rosterQuery,
     preScout ? shownPreSort.key : 'number', preScout ? shownPreSort.asc : true),
     [unscoredTeams, seasonRatings, rosterQuery, preScout, shownPreSort.key, shownPreSort.asc]);
@@ -1186,9 +1186,9 @@ export default function ScoutSheetTemplate() {
     </View>
   ) : null;
 
-  const showPreEndgame = preScout && !compact;
-  const preOprWidth = compact ? 92 : 96;
-  const preEndWidth = 66;
+  const showPreEndgame = preScout;
+  const preOprWidth = compact ? 72 : 96;
+  const preEndWidth = 86;
   const registeredTeams = rosterBoard?.registration.teams ?? [];
   const hidesOwnTeam = preScout && yourNo != null && registeredTeams.some(team => team.number === yourNo);
   const rosterPanel = rosterBoard && (unscoredTeams.length > 0 || !data) ? (
@@ -1214,13 +1214,13 @@ export default function ScoutSheetTemplate() {
           style={[styles.rosterSearch, { color: t.c.text, backgroundColor: t.c.field, borderColor: t.c.border }]} />
       )}
       {!!unscoredTeams.length && (
-        <TableShell>
+        <TableShell minTableWidth={preScout ? 330 : 360} style={compact && { padding: 8 }}>
           <TableHead>
             <HeadCell label="Team" flex={1} sortName="Team number" sortable={preScout}
               active={preScout && shownPreSort.key === 'number'} dir={shownPreSort.asc ? 'asc' : 'desc'}
               onPress={() => sortRoster('number')} />
             {preScout ? <>
-              <HeadCell label="Season OPR" align="right" width={preOprWidth} sortable alignSortLabel
+              <HeadCell label={compact ? "OPR" : "Season OPR"} sortName="Season OPR" align="right" width={preOprWidth} sortable alignSortLabel
                 active={shownPreSort.key === 'opr'} dir={shownPreSort.asc ? 'asc' : 'desc'} onPress={() => sortRoster('opr')} />
               {showPreEndgame && <HeadCell label="Endgame" sortName="Season endgame OPR" align="right" width={preEndWidth} sortable alignSortLabel
                 active={shownPreSort.key === 'endgame'} dir={shownPreSort.asc ? 'asc' : 'desc'} onPress={() => sortRoster('endgame')} />}
@@ -1583,7 +1583,7 @@ export default function ScoutSheetTemplate() {
 
   return (
     <View style={{ flex: 1 }}>
-      <PageHeader title="ScoutSheet" subtitle="Pre-scout the roster, build a shortlist, and compare teams as scores come in." />
+      <PageHeader title="ScoutSheet" subtitle="Roster, rankings and alliance shortlist." />
 
       <Card style={styles.setup}>
         <YearSelector selectedYear={year} availableYears={SUPPORTED_YEARS} onYearChange={clearBoardForYear} />
@@ -1794,7 +1794,7 @@ export default function ScoutSheetTemplate() {
               <Text style={[t.font.caption, { color: t.c.textMuted, marginBottom: 8 }]}>
                 {adjusted ? 'Fit uses a season reference to steady small event samples. OPR remains the raw event rating.' : 'Fit uses posted event matches. No season comparison is applied yet.'}
               </Text>
-              <TableShell>
+              <TableShell minTableWidth={compact ? 590 : 650} style={compact && { padding: 8 }}>
                 <TableHead>
                   <HeadCell label="#" width={rankWidth} align="right" />
                   <HeadCell label="Team" flex={1} />
@@ -1807,7 +1807,6 @@ export default function ScoutSheetTemplate() {
                     dir={sortAsc ? 'asc' : 'desc'}
                     onPress={() => toggleSort('opr')}
                   />
-                  {showATE && <HeadCell label="A / T / E" width={100} align="right" />}
                   <HeadCell
                     label="Fit"
                     width={fitWidth}
@@ -1817,6 +1816,11 @@ export default function ScoutSheetTemplate() {
                     dir={sortAsc ? 'asc' : 'desc'}
                     onPress={() => toggleSort('fit')}
                   />
+                  {showATE && <>
+                    <HeadCell label="Auto" width={55} align="right" />
+                    <HeadCell label="Tele" width={55} align="right" />
+                    <HeadCell label="End" width={55} align="right" />
+                  </>}
                   <HeadCell label="" width={scoreActionsWidth} align="right" />
                 </TableHead>
 
@@ -1839,21 +1843,21 @@ export default function ScoutSheetTemplate() {
                           </Cell>
                           <CellView flex={1}>
                             <View style={{ flex: 1, minWidth: 0 }}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <View style={{ flexDirection: compact ? 'column' : 'row', alignItems: compact ? 'flex-start' : 'center', gap: compact ? 1 : 6 }}>
                                 {!compact && <TeamAvatar teamNumber={row.teamNumber} size={16} />}
                                 <Text style={[styles.teamNum, { color: t.c.accentText }]}>{row.teamNumber}</Text>
-                                <Text style={[styles.teamName, { color: t.c.textMuted }]} numberOfLines={1}>
+                                <Text style={[styles.teamName, { color: t.c.textMuted }]} numberOfLines={compact ? 2 : 1}>
                                   {row.teamName}
                                 </Text>
                               </View>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
+                              <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 5, rowGap: 1, marginTop: 2, maxWidth: '100%' }}>
                                 <FormDots form={row.form} />
                                 {!!reason && (
-                                  <Text style={[styles.reason, { color: t.c.success }]} numberOfLines={1}>
+                                  <Text style={[styles.reason, { color: t.c.success, flexShrink: 1 }]} numberOfLines={1}>
                                     {reason}
                                   </Text>
                                 )}
-                                <Text style={[t.font.micro, { color: t.c.textMuted }]} numberOfLines={1}>
+                                <Text style={[t.font.micro, { color: t.c.textMuted, flexShrink: 1 }]} numberOfLines={compact ? 2 : 1}>
                                   {fitEvidence(row.played)} · {row.played} {row.played === 1 ? 'match' : 'matches'} · {row.partners ?? 0} partners
                                 </Text>
 
@@ -1863,14 +1867,16 @@ export default function ScoutSheetTemplate() {
                           <Cell width={oprWidth} align="right" numeric>
                             {row.opr.toFixed(1)}
                           </Cell>
-                          {showATE && (
-                            <Cell width={100} align="right" numeric tone="muted" style={{ fontSize: 11.5 }}>
-                              {row.auto.toFixed(0)} / {row.tele.toFixed(0)} / {row.endgame.toFixed(0)}
-                            </Cell>
-                          )}
                           <Cell width={fitWidth} align="right" numeric style={{ fontWeight: '800', color: fitFg(fit, t) }}>
                             {fit}
                           </Cell>
+                          {showATE && (
+                            <>
+                              <Cell width={55} align="right" numeric tone="muted">{row.auto.toFixed(1)}</Cell>
+                              <Cell width={55} align="right" numeric tone="muted">{row.tele.toFixed(1)}</Cell>
+                              <Cell width={55} align="right" numeric tone="muted">{row.endgame.toFixed(1)}</Cell>
+                            </>
+                          )}
                           <CellView width={scoreActionsWidth} align="right" style={compact && styles.rosterActionCell}>
                             <View style={styles.rowActions}>
                               {compact && (saved ? (
@@ -2143,7 +2149,7 @@ const styles = StyleSheet.create({
   shortlistNote: { marginBottom: 10, fontSize: 12, lineHeight: 17 },
   rowActions: { flexDirection: 'row' },
   teamAction: { height: 40, width: 39, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  compactTeamAction: { width: 28, height: 44 },
+  compactTeamAction: { width: 32, height: 44 },
   split: { marginTop: 8 },
   splitRow: { flexDirection: 'row', gap: 24, alignItems: 'flex-start' },
   mainCol: { flex: 1, minWidth: 0 },

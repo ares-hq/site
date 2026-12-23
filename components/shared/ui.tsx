@@ -159,6 +159,20 @@ export function PageHeader({
 }) {
   const t = useTheme();
   const compactInline = inlineTitleSize !== undefined && !stackRight;
+  if (compactInline) return (
+    <View style={[styles.pageHeader, { flexDirection: 'column', flexWrap: 'nowrap', gap: 5 }]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, width: '100%', minWidth: 0 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={styles.pageTitleLine}>
+            <TeamAvatar teamNumber={avatarTeamNumber} size={19} marginEnd={5} />
+            <Text accessibilityRole="header" aria-level={1} style={[t.font.display as TextStyle, { color: t.c.text, flexShrink: 1, minWidth: 0, fontSize: inlineTitleSize, lineHeight: inlineTitleSize + 3 }]}>{title}</Text>
+          </View>
+        </View>
+        {right}
+      </View>
+      {!!subtitle && <Text style={[t.font.body as TextStyle, { color: t.c.textMuted, width: '100%', fontSize: 13, lineHeight: 18 }]}>{subtitle}</Text>}
+    </View>
+  );
   return (
     <View style={[styles.pageHeader, stackRight && styles.pageHeaderStacked, compactInline && styles.pageHeaderCompactInline]}>
       <View style={[stackRight ? styles.pageHeaderFullTitle : styles.pageHeaderTitle, compactInline && styles.pageHeaderCompactTitle]}>

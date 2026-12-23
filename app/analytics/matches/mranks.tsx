@@ -5,7 +5,7 @@ export default function MRanks() {
     <MatchAnalyticsTemplate
       pageTitle="All Match Rankings"
       filter="all"
-      blurb="Every alliance result of the season, ranked by score. Scroll for the record book; the tiles above summarise the whole field."
+      blurb="Every alliance result, ranked by score."
     />
   );
 }

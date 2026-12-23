@@ -27,7 +27,7 @@ function countryName(country: string, short = false) {
 }
 
 function columnWidths(compact: boolean) {
-  return compact ? { rank: 58, teams: 58, opr: 66, world: 0 } : { rank: 58, teams: 80, opr: 92, world: 115 };
+  return compact ? { rank: 52, teams: 60, opr: 72, world: 115 } : { rank: 58, teams: 80, opr: 92, world: 115 };
 }
 
 export default function RegionsPage() {
@@ -171,7 +171,7 @@ export default function RegionsPage() {
       {current?.rows === null ? (
         <ErrorState error="Couldn’t load regions" onRetry={() => setAttempt(value => value + 1)} />
       ) : (
-        <TableShell controls={controls} style={compact && styles.compactShell}
+        <TableShell minTableWidth={compact ? 440 : 530} controls={controls} style={compact && styles.compactShell}
           footer={current ? <TablePager page={page} totalPages={totalPages}
             onPage={next => modify({ page: next })}
             label={results.length.toLocaleString() + (results.length === 1 ? ' region' : ' regions')} /> : undefined}>
@@ -180,12 +180,12 @@ export default function RegionsPage() {
             {header('Region', 'name')}
             {header('Teams', 'teamCount', widths.teams, 'Ranked teams')}
             {header(compact ? 'OPR' : 'Avg OPR', 'averageOpr', widths.opr, 'Average season OPR')}
-            {!compact && header('Avg world rank', 'averageWorldRank', widths.world, 'Average worldwide team rank')}
+            {header('Avg world rank', 'averageWorldRank', widths.world, 'Average worldwide team rank')}
           </TableHead>
           {!current ? <TableSkeleton label="Loading region rankings" columns={[
             { flex: compact ? 0.5 : 0.6 }, { flex: 1.8, secondary: true },
             { flex: 0.8, align: 'right' }, { flex: 0.9, align: 'right' },
-            ...(!compact ? [{ flex: 1.1, align: 'right' as const }] : []),
+            { flex: 1.1, align: 'right' as const },
           ]} /> : !results.length ? (
             <TableEmpty text={query.trim() || selectedCountry
               ? (view.includeSmall ? 'No regions match your filters' : 'No ranked regions match. Try All regions.')
@@ -230,12 +230,11 @@ function RegionStandingRow({ area, year, metric, last, compact }: {
         <View style={styles.name}>
           <Text style={[t.font.small, styles.nameText, { color: t.c.accentText }]}>{name}</Text>
           <Text style={[t.font.caption, { color: t.c.textMuted }]}>{countryName(area.country, compact)}
-            {compact ? ' · World avg ' + meanRank : ''}
           </Text>
         </View>
         <Cell width={w.teams} align="right" numeric accessibilityLabel={count + ' ranked teams'}>{count}</Cell>
         <Cell width={w.opr} align="right" numeric>{area.averageOpr.toFixed(1)}</Cell>
-        {!compact && <Cell width={w.world} align="right" numeric tone="muted">{meanRank}</Cell>}
+        {<Cell width={w.world} align="right" numeric tone="muted">{meanRank}</Cell>}
       </Pressable>
     </Link>
   );

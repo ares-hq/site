@@ -143,7 +143,7 @@ function EventFieldBanner({ seasonYear, eventCode }: { seasonYear: SupportedYear
           <Feather name="box" size={18} color={t.c.textMuted} />
           <View style={styles.bannerCopy}>
             <Text style={[t.font.h3, { color: t.c.text }]}>3D field layout</Text>
-            <Text style={[t.font.caption, { color: t.c.textMuted }]}>{FIELD_NAMES[seasonYear]} · Field layout and scoring activity</Text>
+            <Text style={[t.font.caption, { color: t.c.textMuted }]}>{FIELD_NAMES[seasonYear]} · Scoring activity</Text>
           </View>
           <View style={styles.bannerLink}>
             <Text style={[t.font.caption, { color: t.c.accentText }]}>{open ? 'Hide field' : 'Explore field'}</Text>

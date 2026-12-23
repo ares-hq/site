@@ -76,8 +76,8 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
   const t = useTheme();
   const [contentWidth, setContentWidth] = useState(0);
   const compactRank = contentWidth <= 520;
-  const wideCols = contentWidth > 760;
-  const showAvg = contentWidth > 560;
+  const wideCols = true;
+  const showAvg = true;
   const params = useLocalSearchParams();
   const { setPageTitleInfo } = usePageTitleContext();
   const eventCode = Array.isArray(params.eventCode) ? params.eventCode[0] : params.eventCode;
@@ -454,9 +454,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 
       {resultStatus === 'posted' && <CollapsibleSection title="Team performance" count={sortedRows.length || undefined} storageKey="event-rankings" action={scoutAction}>
+        <View style={styles.sectionActions}>
         {activeEventCode && metrics.qualCount > 0 && (
           <EventAction
-            label="Official FIRST standings"
+            label="FIRST standings"
             icon="external-link"
             href={`https://ftc-events.firstinspires.org/${seasonYear}/${activeEventCode.toUpperCase()}/rankings`}
           />
@@ -469,12 +470,14 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             <Text style={[t.font.caption, { color: t.c.accentText }]}>{recapOpen ? 'Back to team performance' : 'Qualification recap'}</Text>
           </Pressable>
         )}
+        </View>
         {recapOpen && activeEventCode && eventData?.kind === 'event' ? (
           <EventQualificationRecap key={recapKey} code={activeEventCode} season={seasonYear}
             teams={sortedRows} lineups={eventData.qualificationLineups} compact={compactRank}
             openTeam={number => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${number}` as any)} />
         ) : (
         <TableShell
+          minTableWidth={665}
           style={compactRank && styles.compactRanks}
           footer={
             sortedRows.length > 0 ? (
@@ -514,10 +517,10 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
           }
         >
           <TableHead>
-            {!compactRank && <HeadCell label="OPR rank" width={64} align="right" />}
+            {<HeadCell label={compactRank ? "Rank" : "OPR rank"} width={64} align="right" />}
             <HeadCell label="Team" flex={1.7} />
             <HeadCell label="OPR" width={compactRank ? 54 : 58} align="right" sortable active={shownSort === 'opr'} onPress={() => setSortKey('opr')} />
-            {!compactRank && (wideCols ? (
+            {(wideCols ? (
               <>
                 <HeadCell label="Auto" width={54} align="right" sortable active={shownSort === 'auto'} onPress={() => setSortKey('auto')} />
                 <HeadCell label="Tele" width={54} align="right" sortable active={shownSort === 'tele'} onPress={() => setSortKey('tele')} />
@@ -548,21 +551,17 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                 last={i === sortedRows.length - 1}
                 onPress={() => router.push(`/dashboards/${routeFromSeason(seasonYear)}?teamnumber=${r.teamNumber}` as any)}
               >
-                {!compactRank && <Cell width={64} align="right" numeric tone="muted">{oprRank ?? '—'}</Cell>}
+                {<Cell width={64} align="right" numeric tone="muted">{oprRank ?? '—'}</Cell>}
                 <CellView flex={1.7}>
                   {compactRank ? (
                     <View style={styles.compactRankTeam}>
                       <View style={styles.compactRankHeading}>
                         <TeamAvatar teamNumber={r.teamNumber} size={16} />
                         <Text style={[styles.rankTeamNum, { color: t.c.accentText }]}>{r.teamNumber}</Text>
-                        {oprRank != null && <Text style={[t.font.caption, { color: t.c.textMuted }]}>OPR #{oprRank}</Text>}
+
                       </View>
                       <Text style={[styles.rankTeamName, { color: t.c.text }]} numberOfLines={2}>{r.teamName}</Text>
-                      <View style={styles.compactPhaseRow}>
-                        {([['Auto', r.auto], ['Tele', r.tele], ['End', r.endgame]] as const).map(([phaseLabel, value]) => (
-                          <Text key={phaseLabel} style={[styles.compactPhase, { color: t.c.textMuted }]}>{phaseLabel} {value?.toFixed(0) ?? '—'}</Text>
-                        ))}
-                      </View>
+
                     </View>
                   ) : (
                     <>
@@ -573,7 +572,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
                   )}
                 </CellView>
                 <Cell width={compactRank ? 54 : 58} align="right" numeric>{r.opr?.toFixed(1) ?? '—'}</Cell>
-                {!compactRank && (wideCols ? (
+                {(wideCols ? (
                   <>
                     <Cell width={54} align="right" numeric tone="muted">{r.auto?.toFixed(1) ?? '—'}</Cell>
                     <Cell width={54} align="right" numeric tone="muted">{r.tele?.toFixed(1) ?? '—'}</Cell>

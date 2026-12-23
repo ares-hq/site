@@ -22,15 +22,15 @@ export function MetaRow({ items }: { items: MetaItemDef[] }) {
   const { width } = useWindowDimensions();
   const small = width < 768;
   return (
-    <View style={[styles.row, small ? styles.rowMobile : styles.rowDesktop, styles.right]}>
+    <View style={[styles.row, small ? styles.rowMobile : styles.rowDesktop, small ? { alignSelf: "stretch", marginTop: 8 } : styles.right]}>
       {items.map((it) => (
-        <MetaItem key={it.label} item={it} small={small} />
+        <MetaItem key={it.label} item={it} small={small} count={items.length === 3 && width >= 360 ? 3 : 0} />
       ))}
     </View>
   );
 }
 
-function MetaItem({ item, small }: { item: MetaItemDef; small: boolean }) {
+function MetaItem({ item, small, count }: { item: MetaItemDef; small: boolean; count: number }) {
   const t = useTheme();
   const numeric = typeof item.value === 'number' && Number.isFinite(item.value);
   const animated = useCountUp(numeric ? (item.value as number) : 0, { decimals: item.decimals ?? 0 });
@@ -44,9 +44,9 @@ function MetaItem({ item, small }: { item: MetaItemDef; small: boolean }) {
       : String(item.value);
 
   return (
-    <View style={[styles.item, small ? styles.itemMobile : styles.itemDesktop]}>
-      <View style={[styles.iconWrap, small && { marginRight: 8, paddingTop: 1 }]}>
-        <Feather name={item.icon} size={small ? 18 : 22} color={t.c.accent} />
+    <View style={[styles.item, small ? [styles.itemMobile, { flexBasis: count === 3 ? "30%" : "47%" }] : styles.itemDesktop]}>
+      <View style={[styles.iconWrap, small && { marginRight: 5, paddingTop: 1 }]}>
+        <Feather name={item.icon} size={small ? 16 : 22} color={t.c.accent} />
       </View>
       <View style={{ flex: 1 }}>
         <Text style={[small ? styles.labelMobile : styles.label, { color: t.c.textMuted }]}>{item.label}</Text>
@@ -59,14 +59,14 @@ function MetaItem({ item, small }: { item: MetaItemDef; small: boolean }) {
 const styles = StyleSheet.create({
   row: { padding: 10 },
   rowDesktop: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 28, flexWrap: 'wrap', rowGap: 12 },
-  rowMobile: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 12, paddingHorizontal: 4, flexWrap: 'wrap', rowGap: 10 },
+  rowMobile: { flexDirection: 'row', justifyContent: 'flex-start', alignItems: 'center', gap: 12, paddingHorizontal: 4, flexWrap: 'wrap', rowGap: 10 },
   right: { alignSelf: 'flex-end', marginTop: 8, maxWidth: '100%' },
   item: { flexDirection: 'row', alignItems: 'center' },
   itemMobile: { paddingHorizontal: 2 },
   itemDesktop: { minWidth: 120 },
   iconWrap: { alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   label: { fontSize: 14, marginBottom: 2 },
-  labelMobile: { fontSize: 12, marginBottom: 1 },
+  labelMobile: { fontSize: 11.5, marginBottom: 1 },
   value: { fontSize: 14, fontWeight: '700', fontVariant: ['tabular-nums'] },
   valueMobile: { fontSize: 11, fontWeight: '700', fontVariant: ['tabular-nums'] },
 });

@@ -4,7 +4,7 @@ const TAuto = () => (
   <TeamAnalyticsTemplate
     pageTitle="Autonomous Rankings"
     dataType="auto"
-    summary="Teams ranked by autonomous OPR — how many points they add during the 30-second auto period, isolated from teleop and endgame."
+    summary="Team rankings by autonomous scoring contribution."
   />
 );
 
