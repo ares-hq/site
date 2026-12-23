@@ -645,6 +645,8 @@ function metric(value: number | null | undefined): number | null {
 /** "Season OPR" card — big overall number + a tight per-phase breakdown row underneath. */
 function OprBreakdownCard({ teamInfo, averageOPR, year }: { teamInfo: TeamInfo; averageOPR: AvgOPR; year: SupportedYear }) {
   const t = useTheme();
+  const { width } = useWindowDimensions();
+  const narrow = width < 380;
 
   const overall = metric(teamInfo.overallOPR);
   const overallAverage = metric(averageOPR?.overallOPR);
@@ -675,13 +677,13 @@ function OprBreakdownCard({ teamInfo, averageOPR, year }: { teamInfo: TeamInfo; 
         </View>
       </View>
 
-      <View style={[styles.oprPhases, { borderTopColor: t.c.hairline }]}>
+      <View style={[styles.oprPhases, narrow && { flexWrap: 'nowrap', gap: 8 }, { borderTopColor: t.c.hairline }]}>
         {phases.map((p, i) => {
           const d = p.avg != null && p.val != null ? p.val - p.avg : null;
           return (
-            <View key={p.key} style={[styles.oprPhase, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.c.hairline, paddingLeft: 14 }]}>
+            <View key={p.key} style={[styles.oprPhase, narrow && { minWidth: 0, flexBasis: 0 }, i > 0 && { borderLeftWidth: 1, borderLeftColor: t.c.hairline, paddingLeft: narrow ? 8 : 14 }]}>
               <Text style={[styles.oprPhaseLabel, { color: t.c.textMuted }]}>{p.label}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: 3 }}>
+              <View style={{ flexDirection: narrow ? 'column' : 'row', alignItems: narrow ? 'flex-start' : 'baseline', gap: narrow ? 2 : 6, marginTop: 3 }}>
                 <Text style={[styles.oprPhaseVal, { color: t.c.text }]}>{p.val?.toFixed(1) ?? '—'}</Text>
                 {d != null && (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 1 }}>
