@@ -4,6 +4,7 @@ import { ApiClient } from '@/api/utils/api-client';
 import type { SupportedYear } from '@/api/utils/types';
 import { Cell, CellView, HeadCell, TableHead, TableRow, TableShell } from '@/components/shared/Table';
 import { useTheme } from '@/components/shared/theme';
+import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -23,6 +24,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
   const [source, setSource] = useState<{ state: 'loading' | 'unavailable' } | { state: 'ready'; data: Standings }>({ state: 'loading' });
   const [attempt, retry] = useState(0);
   const [sort, setSort] = useState<{ key: SortKey; asc: boolean } | null>(null);
+  const [methodOpen, setMethodOpen] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     let active = true;
@@ -48,21 +50,33 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
         || a.teamNumber - b.teamNumber;
     });
   }, [teams, sort, recaps]);
-  const widths = compact ? [69, 53, 73] : [100, 110, 93];
+  const widths = compact ? [79, 65, 84] : [100, 110, 93];
+  const officialWidth = compact ? 76 : 80;
   const header = (key: SortKey, label: string, name: string, width: number) => (
     <HeadCell label={label} sortName={name} width={width} align="right" alignSortLabel sortable
       active={sort?.key === key} dir={(sort?.key === key ? sort.asc : key !== 'noFouls') ? 'asc' : 'desc'}
       onPress={() => setSort(prev => ({ key, asc: prev?.key === key ? !prev.asc : key !== 'noFouls' }))} />
   );
   const partial = (matches: number, expected: number) => matches < expected ? '*' : '';
-  return <TableShell minTableWidth={compact ? 510 : 570} style={compact && { padding: 8 }}
+  return <TableShell minTableWidth={compact ? 416 : 570} style={compact && { padding: 8 }}
     controls={<View style={{ gap: 5, width: '100%', minWidth: 0 }}>
-      <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-        Partner and opponent averages use the latest published FIRST qualification ranks (1 is best). Records are W–L–T. {compact ? 'Adjusted' : '“No fouls”'} subtracts both alliances’ awarded foul points and sorts by win rate, with ties worth half a win.
-      </Text>
-      <Text style={[t.font.caption, { color: t.c.textMuted }]}>
-        Posted qualifications only. Skips disqualifications and a team’s own surrogate matches. * Based on fewer matches than the team’s qualification count. A dash means data is unavailable.
-      </Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <Text style={[t.font.caption, { color: t.c.textMuted }]}>W–L–T · * partial data</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="How recap is calculated"
+          accessibilityState={{ expanded: methodOpen }} aria-expanded={methodOpen} onPress={() => setMethodOpen(open => !open)}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 34 }}>
+          <Feather name={methodOpen ? 'chevron-down' : 'chevron-right'} size={13} color={t.c.accentText} />
+          <Text style={[t.font.caption, { color: t.c.accentText }]}>How it works</Text>
+        </Pressable>
+      </View>
+      {methodOpen && <>
+        <Text style={[t.font.caption, { color: t.c.textMuted }]}>
+          Partner and opponent averages use the latest published FIRST qualification ranks (1 is best). Records are W–L–T. “No fouls” subtracts both alliances’ awarded foul points and sorts by win rate, with ties worth half a win.
+        </Text>
+        <Text style={[t.font.caption, { color: t.c.textMuted }]}>
+          Posted qualifications only. Skips disqualifications and a team’s own surrogate matches. * Based on fewer matches than the team’s qualification count. A dash means data is unavailable.
+        </Text>
+      </>}
       {source.state !== 'ready' && <Text accessibilityLiveRegion="polite" style={[t.font.caption, { color: t.c.textMuted }]}>
         {source.state === 'loading' ? 'Loading FIRST standings…' : 'FIRST standings unavailable. No-fouls records can still appear.'}
       </Text>}
@@ -73,10 +87,10 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
     </View>}>
     <TableHead style={compact && rowInset}>
       <HeadCell label="Team" flex={1} />
+      <HeadCell label="Official" width={officialWidth} align="right" />
+      {header('noFouls', 'No fouls', 'no-fouls win rate', widths[2])}
       {header('partner', compact ? 'Partner' : 'Partner rank', 'average partner rank', widths[0])}
       {header('opponents', compact ? 'Opp.' : 'Opponent rank', 'average opponent rank', widths[1])}
-      {<HeadCell label="Official" width={80} align="right" />}
-      {header('noFouls', compact ? 'Adj.' : 'No fouls', 'no-fouls win rate', widths[2])}
     </TableHead>
     {ordered.map((team, i) => {
       const recap = recaps.get(team.teamNumber);
@@ -94,18 +108,18 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
         <CellView flex={1}>
           <View style={{ flex: 1, minWidth: 0, paddingVertical: 5 }}>
             <Text numberOfLines={1} style={[t.font.caption, { color: t.c.accentText }]}>{team.teamNumber}</Text>
-            <Text numberOfLines={1} style={[t.font.caption, { color: t.c.text }]}>{(source.state === 'ready' && source.data.get(team.teamNumber)?.name) || team.teamName}</Text>
+            <Text numberOfLines={compact ? 2 : 1} style={[t.font.caption, { color: t.c.text }]}>{(source.state === 'ready' && source.data.get(team.teamNumber)?.name) || team.teamName}</Text>
 
           </View>
         </CellView>
-        {rankCell('partner', widths[0], 'partner')}
-        {rankCell('opponents', widths[1], 'opponent')}
-        {<Cell width={80} align="right" numeric tone="muted"
-          accessibilityLabel={`Official record ${format(recap?.official)}`}>{format(recap?.official)}</Cell>}
+        <Cell width={officialWidth} align="right" numeric tone="muted"
+          accessibilityLabel={`Official record ${format(recap?.official)}`}>{format(recap?.official)}</Cell>
         <Cell width={widths[2]} align="right" numeric
           accessibilityLabel={noFouls ? `No fouls record ${format(noFouls)} across ${noFouls.matches} of ${expected} qualifications` : 'No fouls record unavailable'}>
           {noFouls ? format(noFouls) + partial(noFouls.matches, expected) : '—'}
         </Cell>
+        {rankCell('partner', widths[0], 'partner')}
+        {rankCell('opponents', widths[1], 'opponent')}
       </TableRow>;
     })}
   </TableShell>;
