@@ -6,7 +6,7 @@ import { Cell, CellView, HeadCell, TableHead, TableRow, TableShell } from '@/com
 import { useTheme } from '@/components/shared/theme';
 import { Feather } from '@expo/vector-icons';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View, type ViewStyle } from 'react-native';
 
 type Team = { teamNumber: number; teamName: string };
 type SortKey = 'partner' | 'opponents' | 'noFouls';
@@ -52,6 +52,11 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
   }, [teams, sort, recaps]);
   const widths = compact ? [79, 65, 84] : [100, 110, 93];
   const officialWidth = compact ? 76 : 80;
+  // Keep the row identity beside the ranking metrics when a narrow web table scrolls.
+  // Native retains its ordinary horizontal table; CSS sticky is web-only.
+  const identityStyle: ViewStyle | undefined = compact && Platform.OS === 'web'
+    ? { position: 'sticky' as ViewStyle['position'], left: 0, zIndex: 2, backgroundColor: t.isDark ? t.c.raised : t.c.bgSubtle, alignSelf: 'stretch' }
+    : undefined;
   const header = (key: SortKey, label: string, name: string, width: number) => (
     <HeadCell label={label} sortName={name} width={width} align="right" alignSortLabel sortable
       active={sort?.key === key} dir={(sort?.key === key ? sort.asc : key !== 'noFouls') ? 'asc' : 'desc'}
@@ -86,7 +91,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
       </Pressable>}
     </View>}>
     <TableHead style={compact && rowInset}>
-      <HeadCell label="Team" flex={1} />
+      <HeadCell label="Team" flex={1} style={identityStyle} />
       <HeadCell label="Official" width={officialWidth} align="right" />
       {header('noFouls', 'No fouls', 'no-fouls win rate', widths[2])}
       {header('partner', compact ? 'Partner' : 'Partner rank', 'average partner rank', widths[0])}
@@ -105,7 +110,7 @@ export default function EventQualificationRecap({ code, season, teams, lineups, 
       };
       return <TableRow key={team.teamNumber} last={i === ordered.length - 1} onPress={() => openTeam(team.teamNumber)}
         style={compact && rowInset}>
-        <CellView flex={1}>
+        <CellView flex={1} style={identityStyle}>
           <View style={{ flex: 1, minWidth: 0, paddingVertical: 5 }}>
             <Text numberOfLines={1} style={[t.font.caption, { color: t.c.accentText }]}>{team.teamNumber}</Text>
             <Text numberOfLines={compact ? 2 : 1} style={[t.font.caption, { color: t.c.text }]}>{(source.state === 'ready' && source.data.get(team.teamNumber)?.name) || team.teamName}</Text>

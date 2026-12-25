@@ -72,6 +72,7 @@ export function HeadCell({
   active = false,
   dir = 'desc',
   onPress,
+  style,
 }: {
   label: string;
   sortName?: string;
@@ -84,6 +85,7 @@ export function HeadCell({
   active?: boolean;
   dir?: 'asc' | 'desc';
   onPress?: () => void;
+  style?: StyleProp<ViewStyle>;
 }) {
   const t = useTheme();
   const Wrap: any = sortable ? Pressable : View;
@@ -99,6 +101,7 @@ export function HeadCell({
         rightLabel ? { flexDirection: 'row-reverse', justifyContent: 'flex-start' }
           : { justifyContent: align === 'right' ? 'flex-end' : 'flex-start' },
         sortable && Platform.OS === 'web' ? ({ cursor: 'pointer' } as any) : null,
+        style,
       ]}
     >
       <Text style={[styles.headText, { color: active ? t.c.text : t.c.textMuted }]}>{label}</Text>
