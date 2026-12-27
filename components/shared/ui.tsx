@@ -231,16 +231,23 @@ export function TextButton({
   label,
   icon,
   onPress,
+  expanded,
 }: {
   label: string;
   icon?: keyof typeof Feather.glyphMap;
   onPress: () => void;
+  /** Optional disclosure state; ordinary actions omit it. */
+  expanded?: boolean;
 }) {
   const t = useTheme();
   const [hovered, setHovered] = useState(false);
   return (
     <Pressable
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
+      aria-expanded={expanded}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
       style={[

@@ -68,7 +68,7 @@ function PriorRosterPoints({ year, code, roster }: { year: SupportedYear; code: 
   }, [attempt, code, data, expanded, failed, roster, year]);
   const small = { color: t.c.textMuted, fontSize: 12, lineHeight: 17 } as const;
   return <View style={{ gap: 7 }}>
-    <TextButton label={expanded ? 'Hide prior event points' : 'Show prior event points'} icon={expanded ? 'chevron-up' : 'chevron-down'}
+    <TextButton label={expanded ? 'Hide prior event points' : 'Show prior event points'} icon={expanded ? 'chevron-up' : 'chevron-down'} expanded={expanded}
       onPress={() => setExpanded((value) => !value)} />
     {expanded && <>
       <Text style={small}>Best published FIRST advancement points from a tracked earlier event, sorted by points. They do not carry into this event.</Text>
@@ -133,7 +133,7 @@ function AdvancementSources({ year, code, upcoming, roster }: {
         </TableShell>
       </>}
       {!!result.points?.length && <>
-        <TextButton label={showPoints ? 'Hide this event’s points' : 'Show this event’s points'} icon={showPoints ? 'chevron-up' : 'chevron-down'}
+        <TextButton label={showPoints ? 'Hide this event’s points' : 'Show this event’s points'} icon={showPoints ? 'chevron-up' : 'chevron-down'} expanded={showPoints}
           onPress={() => setShowPoints((value) => !value)} />
         {showPoints && <><Text style={small}>Posted points may change. This is not an advancement prediction.</Text><TableShell>
           <TableHead><HeadCell label="Team" flex={1} /><HeadCell label="Points" width={80} align="right" /></TableHead>
