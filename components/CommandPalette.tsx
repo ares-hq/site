@@ -169,6 +169,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
   useEffect(() => {
     if (!open || !isWeb) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         onClose();
@@ -180,11 +181,12 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
         setActive((a) => Math.max(a - 1, 0));
       } else if (e.key === 'Enter') {
         e.preventDefault();
-        if (rows[active]) runRow(rows[active]);
+        if (!e.repeat && rows[active]) runRow(rows[active]);
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Capture before React Native Web's TextInput stops propagation.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, [open, rows, active, runRow, onClose]);
 
   if (!open) return null;
@@ -204,7 +206,9 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
             ref={inputRef}
             value={query}
             onChangeText={(value) => { setQuery(value); setActive(0); }}
-            onKeyPress={(e: any) => {
+            // On web the document handler owns these keys; handling them
+            // here too skipped rows and could navigate twice.
+            onKeyPress={isWeb ? undefined : (e: any) => {
               const key: string = e?.nativeEvent?.key;
               if (key === 'ArrowDown') {
                 e.preventDefault?.();
@@ -220,7 +224,7 @@ export default function CommandPalette({ open, onClose, year = DEFAULT_SEASON }:
                 onClose();
               }
             }}
-            onSubmitEditing={() => {
+            onSubmitEditing={isWeb ? undefined : () => {
               const target = rows[active] ?? rows[0];
               if (target) runRow(target);
             }}

@@ -90,14 +90,16 @@ function InnerLayout() {
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && !e.isComposing && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        if (e.repeat) return;
         setMobileSidebarVisible(false);
         setPaletteOpen((v) => !v);
       }
     };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    // Capture before React Native Web's text input consumes the shortcut.
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
   }, []);
 
   const paletteSeason = searchSeasonForLocation(pathname, routedYear);

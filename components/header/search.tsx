@@ -224,6 +224,8 @@ const SearchDropdown: React.FC<Props> = ({
     'aria-autocomplete': 'list' as const,
     'aria-controls': hasOptions ? listId : undefined,
     'aria-activedescendant': hasOptions ? optionId(visibleOption) : undefined,
+    // Escape dismisses the list without blurring; a click should reopen it.
+    onClick: () => setOpen(true),
   } : {};
 
   const onInputKey = (e: any) => {
@@ -277,7 +279,7 @@ const SearchDropdown: React.FC<Props> = ({
           </Text>
           {!!description && (
             <Text style={[styles.rowDesc, { color: t.c.textMuted }]} numberOfLines={1}>
-              {item.description}
+              {description}
             </Text>
           )}
         </View>
