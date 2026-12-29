@@ -75,3 +75,14 @@ test('weekend includes Sun–Mon and Fri–Sat intersections, not a second weeke
   ]});
   assert.deepEqual(venueEvents.map(e => matchesEventDateScope(cal(e),'weekend')), [true,true,false,false]);
 });
+
+test('championship and premier calendars remain ongoing through the last venue day', () => {
+  const entries = normalizeEventList({ events: [
+    {code:'USAZCMP', name:'Arizona Championship', dateStart:'2027-02-26T00:00:00', dateEnd:'2027-02-27T00:00:00', timezone:'America/Phoenix'},
+    {code:'PREMIER', name:'Premier event', dateStart:'2027-02-26', dateEnd:'2027-02-27', timezone:'Pacific/Auckland'},
+  ]});
+  const lateInArizona = createEventCalendar(new Date('2027-02-28T06:59:00Z'));
+  assert.deepEqual(entries.map(e => lateInArizona(e).status), ['ongoing','completed']);
+  assert.equal(createEventCalendar(new Date('2027-02-28T07:00:00Z'))(entries[0]).status, 'completed');
+  assert.equal(createEventCalendar(new Date('2027-02-26T06:59:00Z'))(entries[0]).status, 'upcoming');
+});

@@ -11,7 +11,7 @@ import { restoreEventView } from './event-view-state';
 import { useTheme } from '@/components/shared/theme';
 import { YearSelector } from '@/components/shared/YearSelector';
 import { useDarkMode } from '@/context/DarkModeContext';
-import { Link } from 'expo-router';
+import { Link, useFocusEffect } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     Platform,
@@ -30,7 +30,6 @@ import Down from '../../assets/icons/caret-down.svg';
 import Check from '../../assets/icons/check-circle.svg';
 import type { SupportedYear } from '@/api/utils/types';
 import { DEFAULT_SEASON, SUPPORTED_YEARS } from '@/api/utils/seasons';
-import { getEventsBasic } from '@/api/basic-event-service';
 import { ApiClient } from '@/api/utils/api-client';
 import {
     createEventCalendar, dayKey, eventLocationKey, eventLocations, normalizeEventList, normalizeSearch, searchableEvent, matchesEventDateScope,
@@ -46,9 +45,9 @@ const GAME_NAMES: Record<SupportedYear, string> = {
     2022: 'Power Play', 2023: 'Centerstage', 2024: 'Into the Deep', 2025: 'Decode', 2026: 'BioBuzz',
 };
 
-// The all-events page keeps richer location metadata. Keep that separate from
-// the existing compact data used by Premier and Championships.
-const eventsCache = new Map<string, { data: EventListEntry[]; timestamp: number }>();
+// All three listings use the same official season calendar, including venue
+// time zones and end dates. Keep a single cache per season.
+const eventsCache = new Map<SupportedYear, { data: EventListEntry[]; timestamp: number }>();
 const ALL_STATUSES = ['upcoming', 'ongoing', 'completed'] as const;
 const DATE_SHORTCUTS: ReadonlyArray<{ value: EventDateScope; label: string }> = [
     { value: 'all', label: 'Any date' }, { value: 'today', label: 'Today' }, { value: 'weekend', label: 'This weekend' },
@@ -175,21 +174,18 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
         setError(null);
         setLoading(!isRefresh);
         setRefreshing(isRefresh);
-        const cacheKey = `${locationFilters ? 'geo' : 'basic'}:${year}`;
         try {
-            const cached = eventsCache.get(cacheKey);
+            const cached = eventsCache.get(year);
             if (!isRefresh && cached && Date.now() - cached.timestamp < CACHE_DURATION_MS) {
                 setLoaded({ year, events: cached.data, timestamp: cached.timestamp });
                 return;
             }
 
-            const data = locationFilters
-                ? normalizeEventList(await new ApiClient().fetchEvents(year))
-                : await getEventsBasic(year, true, { throwOnError: true });
+            const data = normalizeEventList(await new ApiClient().fetchEvents(year));
             if (currentRequest !== requestId.current) return;
             const timestamp = Date.now();
             setLoaded({ year, events: data, timestamp });
-            eventsCache.set(cacheKey, { data, timestamp });
+            eventsCache.set(year, { data, timestamp });
         } catch {
             if (currentRequest === requestId.current) setError('Couldn’t load events for this season.');
         } finally {
@@ -198,7 +194,7 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
                 setRefreshing(false);
             }
         }
-    }, [locationFilters]);
+    }, []);
 
     useEffect(() => {
         if (!viewReady) return;
@@ -214,15 +210,24 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
     }, [selectedYear]);
 
     const [calendarNow, setCalendarNow] = useState(() => new Date());
-    useEffect(() => {
-        if (!locationFilters || dateScope === 'all') return;
-        setCalendarNow(new Date());
-        const timer = setInterval(() => setCalendarNow(new Date()), 60_000);
-        return () => clearInterval(timer);
-    }, [locationFilters, dateScope]);
+    useFocusEffect(useCallback(() => {
+        // Status is calendar-based on every listing, even with Any date selected.
+        // Refresh local calculations only; never poll the API for the clock.
+        const refreshCalendar = () => {
+            if (Platform.OS === 'web' && document.visibilityState === 'hidden') return;
+            setCalendarNow(new Date());
+        };
+        refreshCalendar();
+        const timer = setInterval(refreshCalendar, 60_000);
+        if (Platform.OS === 'web') document.addEventListener('visibilitychange', refreshCalendar);
+        return () => {
+            clearInterval(timer);
+            if (Platform.OS === 'web') document.removeEventListener('visibilitychange', refreshCalendar);
+        };
+    }, []));
 
     const seasonEvents = useMemo(() => {
-        const calendarFor = createEventCalendar(dateScope === 'all' ? new Date() : calendarNow);
+        const calendarFor = createEventCalendar(calendarNow);
 
         return events.filter((event) => {
             if (pageTitle === 'Premier') {
@@ -234,9 +239,10 @@ const EventTemplate: React.FC<{ pageTitle: string; summary?: string; locationFil
             return true;
         }).map((event) => {
             const calendar = calendarFor(event);
-            return { ...event, search: searchableEvent(event), status: calendar.status, calendar };
+            return { ...event, location: locationFilters ? event.location : (event.venue || event.city || event.location),
+                search: searchableEvent(event), status: calendar.status, calendar };
         });
-    }, [events, pageTitle, calendarNow, dateScope]);
+    }, [events, pageTitle, calendarNow, locationFilters]);
 
     const countries = useMemo(() => eventLocations(events, 'country'), [events]);
     const regions = useMemo(() => eventLocations(
