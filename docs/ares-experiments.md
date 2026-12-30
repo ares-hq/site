@@ -33,3 +33,7 @@ Skip practices, playoffs, duplicate result numbers, and qualifications with inco
 ## Pre-scout in ScoutSheet
 
 Once FIRST publishes the event roster, ScoutSheet lets users compare current selected-season OPR, filter by name or number, and save alliance candidates with the existing local shortlist and notes. Desktop also shows season Endgame OPR. The board keeps unranked registrants with a dash; it does not derive a roster from other events or substitute a different season. Season ratings are descriptive snapshots, not event OPR, simulated results, or projected fit. The bounded roster-only ratings read shares the existing event outlook cache. Roster, shortlist and scores have independent loading states; no roster release lead time is assumed.
+
+### Destination advancement (pre-event)
+
+The upcoming event's official advancement panel can disclose registered teams explicitly listed by FIRST as advancing to its published destination from another feeder event. The destination must be an exact event code in the selected season's fresh catalog. One user-initiated request to FIRST's documented advancement source endpoint, through the existing public ARES API, supplies the source records. Only explicit non-declined FIRST slots are shown; unpublished, skipped, unknown and current-event records are not counted. The report link opens the official destination advancement page. Absence is not proof of eligibility, and these annotations do not remove teams from ScoutSheet or change any rankings, prior points, or predicted allocations.

@@ -45,6 +45,15 @@ export function indexedEventSeasons(
   };
 }
 
+/** Only link a concrete, known event edition, never a multi-event destination label. */
+export function verifiedDestinationCode(catalog: Catalog | null, year: SupportedYear, source: string, destination: string | null, now = Date.now()) {
+  if (!catalog || !destination || !/^[a-z0-9]{3,32}$/i.test(destination)) return null;
+  const code = destination.toUpperCase();
+  if (code === source.toUpperCase()) return null;
+  const index = indexedEventSeasons(catalog, code, [year], now);
+  return !index.stale && index.verified.includes(year) ? code : null;
+}
+
 let cached: Promise<Catalog> | null = null;
 export function loadEventSeasonCatalog(): Promise<Catalog> {
   if (cached) return cached;

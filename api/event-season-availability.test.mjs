@@ -61,3 +61,15 @@ test('one same-origin asset request per page, sharing pending reads and recoveri
   assert.equal(loadEventSeasonCatalog(), success);
   assert.equal(requests, 2);
 });
+
+test('destination reports only link verified exact current-season codes, not generic labels or stale catalogs', async () => {
+ const { verifiedDestinationCode } = await import(
+   `data:text/javascript;base64,${Buffer.from(ts.transpileModule(code, {
+     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 },
+   }).outputText).toString('base64')}`);
+ assert.equal(verifiedDestinationCode(catalog,2026,'USAZGLQ2','USAZCMP',generatedAt),'USAZCMP');
+ assert.equal(verifiedDestinationCode(catalog,2026,'USAZGLQ2','FIRST Championship & Premier Events',generatedAt),null);
+ assert.equal(verifiedDestinationCode(catalog,2026,'USAZGLQ2','USAZGLQ2',generatedAt),null);
+ assert.equal(verifiedDestinationCode(catalog,2026,'USAZGLQ2','UNKNOWN',generatedAt),null);
+ assert.equal(verifiedDestinationCode(catalog,2026,'USAZGLQ2','USAZCMP',generatedAt+20*86400_000),null);
+});

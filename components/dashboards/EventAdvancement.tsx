@@ -1,10 +1,12 @@
 import {
-  advancementRules, bestPriorPoints, officialAdvancement, officialPointSnapshot, planPriorReports,
+  advancementRules, bestPriorPoints, officialAdvancement, officialPointSnapshot, planPriorReports, listedDestinationTeams,
   PRIOR_REPORT_LIMIT, PRIOR_ROSTER_LIMIT, regionalAllocation,
 } from '@/api/event-advancement';
 import { supabase } from '@/api/dashboardInfo';
 import { supabaseAnonKey, supabaseUrl } from '@/api/publicSupabase';
 import type { EventRegistration } from '@/api/event-registration-roster';
+import { loadEventSeasonCatalog, verifiedDestinationCode } from '@/api/event-season-availability';
+import { Link } from 'expo-router';
 import type { SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { CollapsibleSection, TextButton } from '@/components/shared/ui';
@@ -91,8 +93,54 @@ function PriorRosterPoints({ year, code, roster }: { year: SupportedYear; code: 
   </View>;
 }
 
-function AdvancementSources({ year, code, upcoming, roster }: {
+function DestinationRoster({ year, code, destination, roster }: {
+  year: SupportedYear; code: string; destination: string; roster: EventRegistration;
+}) {
+  const t = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [source, setSource] = useState<{ raw: unknown } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!expanded || source || failed) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11_000);
+    let active = true;
+    void getSource(year, destination, '/source', controller.signal).then(raw => {
+      if (!Array.isArray(raw)) throw new Error('Destination report unavailable');
+      if (active) setSource({ raw });
+    }).catch(() => { if (active) setFailed(true); }).finally(() => clearTimeout(timer));
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [attempt, destination, expanded, failed, source, year]);
+  const listed = source ? listedDestinationTeams(source.raw, roster.teams, code) : null;
+  const small = { color: t.c.textMuted, fontSize: 12, lineHeight: 17 } as const;
+  return <View style={{ gap: 7 }}>
+    <TextButton label={expanded ? 'Hide already-listed teams' : 'Show already-listed teams'} icon={expanded ? 'chevron-up' : 'chevron-down'}
+      expanded={expanded} onPress={() => setExpanded(value => !value)} />
+    {expanded && <>
+      <Text style={small}>Registered teams with a published non-declined advancement from another event to {destination}. Other teams’ eligibility is not established by this report. All teams remain scoutable.</Text>
+      {failed ? <><Text style={small}>Couldn’t load the destination report.</Text>
+        <TextButton label="Retry destination report" icon="refresh-cw" onPress={() => { setFailed(false); setAttempt(n => n + 1); }} />
+      </> : !listed ? <Text accessibilityLiveRegion="polite" style={small}>Checking the FIRST destination report…</Text>
+        : <>
+          <Text accessibilityLiveRegion="polite" style={small}>{listed.length} of {roster.teams.length} listed teams already appear in the destination report.{roster.status === 'partial' ? ' Registration list is partial.' : ''}</Text>
+          {listed.length > 0 && <TableShell minTableWidth={290}>
+            <TableHead><HeadCell label="Registered team" flex={1} /><HeadCell label="Advancing from" width={112} align="right" /></TableHead>
+            {listed.map((team, i) => <TableRow key={team.number} first={i === 0} last={i === listed.length - 1}>
+              <Cell flex={1}>{team.number} · {team.name}</Cell>
+              <Cell width={112} align="right" tone="muted">{team.sources.join(', ')}</Cell>
+            </TableRow>)}
+          </TableShell>}
+        </>}
+      <Link href={first(year, destination, '/advancement') as `https://${string}`} target="_blank" rel="noopener noreferrer"
+        style={{ ...small, color: t.c.accentText }}>View destination report on FIRST ↗</Link>
+    </>}
+  </View>;
+}
+
+function AdvancementSources({ year, code, upcoming, roster, catalog }: {
   year: SupportedYear; code: string; upcoming: boolean; roster?: EventRegistration;
+  catalog: Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null;
 }) {
   const t = useTheme();
   const [attempt, setAttempt] = useState(0);
@@ -116,6 +164,7 @@ function AdvancementSources({ year, code, upcoming, roster }: {
   }, [attempt, code, year]);
 
   const small = { color: t.c.textMuted, fontSize: 12, lineHeight: 17 } as const;
+  const destination = verifiedDestinationCode(catalog, year, code, result?.official?.destination ?? null);
   return <View style={{ gap: 7 }}>
     {!result ? <Text accessibilityLiveRegion="polite" style={small}>Checking FIRST’s published advancement data…</Text> : <>
       {result.allocation
@@ -142,6 +191,8 @@ function AdvancementSources({ year, code, upcoming, roster }: {
           </TableRow>)}
         </TableShell></>}
       </>}
+      {upcoming && destination && roster && roster.teams.length > 0 &&
+        <DestinationRoster key={`${year}:${code}:${destination}`} year={year} code={code} destination={destination} roster={roster} />}
       {upcoming && advancementRules(year).points && roster && roster.teams.length > 0 &&
         <PriorRosterPoints year={year} code={code} roster={roster} />}
       {!result.official && !result.allocation && !result.points?.length &&
@@ -152,11 +203,12 @@ function AdvancementSources({ year, code, upcoming, roster }: {
   </View>;
 }
 
-export default function EventAdvancement({ year, code, upcoming = false, roster }: {
+export default function EventAdvancement({ year, code, upcoming = false, roster, catalog = null }: {
   year: SupportedYear; code: string; upcoming?: boolean; roster?: EventRegistration;
+  catalog?: Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null;
 }) {
   if (!advancementRules(year).criteria || !/^[a-z0-9][a-z0-9_-]{1,31}$/i.test(code)) return null;
   return <CollapsibleSection key={`${year}:${code}:${upcoming}`} title="Official advancement" defaultCollapsed={!upcoming}>
-    <AdvancementSources year={year} code={code} upcoming={upcoming} roster={roster} />
+    <AdvancementSources year={year} code={code} upcoming={upcoming} roster={roster} catalog={catalog} />
   </CollapsibleSection>;
 }

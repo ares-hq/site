@@ -53,3 +53,21 @@ test('prior report plans deduplicate, use only tracked events for registered tea
  ])).map(r=>[r.number,r.best?.code??null,r.best?.points??null]),
  [[1,'QZZZ',8],[3,'QABC',4],[2,'QABC',0],[4,null,null],[14584,null,null]]);
 });
+
+test('destination source uses exact positive FIRST feeder records only; never infers eligibility', async () => {
+ const {listedDestinationTeams}=await import('./event-advancement.ts');
+ const roster=[{number:14584,name:'Pioneer 327'},{number:8081,name:'Other'},{number:18538,name:'Third'},{number:1,name:'Unlisted'}];
+ const slot=(team, status='FIRST',declined=false)=>({team,slot:1,status,declined});
+ const sources=[
+  {advancedFrom:'USAZTUQ',advancement:[slot(14584),slot(14584),slot(1,'FIRST',true),slot(777)]},
+  {advancedFrom:'USAZFLQ',advancement:[slot(8081),slot(18538,'ALREADY_ADVANCING')]},
+  {advancedFrom:'USAZGLQ2',advancement:[slot(1)]},
+  {advancedFrom:'USAZWAQ',advancement:null},
+  {advancedFrom:null,advancement:[slot(1)]},
+  {advancedFrom:'USAZCHQ1',advancement:[{team:1,slot:1,status:'FIRST'}]},
+ ];
+ assert.deepEqual(listedDestinationTeams(sources,roster,'USAZGLQ2'),[
+  {number:8081,name:'Other',sources:['USAZFLQ']},{number:14584,name:'Pioneer 327',sources:['USAZTUQ']}]);
+ assert.deepEqual(listedDestinationTeams([],roster,'USAZGLQ2'),[]);
+ assert.equal(listedDestinationTeams({error:'unavailable'},roster,'USAZGLQ2'),null);
+});

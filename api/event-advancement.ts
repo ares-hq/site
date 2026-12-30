@@ -118,3 +118,30 @@ export function bestPriorPoints(roster: readonly Registered[], plan: TeamEventMa
   return roster.map(team => ({ ...team, best: best.get(team.number) ?? null }))
     .sort((a, b) => (b.best?.points ?? -1) - (a.best?.points ?? -1) || a.number - b.number);
 }
+
+/** FIRST /advancement/{destination}/source lists feeder records, not eligibility at the upcoming event.
+ * Only an explicit non-declined FIRST slot in another named feeder is positive evidence.
+ * Ignore skipped, unpublished, unknown and malformed records; never infer a negative from absence.
+ */
+export function listedDestinationTeams(value: unknown, roster: readonly Registered[], current: string) {
+  if (!Array.isArray(value)) return null;
+  const target = normalizedCode(current);
+  if (!target) return null;
+  const registered = new Map(roster.map(team => [team.number, team]));
+  const byTeam = new Map<number, Set<string>>();
+  for (const raw of value) {
+    const feeder = record(raw), from = normalizedCode(feeder?.advancedFrom);
+    if (!from || from === target || !Array.isArray(feeder?.advancement)) continue;
+    for (const rawSlot of feeder.advancement) {
+      const slot = record(rawSlot), team = integer(slot?.team, 1);
+      if (team === null || !registered.has(team) || slot?.status !== 'FIRST' ||
+          slot.declined !== false || integer(slot.slot, 1) === null) continue;
+      const sources = byTeam.get(team) ?? new Set<string>();
+      sources.add(from);
+      byTeam.set(team, sources);
+    }
+  }
+  return [...byTeam].sort(([a], [b]) => a - b).map(([team, sources]) => ({
+    ...registered.get(team)!, sources: [...sources].sort(),
+  }));
+}
