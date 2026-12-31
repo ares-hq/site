@@ -1,5 +1,5 @@
 import {
-  advancementRules, bestPriorPoints, officialAdvancement, officialPointSnapshot, planPriorReports, listedDestinationTeams,
+  advancementRules, bestPriorPoints, officialAdvancement, officialPointSnapshot, planPriorReports, listedDestinationTeams, publishedIncomingTeams,
   PRIOR_REPORT_LIMIT, PRIOR_ROSTER_LIMIT, regionalAllocation,
 } from '@/api/event-advancement';
 import { supabase } from '@/api/dashboardInfo';
@@ -138,8 +138,47 @@ function DestinationRoster({ year, code, destination, roster }: {
   </View>;
 }
 
-function AdvancementSources({ year, code, upcoming, roster, catalog }: {
-  year: SupportedYear; code: string; upcoming: boolean; roster?: EventRegistration;
+function IncomingAdvancement({ year, code }: { year: SupportedYear; code: string }) {
+  const t = useTheme();
+  const [expanded, setExpanded] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [teams, setTeams] = useState<ReturnType<typeof publishedIncomingTeams>>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!expanded || teams || failed) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 11_000);
+    let active = true;
+    void getSource(year, code, '/source', controller.signal).then(raw => {
+      const rows = publishedIncomingTeams(raw, code);
+      if (!rows) throw new Error('Incoming advancement report unavailable');
+      if (active) setTeams(rows);
+    }).catch(() => { if (active) setFailed(true); }).finally(() => clearTimeout(timer));
+    return () => { active = false; controller.abort(); clearTimeout(timer); };
+  }, [attempt, code, expanded, failed, teams, year]);
+  const small = { color: t.c.textMuted, fontSize: 12, lineHeight: 17 } as const;
+  return <View style={{ gap: 7 }}>
+    <TextButton label={expanded ? 'Hide incoming advancement' : 'Show incoming advancement'} icon={expanded ? 'chevron-up' : 'chevron-down'} expanded={expanded} onPress={() => setExpanded(v => !v)} />
+    {expanded && <>
+      <Text style={small}>FIRST’s published, non-declined advancement entries from feeder events. Not the official event roster; more teams may be added.</Text>
+      {failed ? <><Text style={small}>Couldn’t load incoming advancement.</Text><TextButton label="Retry incoming report" icon="refresh-cw" onPress={() => { setFailed(false); setAttempt(n => n + 1); }} /></>
+        : !teams ? <Text style={small} accessibilityLiveRegion="polite">Checking incoming advancement…</Text>
+        : <>
+          <Text style={small} accessibilityLiveRegion="polite">{teams.length ? `${teams.length} teams appear in published feeder reports.` : 'No positive advancement entries reported yet.'}</Text>
+          {teams.length > 0 && <TableShell minTableWidth={260}>
+            <TableHead><HeadCell label="Team" flex={1} /><HeadCell label="Advancing from" width={130} align="right" /></TableHead>
+            {teams.map((team, i) => <TableRow key={team.number} first={i === 0} last={i === teams.length - 1}>
+              <Cell flex={1}>{team.number}</Cell><Cell width={130} align="right" tone="muted">{team.sources.join(', ')}</Cell>
+            </TableRow>)}
+          </TableShell>}
+        </>}
+      <Link href={first(year, code, '/advancement') as `https://${string}`} target="_blank" rel="noopener noreferrer" style={{ ...small, color: t.c.accentText }}>View incoming report on FIRST ↗</Link>
+    </>}
+  </View>;
+}
+
+function AdvancementSources({ year, code, upcoming, roster, catalog, eventType }: {
+  year: SupportedYear; code: string; upcoming: boolean; roster?: EventRegistration; eventType?: string;
   catalog: Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null;
 }) {
   const t = useTheme();
@@ -165,9 +204,13 @@ function AdvancementSources({ year, code, upcoming, roster, catalog }: {
 
   const small = { color: t.c.textMuted, fontSize: 12, lineHeight: 17 } as const;
   const destination = verifiedDestinationCode(catalog, year, code, result?.official?.destination ?? null);
+  const capstone = upcoming && year === 2026 && eventType === '6';
   return <View style={{ gap: 7 }}>
     {!result ? <Text accessibilityLiveRegion="polite" style={small}>Checking FIRST’s published advancement data…</Text> : <>
-      {result.allocation
+      {capstone ? <>
+        <Text style={small}>FIRST publishes combined Championship and Premier allocations. These are not assignments to this event.</Text>
+        <Link href={first(year, code, '/advancement') as `https://${string}`} target="_blank" rel="noopener noreferrer" style={{ ...small, color: t.c.accentText }}>View regional allocations on FIRST ↗</Link>
+      </> : result.allocation
         ? <Text style={{ ...small, color: t.c.text, fontWeight: '600' }}>{result.allocation.slots} allocated {result.allocation.slots === 1 ? 'slot' : 'slots'}
           {result.allocation.reserved > 0 ? ` · ${result.allocation.reserved} reserved for FIRST Championship` : ''}</Text>
         : <Text style={small}>{result.official ? 'FIRST hasn’t published a slot count for this event.' : 'Couldn’t verify the slot count from FIRST.'}</Text>}
@@ -191,11 +234,13 @@ function AdvancementSources({ year, code, upcoming, roster, catalog }: {
           </TableRow>)}
         </TableShell></>}
       </>}
+      {upcoming && year === 2026 && eventType === '4' && roster?.status === 'empty' &&
+        <IncomingAdvancement year={year} code={code} />}
       {upcoming && destination && roster && roster.teams.length > 0 &&
         <DestinationRoster key={`${year}:${code}:${destination}`} year={year} code={code} destination={destination} roster={roster} />}
       {upcoming && advancementRules(year).points && roster && roster.teams.length > 0 &&
         <PriorRosterPoints year={year} code={code} roster={roster} />}
-      {!result.official && !result.allocation && !result.points?.length &&
+      {!capstone && !result.official && !result.allocation && !result.points?.length &&
         <TextButton label="Check again" icon="refresh-cw" onPress={() => { setResult(null); setAttempt((n) => n + 1); }} />}
     </>}
     <TextButton label="Event on FIRST" icon="external-link"
@@ -203,12 +248,12 @@ function AdvancementSources({ year, code, upcoming, roster, catalog }: {
   </View>;
 }
 
-export default function EventAdvancement({ year, code, upcoming = false, roster, catalog = null }: {
-  year: SupportedYear; code: string; upcoming?: boolean; roster?: EventRegistration;
+export default function EventAdvancement({ year, code, upcoming = false, roster, catalog = null, eventType }: {
+  year: SupportedYear; code: string; upcoming?: boolean; roster?: EventRegistration; eventType?: string;
   catalog?: Awaited<ReturnType<typeof loadEventSeasonCatalog>> | null;
 }) {
   if (!advancementRules(year).criteria || !/^[a-z0-9][a-z0-9_-]{1,31}$/i.test(code)) return null;
   return <CollapsibleSection key={`${year}:${code}:${upcoming}`} title="Official advancement" defaultCollapsed={!upcoming}>
-    <AdvancementSources year={year} code={code} upcoming={upcoming} roster={roster} catalog={catalog} />
+    <AdvancementSources year={year} code={code} upcoming={upcoming} roster={roster} catalog={catalog} eventType={eventType} />
   </CollapsibleSection>;
 }

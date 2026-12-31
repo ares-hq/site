@@ -449,7 +449,7 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
         ratings={forecastRatings ?? undefined} failed={forecastRatings === null} />}
 
       {phase === 'upcoming' && activeEventCode && eventData?.kind === 'event' &&
-        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={registration ?? eventData.roster} catalog={catalog} />}
+        <EventAdvancement year={seasonYear} code={activeEventCode} upcoming roster={registration ?? eventData.roster} catalog={catalog} eventType={eventInfo.type} />}
 
       <FieldPreview key={`${seasonYear}:${activeEventCode ?? ''}`} seasonYear={seasonYear} eventCode={activeEventCode} />
 

@@ -71,3 +71,16 @@ test('destination source uses exact positive FIRST feeder records only; never in
  assert.deepEqual(listedDestinationTeams([],roster,'USAZGLQ2'),[]);
  assert.equal(listedDestinationTeams({error:'unavailable'},roster,'USAZGLQ2'),null);
 });
+
+test('incoming feeder reports are positive distinct team entries, not roster assignments', async () => {
+  const {publishedIncomingTeams}=await import('./event-advancement.ts');
+  const slot=(team,status='FIRST',declined=false)=>({team,slot:1,status,declined});
+  const entries=[{advancedFrom:'USAZTUQ',advancement:[slot(14584),slot(14584),slot(3,'FIRST',true),slot(4,'ALREADY_ADVANCING')]},
+    {advancedFrom:'USAZFLQ',advancement:[slot(14584),slot(8081)]},
+    {advancedFrom:'USAZCMP',advancement:[slot(999)]},{advancedFrom:null,advancement:[slot(888)]},
+    {advancedFrom:'USAZGLQ2',advancement:null},{advancedFrom:'USAZGIQ',advancement:[{team:2,slot:0,status:'FIRST',declined:false}]}];
+  assert.deepEqual(publishedIncomingTeams(entries,'USAZCMP'),[
+    {number:8081,sources:['USAZFLQ']},{number:14584,sources:['USAZFLQ','USAZTUQ']}]);
+  assert.deepEqual(publishedIncomingTeams([], 'USAZCMP'), []);
+  assert.equal(publishedIncomingTeams(null,'USAZCMP'),null);
+});

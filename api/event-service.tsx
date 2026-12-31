@@ -90,6 +90,7 @@ function buildEvent(eventCode: string, season: SupportedYear, sources: EventSour
     date: event?.dateStart ? new Date(event.dateStart).toLocaleDateString() : 'Unknown',
     location: [event?.city, event?.stateprov].filter(Boolean).join(', '),
     eventCode,
+    type: typeof event?.type === 'string' ? event.type : undefined,
     teamCount: (postedOnly && teamNameMap.size) || extractTeamNumbers(allMatches).size,
     winRate: 0, OPR: 0, averageScore: 0, place: '', record: '', achievements: '',
     matches: processMatches(allMatches, season, teamNameMap),
