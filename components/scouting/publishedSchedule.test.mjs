@@ -10,7 +10,7 @@ const source = ts.transpile(readFileSync(new URL('./publishedSchedule.ts', impor
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,
 }).replace('../../api/event-results-state', url('../../api/event-results-state.ts'));
 const { readPublishedSchedule, offlineScheduleRows, withPostedMatches } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-const { formatScheduleTime } = await import(url('./match-watch/nextUpModel.ts'));
+const { formatScheduleTime, nextMatchRows, nextUp } = await import(url('./match-watch/nextUpModel.ts'));
 const row = {
   tournamentLevel: 'QUALIFICATION', matchNumber: 4, startTime: '2026-12-12T10:52:00',
   teams: [[38654, 'Blue2'], [36980, 'Red2'], [14584, 'Red1'], [21579, 'Blue1']]
@@ -54,4 +54,23 @@ test('scores practice from unfiltered FIRST results without allowing practice in
   assert.equal(merged.time, practice.actualStartTime);
   assert.equal(merged.timeLabel, null);
   assert.equal(merged.score.red, 90);
+});
+
+
+test('the shared next match follows official schedule updates and direct posted zero results, retaining team names', () => {
+  const a = { ...row, scoreRedFinal: 0, scoreBlueFinal: 0, teams: row.teams.map(t => ({ ...t, teamName: t.teamNumber === 14584 ? 'Pioneer 327' : '' })) };
+  const b = { ...a, matchNumber: 6, startTime: '2026-12-12T11:20:00' };
+  const schedule = readPublishedSchedule([a, b], 'qual');
+  const now = Date.parse('2026-12-12T17:40:00Z');
+  assert.equal(nextUp(nextMatchRows(schedule), 14584, 'America/Phoenix', now).match.number, 4);
+  const updated = readPublishedSchedule([{ ...a, startTime: '2026-12-12T10:57:00' }, b], 'qual');
+  const next = nextUp(nextMatchRows(updated), 14584, 'America/Phoenix', now).match;
+  assert.equal(next.scheduled, '2026-12-12T10:57:00');
+  assert.equal(next.teams.find(t => t.number === 14584).name, 'Pioneer 327');
+  const actual = readPublishedSchedule([{ ...a, actualStartTime: '2026-12-12T10:58:00' }], 'qual');
+  assert.equal(nextUp(nextMatchRows(withPostedMatches(updated, actual)), 14584, 'America/Phoenix', now).match.number, 6);
+  const final = readPublishedSchedule([{ ...a, postResultTime: '2026-12-12T11:01:00' }], 'qual');
+  assert.equal(nextUp(nextMatchRows(withPostedMatches(updated, final)), 14584, 'America/Phoenix', now).match.number, 6);
+  assert.equal(nextMatchRows(null), null);
+  assert.deepEqual(nextMatchRows([]), []);
 });

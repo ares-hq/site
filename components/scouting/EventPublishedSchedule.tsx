@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, Text, View } from 'react-native';
 import { Link, type Href } from 'expo-router';
 import type { EventInfo, EventSchedule, SupportedYear } from '@/api/utils/types';
 import { useTheme } from '@/components/shared/theme';
 import { dashboardEventWindow } from './match-watch/model';
+import { EventNextUp } from './match-watch/EventNextUp';
+import { nextMatchRows, scheduleInstant } from './match-watch/nextUpModel';
 import EventMatchCard from '@/components/teamInfo/eventMatchCard';
 import { useEventPracticeSchedule } from './EventPracticeSchedule';
 import type { MatchForecastRatings } from './matchForecast';
@@ -13,17 +15,25 @@ const BASE = 'https://api.ares-bot.com/functions/v1/first';
 type FeedState = { rows: PublishedMatch[] | null; failed: boolean };
 const initial: FeedState = { rows: null, failed: false };
 
-export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice, forecastRatings }: {
+export function EventPublishedSchedule({ code, year, schedule, event, focusMatch, resultStatus, initialPractice, initialQual, initialPlayoff, forecastRatings }: {
   code: string; year: SupportedYear; schedule: EventSchedule; event: EventInfo; focusMatch?: string;
   resultStatus: 'posted' | 'awaiting' | 'unavailable';
   initialPractice: PublishedMatch[];
+  initialQual: PublishedMatch[]; initialPlayoff: PublishedMatch[];
   forecastRatings?: MatchForecastRatings;
 }) {
   const t = useTheme();
   const practice = useEventPracticeSchedule(code, year);
   const [practiceResults, setPracticeResults] = useState(initialPractice);
-  const [qual, setQual] = useState(initial);
-  const [playoff, setPlayoff] = useState(initial);
+  const [qual, setQual] = useState<FeedState>(() => initialQual.length ? { rows: initialQual, failed: false } : initial);
+  const [playoff, setPlayoff] = useState<FeedState>(() => initialPlayoff.length ? { rows: initialPlayoff, failed: false } : initial);
+  const [loading, setLoading] = useState(true);
+  const refreshCurrent = useRef<() => void>(() => {});
+  useEffect(() => {
+    // Reuse the dashboard's direct results if it refreshes while this section remains mounted.
+    setQual(last => initialQual.length ? { ...last, rows: withPostedMatches(last.rows ?? [], initialQual) } : last);
+    setPlayoff(last => initialPlayoff.length ? { ...last, rows: withPostedMatches(last.rows ?? [], initialPlayoff) } : last);
+  }, [initialQual, initialPlayoff]);
   const timezone = typeof schedule.timezone === 'string' ? schedule.timezone : null;
   const { dateStart, dateEnd } = schedule;
   useEffect(() => {
@@ -35,9 +45,26 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
     const phase = () => dashboardEventWindow({ dateStart, dateEnd, timezone });
     const onWeb = Platform.OS === 'web' && typeof document !== 'undefined';
     const visible = () => !onWeb || (!document.hidden && navigator.onLine !== false);
+    const cancelTimer = () => { if (timer) clearTimeout(timer); timer = undefined; };
+    const scheduleNext = () => {
+      cancelTimer();
+      if (stop || !visible()) return;
+      const current = phase();
+      if (current === 'scheduled now') {
+        timer = setTimeout(() => { timer = undefined; void refresh(); }, 60_000 * 2 ** failures);
+      } else if (current === 'upcoming' && typeof dateStart === 'string') {
+        // Do not poll future events. Wake once at venue midnight, even if the page stays open.
+        const start = scheduleInstant(`${dateStart.slice(0, 10)}T00:00:00`, timezone);
+        if (start !== null && start > Date.now()) timer = setTimeout(() => {
+          timer = undefined;
+          if (phase() === 'scheduled now') void refresh(); else scheduleNext();
+        }, Math.min(start - Date.now() + 50, 2_147_000_000));
+      }
+    };
     async function refresh() {
-      if (request || stop || !visible()) return;
-      if (timer) clearTimeout(timer);
+      if (request || stop || !visible() || phase() === 'past') return;
+      cancelTimer();
+      setLoading(true);
       const controller = new AbortController();
       request = controller;
       const timeout = setTimeout(() => controller.abort(), 8000);
@@ -64,8 +91,11 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
         const qFinal = readPublishedSchedule(mr?.matches, 'qual') ?? [];
         const pFinal = readPublishedSchedule(mr?.matches, 'playoff') ?? [];
         const merge = (last: FeedState, incoming: PublishedMatch[] | null, official: PublishedMatch[]) => {
-          const currentKeys = new Set(incoming?.filter((row) => row.score).map((row) => row.resultKey || row.key));
-          const knownFinals = last.rows?.filter((row) => (row.score || row.resultPending) && !currentKeys.has(row.resultKey || row.key)) ?? [];
+          const currentFinals = new Map(incoming?.filter((row) => row.score).map((row) => [row.resultKey || row.key, row.score!]));
+          const knownFinals = last.rows?.filter(row => {
+            const current = currentFinals.get(row.resultKey || row.key);
+            return (row.score || row.resultPending || row.started) && (!current || (row.score && Date.parse(row.score.postedAt) > Date.parse(current.postedAt)));
+          }) ?? [];
           const fresh = withPostedMatches(incoming ?? last.rows ?? [], knownFinals);
           const rows = withPostedMatches(fresh, official);
           return { rows: rows.length || incoming !== null ? rows : last.rows, failed: incoming === null };
@@ -78,31 +108,41 @@ export function EventPublishedSchedule({ code, year, schedule, event, focusMatch
       }).finally(() => {
         request = null;
         clearTimeout(timeout);
-        if (!stop && phase() === 'scheduled now' && visible()) timer = setTimeout(() => { timer = undefined; void refresh(); }, 60_000 * 2 ** failures);
+        if (!stop) { setLoading(false); scheduleNext(); }
       });
     }
-    const resumed = () => { if (phase() === 'scheduled now' && visible() && !timer) void refresh(); };
-    if (phase() !== 'past') void refresh();
+    refreshCurrent.current = () => { void refresh(); };
+    const resumed = () => {
+      if (!visible()) { cancelTimer(); return; }
+      if (phase() === 'scheduled now' || !alreadyChecked) void refresh(); else scheduleNext();
+    };
+    if (phase() !== 'past' && visible()) void refresh(); else setLoading(false);
     if (onWeb) {
       document.addEventListener('visibilitychange', resumed);
       window.addEventListener('online', resumed);
+      window.addEventListener('offline', resumed);
     }
     return () => {
       stop = true;
-      if (timer) clearTimeout(timer);
+      cancelTimer();
+      refreshCurrent.current = () => {};
       request?.abort();
       if (onWeb) {
         document.removeEventListener('visibilitychange', resumed);
         window.removeEventListener('online', resumed);
+        window.removeEventListener('offline', resumed);
       }
     };
   }, [code, year, dateStart, dateEnd, timezone]);
 
+  const feed = useMemo(() => ({ qual: nextMatchRows(qual.rows), playoff: nextMatchRows(playoff.rows), timezone }), [qual.rows, playoff.rows, timezone]);
   const past = dashboardEventWindow(schedule) === 'past';
   const empty = resultStatus === 'unavailable' || qual.failed
     ? 'Couldn’t check all matches. See FIRST for the official schedule.'
     : !past && !qual.rows ? 'Checking for published matches…' : 'No matches have been published.';
   return <View>
+    <EventNextUp code={code} season={year} eventName={event.name} schedule={schedule}
+      shared={{ feed, loading, qualFailed: qual.failed, playoffFailed: playoff.failed, refresh: () => refreshCurrent.current() }} />
     <EventMatchCard eventData={event} seasonYear={year} focusMatch={focusMatch} forecastRatings={past ? undefined : forecastRatings} published={{
       practice: withPostedMatches(practice ?? [], practiceResults), qual: qual.rows ?? [], playoff: playoff.rows ?? [], timezone, empty,
     }} />

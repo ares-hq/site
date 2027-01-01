@@ -16,7 +16,7 @@ test('naive times use venue rather than viewer time; explicit offsets are preser
   assert.match(formatScheduleTime('2026-11-15T09:30:00', 'Asia/Shanghai'), /9:30 AM.*event local time/);
 });
 
-test('hybrid result timestamps or posted zero scores are played; old and future schedule remain distinct', () => {
+test('unposted zero scores remain scheduled; actual starts and posted zero scores are played', () => {
   const feed = inspectSchedule({ schedule: [
     item(5, '2026-11-15T11:00:00'),
     item(1, '2026-11-15T09:00:00'),
@@ -26,6 +26,9 @@ test('hybrid result timestamps or posted zero scores are played; old and future 
   ] }, 'qual');
   const now = Date.parse('2026-11-15T02:43:00Z');
   assert.equal(nextUp(feed, 19666, 'Asia/Shanghai', now).match.number, 4);
+  assert.equal(nextUp(feed, 19666, 'Asia/Shanghai', Date.parse('2026-11-15T01:45:00Z')).match.number, 2);
+  const posted = inspectSchedule({ schedule: [item(2, '2026-11-15T10:00:00', { scoreRedFinal: 0, scoreBlueFinal: 0, postResultTime: '2026-11-15T10:04:00' })] }, 'qual');
+  assert.equal(nextUp(posted, 19666, 'Asia/Shanghai').kind, 'complete');
   assert.equal(nextUp(feed, 19666, 'Asia/Shanghai', Date.parse('2026-11-15T06:45:00Z')).kind, 'scheduled-time-passed');
   assert.equal(nextUp(feed, 50, 'Asia/Shanghai', now).kind, 'unknown-team');
   assert.equal(nextUp(feed, 19666, 'unknown/timezone', now).kind, 'time-unverified');

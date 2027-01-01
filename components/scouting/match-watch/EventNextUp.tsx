@@ -8,7 +8,7 @@ import {
 } from './nextUpModel';
 import { canShowNextMatch } from './model';
 
-type Props = { code: string; season: SupportedYear; eventName?: string; teamNumber?: number; schedule: EventSchedule };
+type Props = { code: string; season: SupportedYear; eventName?: string; teamNumber?: number; schedule: EventSchedule; shared?: { feed: Feed; loading: boolean; qualFailed: boolean; playoffFailed: boolean; refresh: () => void } };
 type Feed = {
   qual: ScheduledMatch[] | null;
   playoff: ScheduledMatch[] | null;
@@ -16,7 +16,7 @@ type Feed = {
 };
 const BASE = 'https://api.ares-bot.com/functions/v1/first';
 const INITIAL_LOAD = { scope: '', feed: null, loading: false } as {
-  scope: string; feed: Feed | null; loading: boolean;
+  scope: string; feed: Feed | null; loading: boolean; qualFailed?: boolean; playoffFailed?: boolean;
 };
 
 function getStorage() {
@@ -45,7 +45,7 @@ async function loadFeed(code: string, season: SupportedYear, timezone: string | 
   return { qual: inspectSchedule(qual, 'qual'), playoff: inspectSchedule(playoff, 'playoff'), timezone };
 }
 
-export function EventNextUp({ code: rawCode, season, eventName, teamNumber, schedule }: Props) {
+export function EventNextUp({ code: rawCode, season, eventName, teamNumber, schedule, shared }: Props) {
   const t = useTheme();
   const code = rawCode.trim().toUpperCase();
   const validCode = /^[A-Z0-9][A-Z0-9_-]{2,39}$/.test(code);
@@ -61,8 +61,9 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
   const [follow, setFollow] = useState<{ scope: string; number: number | null }>({ scope: '', number: null });
   const fixedTeam = asTeamNumber(teamNumber);
   const followed = fixedTeam ?? (follow.scope === scope ? follow.number : null);
-  const feed = data.scope === scope ? data.feed : null;
-  const loading = expanded && (data.scope !== scope || data.loading);
+  const feed = shared ? shared.feed : data.scope === scope ? data.feed : null;
+  const loading = expanded && (shared ? shared.loading : data.scope !== scope || data.loading);
+  const usingShared = !!shared;
 
   useEffect(() => {
     if (!available || fixedTeam) return;
@@ -74,20 +75,23 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
   }, [available, scope, storageKey, fixedTeam]);
 
   useEffect(() => {
-    if (!expanded || !available) return;
+    if (usingShared || !expanded || !available) return;
     let ignore = false;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 14_000);
     setData((previous) => ({ scope, feed: previous.scope === scope ? previous.feed : null, loading: true }));
     void loadFeed(code, season, timezone, controller.signal).then((next) => {
-      if (!ignore) setData({ scope, feed: next, loading: false });
+      if (!ignore) setData(previous => ({ scope, feed: {
+        ...next, qual: next.qual ?? (previous.scope === scope ? previous.feed?.qual ?? null : null),
+        playoff: next.playoff ?? (previous.scope === scope ? previous.feed?.playoff ?? null : null),
+      }, loading: false, qualFailed: next.qual === null, playoffFailed: next.playoff === null }));
     }).finally(() => clearTimeout(timeout));
     return () => {
       ignore = true;
       clearTimeout(timeout);
       controller.abort();
     };
-  }, [available, code, expanded, refresh, scope, season, timezone]);
+  }, [available, code, expanded, refresh, scope, season, timezone, usingShared]);
 
   useEffect(() => {
     if (!available) return;
@@ -116,12 +120,13 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
     if (previous?.scope === followScope) {
       const delta = scheduleChange(previous.match, currentMatch, feed.timezone);
       if (delta?.from) setChange({ scope: followScope, matchKey: currentMatch.key, from: delta.from });
+      else if (previous.match.key !== currentMatch.key) setChange(null);
     }
     scheduleSnapshot.current = { scope: followScope, match: currentMatch };
   }, [currentMatch, expanded, feed, followScope, loading]);
 
   const anyFeed = feed && (feed.qual !== null || feed.playoff !== null);
-  const missing = feed ? (feed.qual === null ? 'Qualification' : feed.playoff === null ? 'Playoff' : null) : null;
+  const missing = feed ? (feed.qual === null || (shared ? shared.qualFailed : data.qualFailed) ? 'Qualification' : feed.playoff === null || (shared ? shared.playoffFailed : data.playoffFailed) ? 'Playoff' : null) : null;
   const canFollow = asTeamNumber(draft);
   const setTeam = (team: number | null) => {
     setFollow({ scope, number: team });
@@ -138,7 +143,7 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
   const eventContext = eventName ? ` at ${eventName}` : '';
   return (
     <View style={[styles.panel, { borderColor: t.c.border }]}>
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} accessibilityLabel={`Next match${eventContext}: ${buttonTitle}`}
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} aria-expanded={expanded} accessibilityLabel={`Next match${eventContext}: ${buttonTitle}`}
         onPress={() => setExpanded((value) => !value)}
         style={({ pressed }) => [styles.titleButton, { backgroundColor: pressed ? t.c.surfaceHover : t.c.surface }]}>
         <Feather name="clock" size={15} color={t.c.textMuted} />
@@ -160,7 +165,7 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
             </View>
           )}
           <View accessibilityLiveRegion="polite" style={styles.status}>
-            {loading && !feed ? (
+            {loading && !anyFeed ? (
               <Text style={[t.font.small, { color: t.c.textMuted }]}>Loading official schedules…</Text>
             ) : !anyFeed ? (
               <Text style={[t.font.small, { color: t.c.textMuted }]}>The schedule feed is unavailable. Try refreshing.</Text>
@@ -209,7 +214,7 @@ export function EventNextUp({ code: rawCode, season, eventName, teamNumber, sche
               <Text style={[t.font.caption, { color: t.c.accentText }]}>Set team</Text>
             </Pressable></>}
             <Pressable accessibilityRole="button" accessibilityState={{ disabled: loading }}
-              accessibilityLabel="Refresh schedule" onPress={() => setRefresh((value) => value + 1)}
+              accessibilityLabel="Refresh schedule" onPress={() => shared ? shared.refresh() : setRefresh((value) => value + 1)}
               disabled={loading} style={[styles.action, { borderColor: t.c.border, opacity: loading ? 0.5 : 1 }]}>
               <Feather name="refresh-cw" size={14} color={t.c.accentText} />
             </Pressable>

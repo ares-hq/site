@@ -123,7 +123,7 @@ export async function getScoutEventData(eventCode: string, season: SupportedYear
 }
 
 export type EventDashboardData =
-  | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: EventSchedule; scoringModel: EventScoringData; qualificationLineups: QualificationLineup[]; practiceResults: PublishedMatch[]; results: 'posted' | 'awaiting' | 'unavailable' }
+  | { kind: 'event'; event: EventInfo; roster: EventRegistration; schedule: EventSchedule; scoringModel: EventScoringData; qualificationLineups: QualificationLineup[]; practiceResults: PublishedMatch[]; initialQual: PublishedMatch[]; initialPlayoff: PublishedMatch[]; results: 'posted' | 'awaiting' | 'unavailable' }
   | { kind: 'not-found' | 'unavailable' };
 
 export async function getEventDashboardData(eventCode: string, season: SupportedYear): Promise<EventDashboardData> {
@@ -139,7 +139,7 @@ export async function getEventDashboardData(eventCode: string, season: Supported
   const results = !Array.isArray(matchesRes?.matches) ? 'unavailable' : event.matches.length ? 'posted' : 'awaiting';
   const roster = await readEventRegistration(teamsRes, (page) => api.fetchEventRosterPage(season, eventCode, page));
   rememberEventRegistrations(season, roster.teams);
-  return { kind: 'event', event, roster, qualificationLineups: qualificationLineups(matchesRes?.matches, isPostedEventResult), practiceResults: readPublishedSchedule(matchesRes?.matches, 'practice') ?? [], scoringModel: readEventScoringModel(matchesRes?.matches, qualRes?.matchScores, season), schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results };
+  return { kind: 'event', event, roster, qualificationLineups: qualificationLineups(matchesRes?.matches, isPostedEventResult), practiceResults: readPublishedSchedule(matchesRes?.matches, 'practice') ?? [], initialQual: (readPublishedSchedule(matchesRes?.matches, 'qual') ?? []).filter(row => row.score || row.started), initialPlayoff: (readPublishedSchedule(matchesRes?.matches, 'playoff') ?? []).filter(row => row.score || row.started), scoringModel: readEventScoringModel(matchesRes?.matches, qualRes?.matchScores, season), schedule: { dateStart: metadata.dateStart, dateEnd: metadata.dateEnd, timezone: metadata.timezone }, results };
 }
 
 export async function getFirstAPI(events: string[], team: number, season: SupportedYear): Promise<EventInfo[]> {

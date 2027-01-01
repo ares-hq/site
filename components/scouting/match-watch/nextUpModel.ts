@@ -1,3 +1,5 @@
+import type { PublishedMatch } from '../publishedSchedule';
+
 type Scope = Record<string, unknown>;
 const isObject = (value: unknown): value is Scope =>
   value != null && typeof value === 'object' && !Array.isArray(value);
@@ -98,9 +100,18 @@ function normalizeTeams(value: unknown): ScheduleTeam[] {
   return [...teams.values()];
 }
 
-const played = (row: Scope) => Boolean(parseTime(row.actualStartTime) || parseTime(row.postResultTime) ||
-  (typeof row.scoreRedFinal === 'number' && Number.isFinite(row.scoreRedFinal) && row.scoreRedFinal >= 0 &&
-   typeof row.scoreBlueFinal === 'number' && Number.isFinite(row.scoreBlueFinal) && row.scoreBlueFinal >= 0));
+const played = (row: Scope) => Boolean(
+  (parseTime(row.actualStartTime)?.wall ?? 0) > 0 || (parseTime(row.postResultTime)?.wall ?? 0) > 0);
+
+/** Event dashboard derives Next match from exactly the same rows as the match list. */
+export function nextMatchRows(rows: PublishedMatch[] | null): ScheduledMatch[] | null {
+  return rows?.map(row => ({
+    key: row.key, label: row.key.startsWith('QUALIFICATION:') ? `Qualification ${row.number}` : row.label, series: row.series, number: row.number,
+    teams: [...new Set([...row.red, ...row.blue])].map(number => ({ number, name: row.teamNames?.[number] ?? '' })),
+    scheduled: parseTime(row.time) ? row.time : null,
+    started: !!row.started || !!row.score || row.timeKind === 'actual',
+  })) ?? null;
+}
 
 /** Known mirror shape is the documented FIRST v2 hybrid response; null is a failed/unusable feed. */
 export function inspectSchedule(raw: unknown, scope: 'qual' | 'playoff'): ScheduledMatch[] | null {

@@ -22,7 +22,6 @@ import { DEFAULT_SEASON, SUPPORTED_YEARS, routeFromSeason } from '@/api/utils/se
 import { usePageTitleContext } from '@/app/_layout';
 import FieldPreview from '@/components/field/FieldPreview';
 import EventMatchWatchModal from '@/components/scouting/match-watch/EventMatchWatchModal';
-import EventNextUp from '@/components/scouting/match-watch/EventNextUp';
 import EventTrends from '@/components/graphs/eventTrends';
 import { dashboardEventWindow, type EventWindow } from '@/components/scouting/match-watch/model';
 import { DashboardSkeleton } from '@/components/shared/Skeleton';
@@ -621,11 +620,9 @@ export const EventDashboardTemplate = ({ seasonYear: propSeasonYear }: { seasonY
             )}
           </View>
         )}
-        {activeEventCode && eventData?.kind === 'event' && <EventNextUp key={`${seasonYear}:${activeEventCode}`}
-          code={activeEventCode} season={seasonYear} eventName={eventInfo.name} schedule={eventData.schedule} />}
         {activeEventCode && eventData?.kind === 'event'
           ? <EventPublishedSchedule key={eventScope} code={activeEventCode} year={seasonYear} schedule={eventData.schedule}
-              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} forecastRatings={forecastRatings ?? undefined} />
+              event={eventInfo} focusMatch={focusMatch} resultStatus={eventData.results} initialPractice={eventData.practiceResults} initialQual={eventData.initialQual} initialPlayoff={eventData.initialPlayoff} forecastRatings={forecastRatings ?? undefined} />
           : <EventMatchCard eventData={eventInfo} seasonYear={seasonYear} focusMatch={focusMatch} />}
       </CollapsibleSection>
 
